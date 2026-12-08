@@ -189,6 +189,24 @@ func TestChatThinkOption(t *testing.T) {
 	}
 }
 
+// Models that stream their thinking as plain content (no reasoning_content)
+// used to end silently when the token limit was hit, which looked like a hang.
+func TestChatTruncatedInContent(t *testing.T) {
+	c, r, _ := newClient(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Thinking Process:\\n1. check df -\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	if err := c.Chat(context.Background(), "t3", ChatRequest{Messages: []Message{{"user", "hi"}}}); err != nil {
+		t.Fatal(err)
+	}
+	d := waitDone(t, r)
+	if !strings.Contains(d.Error, "token limit") || !strings.Contains(d.Text, "check df -") {
+		t.Fatalf("expected token limit error with the partial text, got %+v", d)
+	}
+}
+
 func TestChatTruncatedInThinking(t *testing.T) {
 	c, r, _ := newClient(t, func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")

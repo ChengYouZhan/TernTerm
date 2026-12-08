@@ -376,8 +376,8 @@ function buildMessages() {
 
 // ---------------- generate ----------------
 
-function parseReply(text) {
-  const {thinking, body, thinkingOpen} = fx.llm.splitThinking(text)
+function parseReply(text, streaming) {
+  const {thinking, body, thinkingOpen} = fx.llm.splitThinking(text, {streaming})
   const m = body.match(/```([\w+-]*)[^\n]*\n([\s\S]*?)(```|$)/)
   if (!m) return {code: body.trim(), lang: '', notes: '', thinking, thinkingOpen}
   const notes = (body.slice(0, m.index) + body.slice(m.index + m[0].length)).trim()
@@ -430,7 +430,7 @@ async function generate() {
     const text = await fx.llm.chat(buildMessages(), {
       temperature: 0.2,
       signal: abort.signal,
-      onDelta: (_, full) => { lastScript = parseReply(full); renderResult(true) },
+      onDelta: (_, full) => { lastScript = parseReply(full, true); renderResult(true) },
     })
     lastScript = parseReply(text)
     renderResult(false)

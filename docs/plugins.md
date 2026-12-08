@@ -104,6 +104,9 @@ const text = await fx.llm.chat(
 ctl.abort()                    // cancels a running reply
 
 fx.llm.stripThinking(text)     // drops <think>…</think> from reasoning models
+fx.llm.splitThinking(text, {streaming: true})
+                               // {thinking, body, thinkingOpen}; also handles a lone
+                               // "</think>" and untagged "Thinking Process:" while streaming
 fx.llm.parseJSON(text)         // first JSON object/array in a reply
 await fx.llm.settings()        // {baseUrl, model}
 ```

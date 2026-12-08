@@ -438,7 +438,7 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 			}
 		}
 	}
-	wasTruncatedInThink := inReasoning && finishReason == "length"
+	truncatedInThink := inReasoning && finishReason == "length"
 	if inReasoning && ctx.Err() == nil {
 		emitDelta("</think>")
 	}
@@ -446,8 +446,15 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 	if ctx.Err() != nil {
 		return text.String(), ctx.Err()
 	}
-	if wasTruncatedInThink {
-		return text.String(), errors.New("model hit its token limit while thinking — try setting Thinking to Low or Off")
+	// finish_reason "length" means the server stopped generating: the reply
+	// is cut off mid-sentence. Report it for every reply, not only for
+	// reasoning sent in reasoning_content: many local models stream their
+	// thinking as plain content, and a silent cut looks like a hang.
+	if truncatedInThink {
+		return text.String(), errors.New("the model hit its token limit while thinking — set Thinking to Low or Off, or raise the server's context length")
+	}
+	if finishReason == "length" {
+		return text.String(), errors.New("the reply was cut off: the model hit its token limit (or the server's context length) — send fewer terminal lines, set Thinking to Low or Off, or raise the server's context length")
 	}
 	// If graceTimer closed resp.Body after finish_reason, treat it as normal EOF.
 	if err := sc.Err(); err != nil && finishReason == "" {

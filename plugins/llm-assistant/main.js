@@ -68,7 +68,7 @@ const el = {
   lang: $('lang'), think: $('think'), clear: $('clear'), send: $('send'),
 }
 CONTEXT.forEach((c, i) => el.ctx.add(new Option(c.label, String(i))))
-el.ctx.value = '2'
+el.ctx.value = '1' // 60 lines: small local models often have a 4K context
 for (const [k, v] of Object.entries(LANGS)) el.lang.add(new Option(v, k))
 for (const [k, v] of Object.entries(THINKS)) el.think.add(new Option(v, k))
 
@@ -232,8 +232,9 @@ function refreshButtons() {
 }
 
 // Split an answer into its thinking block, the text to show and follow-ups.
-function cleanAnswer(text) {
-  const {thinking, body: rawBody, thinkingOpen} = fx.llm.splitThinking(text)
+// streaming: the reply is still arriving (untagged thinking may be open).
+function cleanAnswer(text, streaming) {
+  const {thinking, body: rawBody, thinkingOpen} = fx.llm.splitThinking(text, {streaming})
   let body = rawBody
   let ups = []
   const m = body.match(FOLLOW_RE)
@@ -274,7 +275,7 @@ function renderLast() {
   // Fast path: while the model is still only streaming <think>...</think>,
   // update the thinking text in-place without rebuilding the whole DOM.
   if (m.role === 'assistant' && !m.error) {
-    const {thinking, thinkingOpen, body} = cleanAnswer(m.text)
+    const {thinking, thinkingOpen, body} = cleanAnswer(m.text, !!busy)
     if (!body && thinkingOpen) {
       const tb = last.querySelector('.thinking-body')
       if (tb) {
@@ -304,7 +305,7 @@ function renderMessage(m, isLast) {
     }
     return box
   }
-  const {thinking, thinkingOpen, body, follow} = cleanAnswer(m.text)
+  const {thinking, thinkingOpen, body, follow} = cleanAnswer(m.text, isLast && !!busy && !m.error)
   if (thinking || (thinkingOpen && isLast && busy)) {
     const det = document.createElement('details')
     det.className = 'thinking'

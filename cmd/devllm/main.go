@@ -5,7 +5,9 @@
 //   - JSON requests (suggested questions) get a fixed list of questions;
 //   - script requests (the recorder) get a script made of the commands found
 //     in the "COMMANDS TYPED" section of the prompt;
-//   - anything else gets a short answer with a code block and follow-ups.
+//   - anything else gets a short answer with a code block and follow-ups
+//     (a question containing "think" also gets Qwen-style untagged
+//     "Thinking Process:" reasoning ending in a lone </think>).
 //
 // Usage:
 //
@@ -109,8 +111,14 @@ func answer(msgs []message, wantJSON bool) string {
 	if i := strings.LastIndex(q, "Question:"); i >= 0 {
 		q = strings.TrimSpace(q[i+len("Question:"):])
 	}
-	return "（devllm 假模型）You asked: **" + firstLine(q) + "**\n\nTry:\n\n```bash\nls -la\n```\n\n" +
+	answer := "（devllm 假模型）You asked: **" + firstLine(q) + "**\n\nTry:\n\n```bash\nls -la\n```\n\n" +
 		"Follow-ups: What does ls -la show? | How do I sort by size? | How do I show hidden files only?"
+	if strings.Contains(strings.ToLower(q), "think") {
+		// Like Qwen-style templates that put "<think>" in the prompt: the
+		// reply has untagged reasoning and only the closing tag.
+		return "Thinking Process:\n\n1. **Analyze the Request:** the user asked to think.\n2. **Draft:** suggest ls -la.\n</think>\n\n" + answer
+	}
+	return answer
 }
 
 func firstLine(s string) string {

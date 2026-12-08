@@ -5,6 +5,10 @@
 //
 // Kept as a string: it runs inside the iframe, not in the app.
 
+// Vite's ?raw import gives the file's text, so the function is both inlined
+// here and unit-tested under node (thinking.test.mjs).
+import THINKING_JS from './thinking.js?raw'
+
 export const SDK_SOURCE = String.raw`
 (() => {
   'use strict'
@@ -70,20 +74,9 @@ export const SDK_SOURCE = String.raw`
     d.error ? c.reject(new Error(d.error)) : c.resolve(d.text)
   }
 
-  // Split <think>...</think> blocks from a reply so UIs can show reasoning in
-  // a collapsible section while keeping the main answer clean.
-  function splitThinking(s) {
-    const src = String(s || '')
-    const parts = []
-    let thinkingOpen = false
-    const body = src.replace(/<think>([\s\S]*?)(<\/think>|$)/g, (_, inner, close) => {
-      if (!close) thinkingOpen = true
-      const t = inner.trim()
-      if (t) parts.push(t)
-      return ''
-    }).trim()
-    return {thinking: parts.join('\n\n'), body, thinkingOpen}
-  }
+  // splitThinking(text, {streaming}) -> {thinking, body, thinkingOpen}
+  // (source: thinking.js, shared with its node tests)
+  ${THINKING_JS}
 
   // Drop <think>...</think> blocks some reasoning models put in replies.
   function stripThinking(s) {
