@@ -1,9 +1,9 @@
 import {useEffect, useState} from 'react'
 import {module, plugin} from '../wailsjs/go/models'
-import {LLMSettingsPanel, PluginsPanel} from './plugins/PluginSettings'
+import {PluginsPanel} from './plugins/PluginSettings'
 import {Lang, LANG_LABELS, useI18n} from './i18n'
 
-export type SettingsTab = 'appearance' | 'modules' | 'plugins' | 'llm'
+export type SettingsTab = 'appearance' | 'modules' | 'plugins'
 
 export const DEFAULT_FONT_SIZE = 14
 export const MIN_FONT_SIZE = 8
@@ -27,30 +27,21 @@ type Props = {
     onResetLayout: () => void
     onToggleModule: (m: module.Info) => void
     onPluginsChange: () => void
+    onOpenLLMSettings: () => void
     onError: (e: string) => void
     onClose: () => void
 }
-
-type MainTab = 'appearance' | 'modules' | 'plugins'
 
 export default function SettingsDialog({
     initialTab, fontSize, theme, wheelZoom, copyOnSelect, sidebarWidth, dockWidth,
     modules, plugins, pluginsEnabled,
     onFontSizeChange, onThemeChange, onWheelZoomChange, onCopyOnSelectChange, onResetLayout,
-    onToggleModule, onPluginsChange, onError, onClose,
+    onToggleModule, onPluginsChange, onOpenLLMSettings, onError, onClose,
 }: Props) {
     const {lang, setLang, t} = useI18n()
-    const [tab, setTab] = useState<MainTab>(initialTab === 'llm' ? 'plugins' : initialTab)
-    const [pluginSub, setPluginSub] = useState<'installed' | 'llm'>(initialTab === 'llm' ? 'llm' : 'installed')
+    const [tab, setTab] = useState<SettingsTab>(initialTab)
 
-    useEffect(() => {
-        if (initialTab === 'llm') {
-            setTab('plugins')
-            setPluginSub('llm')
-        } else {
-            setTab(initialTab)
-        }
-    }, [initialTab])
+    useEffect(() => { setTab(initialTab) }, [initialTab])
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -58,7 +49,7 @@ export default function SettingsDialog({
         return () => window.removeEventListener('keydown', onKey)
     }, [onClose])
 
-    const tabs: { id: MainTab, label: string }[] = [
+    const tabs: { id: SettingsTab, label: string }[] = [
         {id: 'appearance', label: t('settings.tab.appearance')},
         {id: 'modules', label: t('settings.tab.modules')},
         {id: 'plugins', label: t('settings.tab.plugins')},
@@ -163,21 +154,8 @@ export default function SettingsDialog({
 
                         {tab === 'plugins' && (
                             pluginsEnabled ? (
-                                <div className="settings-section">
-                                    <div className="settings-subtabs">
-                                        <button className={'settings-subtab' + (pluginSub === 'installed' ? ' active' : '')}
-                                                onClick={() => setPluginSub('installed')}>
-                                            {t('settings.plugins.installed')}
-                                        </button>
-                                        <button className={'settings-subtab' + (pluginSub === 'llm' ? ' active' : '')}
-                                                onClick={() => setPluginSub('llm')}>
-                                            {t('settings.plugins.llm')}
-                                        </button>
-                                    </div>
-                                    {pluginSub === 'installed'
-                                        ? <PluginsPanel plugins={plugins} onChange={onPluginsChange} onError={onError}/>
-                                        : <LLMSettingsPanel/>}
-                                </div>
+                                <PluginsPanel plugins={plugins} onChange={onPluginsChange}
+                                              onOpenLLMSettings={onOpenLLMSettings} onError={onError}/>
                             ) : (
                                 <div className="settings-section">
                                     <div className="hint">{t('settings.pluginsOff')}</div>

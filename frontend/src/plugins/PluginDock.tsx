@@ -358,6 +358,9 @@ export default function PluginDock({
                     </button>
                 ))}
                 <span className="tabs-spacer"/>
+                {shown && plugins.find(p => p.id === shown)?.granted.includes('llm') && (
+                    <button className="dock-tool" title={t('plugins.settings')} onClick={onOpenLLMSettings}>⚙</button>
+                )}
                 {shown && <button className="dock-tool" title={t('plugins.reload')} onClick={() => reload(shown)}>⟳</button>}
                 <button className="dock-tool" title={t('plugins.hide')} onClick={onHide}>×</button>
             </div>

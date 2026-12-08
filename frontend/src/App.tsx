@@ -7,6 +7,7 @@ import FilePanel from './FilePanel'
 import {HomeIcon} from './fileIcons'
 import {apiFor} from './fileApi'
 import PluginDock from './plugins/PluginDock'
+import {LLMSettingsDialog} from './plugins/PluginSettings'
 import MenuBar from './MenuBar'
 import SettingsDialog, {DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, SettingsTab} from './SettingsDialog'
 import {createTranslator, detectLang, I18nContext, Lang} from './i18n'
@@ -43,6 +44,7 @@ type DialogState =
     | { type: 'adb', dev: device.Device }
     | { type: 'ssh', profile?: config.SSHProfile }
     | { type: 'settings', tab: SettingsTab }
+    | { type: 'llm' }
     | null
 
 type TabMenu = { x: number, y: number, tabId: string } | null
@@ -653,7 +655,7 @@ export default function App() {
                                 onHide={() => setDockOpen(false)}
                                 sessions={termTabs.map(t => ({id: t.id, kind: t.kind, title: t.title, exited: t.exited}))}
                                 activeId={currentTerm}
-                                onOpenLLMSettings={() => setDialog({type: 'settings', tab: 'llm'})}
+                                onOpenLLMSettings={() => setDialog({type: 'llm'})}
                                 onOpenPluginSettings={() => setDialog({type: 'settings', tab: 'plugins'})}
                                 notify={setToast}/>
                 )}
@@ -672,6 +674,7 @@ export default function App() {
             {dialog?.type === 'serial' && <SerialDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'adb' && <ADBDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'ssh' && <SSHDialog profile={dialog.profile} onOpen={addTab} onSaved={loadProfiles} onClose={() => setDialog(null)}/>}
+            {dialog?.type === 'llm' && <LLMSettingsDialog onClose={() => setDialog(null)}/>}
             {dialog?.type === 'settings' && (
                 <SettingsDialog
                     initialTab={dialog.tab}
@@ -691,6 +694,7 @@ export default function App() {
                     onResetLayout={resetLayout}
                     onToggleModule={toggleModule}
                     onPluginsChange={loadPlugins}
+                    onOpenLLMSettings={() => setDialog({type: 'llm'})}
                     onError={setError}
                     onClose={() => setDialog(null)}
                 />

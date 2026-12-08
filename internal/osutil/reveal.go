@@ -20,3 +20,17 @@ func Reveal(p string) error {
 		return exec.Command("xdg-open", filepath.Dir(p)).Start()
 	}
 }
+
+// OpenFolder opens a directory directly in the OS file manager. On Windows,
+// launching explorer.exe avoids ShellExecute COM-initialization issues on
+// background goroutines.
+func OpenFolder(dir string) error {
+	switch runtime.GOOS {
+	case "windows":
+		return exec.Command("explorer", filepath.Clean(dir)).Start()
+	case "darwin":
+		return exec.Command("open", dir).Start()
+	default:
+		return exec.Command("xdg-open", dir).Start()
+	}
+}

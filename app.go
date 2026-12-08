@@ -246,7 +246,7 @@ func (a *App) OpenPluginFolder() error {
 	if err := os.MkdirAll(a.plugins.UserDir(), 0o755); err != nil {
 		return err
 	}
-	return osutil.OpenDefault(a.plugins.UserDir())
+	return osutil.OpenFolder(a.plugins.UserDir())
 }
 
 // PluginStorageGet returns a plugin's saved values as JSON text by key.

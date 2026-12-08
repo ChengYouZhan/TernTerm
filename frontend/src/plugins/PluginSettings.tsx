@@ -7,20 +7,33 @@ import {Modal, Row} from '../Dialogs'
 import {useI18n} from '../i18n'
 
 /** Plugins management panel inside Settings: switch plugins on (after consent) and off. */
-export function PluginsPanel({plugins, onChange, onError}: {
+export function PluginsPanel({plugins, onChange, onOpenLLMSettings, onError}: {
     plugins: plugin.Info[]
     onChange: () => void
+    onOpenLLMSettings: () => void
     onError: (e: string) => void
 }) {
     const {t} = useI18n()
     const [consent, setConsent] = useState<plugin.Info | null>(null)
+    const [localErr, setLocalErr] = useState('')
 
     const toggle = async (p: plugin.Info) => {
+        setLocalErr('')
         if (p.enabled) {
-            await DisablePlugin(p.id).catch(e => onError(String(e)))
+            await DisablePlugin(p.id).catch(e => { setLocalErr(String(e)); onError(String(e)) })
             onChange()
         } else {
             setConsent(p)
+        }
+    }
+
+    const openFolder = async () => {
+        setLocalErr('')
+        try {
+            await OpenPluginFolder()
+        } catch (e) {
+            setLocalErr(String(e))
+            onError(String(e))
         }
     }
 
@@ -29,25 +42,35 @@ export function PluginsPanel({plugins, onChange, onError}: {
             <div className="hint">{t('plugins.hint')}</div>
             <div className="settings-list">
                 {plugins.length === 0 && <div className="empty">{t('plugins.none')}</div>}
-                {plugins.map(p => (
-                    <label className="settings-item" key={p.id} title={p.error || p.description}>
-                        <input type="checkbox" checked={p.enabled} disabled={!!p.error} onChange={() => toggle(p)}/>
-                        <div className="settings-item-body">
-                            <div className="settings-item-title">
-                                <span>{p.icon ? p.icon + ' ' : ''}{p.name}</span>
-                                <span className="muted small">v{p.version}</span>
-                                {p.error && <span className="state">error</span>}
-                                {!p.error && !p.enabled && (p.missing?.length ?? 0) > 0 && p.granted.length > 0 &&
-                                    <span className="state">needs OK</span>}
+                {plugins.map(p => {
+                    const hasLLM = p.enabled && (p.granted?.includes('llm') ?? false)
+                    return (
+                        <div className="settings-item" key={p.id} title={p.error || p.description}>
+                            <input type="checkbox" checked={p.enabled} disabled={!!p.error} onChange={() => toggle(p)}/>
+                            <div className="settings-item-body" onClick={() => !p.error && toggle(p)}>
+                                <div className="settings-item-title">
+                                    <span>{p.icon ? p.icon + ' ' : ''}{p.name}</span>
+                                    <span className="muted small">v{p.version}</span>
+                                    {p.error && <span className="state">error</span>}
+                                    {!p.error && !p.enabled && (p.missing?.length ?? 0) > 0 && p.granted.length > 0 &&
+                                        <span className="state">needs OK</span>}
+                                </div>
+                                {p.description && <div className="settings-item-desc">{p.description}</div>}
+                                {p.error && <div className="settings-item-err">{p.error}</div>}
                             </div>
-                            {p.description && <div className="settings-item-desc">{p.description}</div>}
-                            {p.error && <div className="settings-item-err">{p.error}</div>}
+                            {hasLLM && (
+                                <button className="dock-tool" title={t('plugins.settings')}
+                                        onClick={e => { e.stopPropagation(); onOpenLLMSettings() }}>
+                                    ⚙
+                                </button>
+                            )}
                         </div>
-                    </label>
-                ))}
+                    )
+                })}
             </div>
+            {localErr && <div className="form-error">{localErr}</div>}
             <div className="plugin-actions">
-                <button className="link" onClick={() => OpenPluginFolder().catch(e => onError(String(e)))}>
+                <button className="link" onClick={openFolder}>
                     {t('plugins.openFolder')}
                 </button>
             </div>
@@ -93,8 +116,20 @@ function ConsentDialog({p, onClose, onDone}: { p: plugin.Info, onClose: () => vo
     )
 }
 
-/** Local LLM configuration form embedded inside the Settings dialog. */
-export function LLMSettingsPanel() {
+/** Standalone modal for Local LLM settings, opened from a plugin's gear button. */
+export function LLMSettingsDialog({onClose}: { onClose: () => void }) {
+    const {t} = useI18n()
+    return (
+        <Modal title={t('settings.tab.llm')} onClose={onClose}>
+            <div style={{padding: '14px 16px 16px'}}>
+                <LLMSettingsPanel onSaved={onClose}/>
+            </div>
+        </Modal>
+    )
+}
+
+/** Local LLM configuration form. */
+export function LLMSettingsPanel({onSaved}: { onSaved?: () => void } = {}) {
     const {t} = useI18n()
     const [baseUrl, setBaseUrl] = useState('')
     const [model, setModel] = useState('')
@@ -136,6 +171,7 @@ export function LLMSettingsPanel() {
             setApiKey('')
             setClearKey(false)
             setStatus(t('llm.saved'))
+            if (onSaved) onSaved()
         } catch (e) {
             setErr(String(e))
         }
