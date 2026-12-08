@@ -43,7 +43,7 @@ type Transfer struct {
 	State     string    `json:"state"` // queued | running | done | error | canceled
 	Error     string    `json:"error,omitempty"`
 	Note      string    `json:"note,omitempty"` // non-fatal remarks, e.g. skipped symlinks
-	Engine    string    `json:"engine"` // sftp | tar+ssh | adb-sync | tar+adb
+	Engine    string    `json:"engine"`         // sftp | tar+ssh | adb-sync | tar+adb
 	Started   int64     `json:"started"`
 	Finished  int64     `json:"finished,omitempty"`
 }
@@ -170,7 +170,9 @@ func (q *Queue) List() []Transfer {
 		t.Bytes = j.bytes.Load()
 		out = append(out, t)
 	}
-	sort.Slice(out, func(a, b int) bool { return out[a].Started < out[b].Started || (out[a].Started == out[b].Started && out[a].ID < out[b].ID) })
+	sort.Slice(out, func(a, b int) bool {
+		return out[a].Started < out[b].Started || (out[a].Started == out[b].Started && out[a].ID < out[b].ID)
+	})
 	return out
 }
 

@@ -1,40 +1,15 @@
 package sftpfs
 
 import (
-	"archive/tar"
-	"context"
 	"fmt"
-	"io"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
-	"strings"
-	"sync"
 	"testing"
 
-	"freextern/internal/xfer"
+	"freextern/internal/fakesh"
 )
-
-// fakePOSIX answers the few commands sftpfs sends over "exec" (tool probe,
-// du, tar -c, tar -x, rm -rf), the way a Linux server would. It records each
-// command so tests can check which path was taken.
-type fakePOSIX struct {
-	mu   sync.Mutex
-	cmds []string
-}
-
-func (f *fakePOSIX) ran(prefix string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	for _, c := range f.cmds {
-		if strings.HasPrefix(c, prefix) {
-			return true
-		}
-	}
-	return false
-}
 
 // local maps a server path ("/C:/x" on Windows) to the local file system.
 func local(p string) string {
@@ -44,104 +19,9 @@ func local(p string) string {
 	return filepath.FromSlash(p)
 }
 
-func (f *fakePOSIX) exec(cmd string, stdin io.Reader, stdout, stderr io.Writer) int {
-	f.mu.Lock()
-	f.cmds = append(f.cmds, cmd)
-	f.mu.Unlock()
-	if strings.Contains(cmd, "command -v") {
-		fmt.Fprint(stdout, "has:tar\nhas:rm\nhas:du\n")
-		return 0
-	}
-	a := shSplit(cmd)
-	switch {
-	case len(a) == 3 && a[0] == "du" && a[1] == "-sk":
-		fmt.Fprintf(stdout, "%d\t%s\n", (xfer.LocalSize(local(a[2]))+1023)/1024, a[2])
-		return 0
-	case len(a) == 3 && a[0] == "rm" && a[1] == "-rf":
-		os.RemoveAll(local(a[2]))
-		return 0
-	case len(a) == 6 && a[0] == "tar" && a[3] == "-cf" && a[4] == "-":
-		if err := tarCreate(stdout, local(a[2]), a[5]); err != nil {
-			fmt.Fprintln(stderr, "tar:", err)
-			return 2
-		}
-		return 0
-	case len(a) == 5 && a[0] == "tar" && a[3] == "-xf" && a[4] == "-":
-		if _, err := xfer.ExtractTar(context.Background(), stdin, local(a[2])); err != nil {
-			fmt.Fprintln(stderr, "tar:", err)
-			return 2
-		}
-		return 0
-	}
-	fmt.Fprintln(stderr, "sh: unknown command:", cmd)
-	return 127
-}
-
-func tarCreate(w io.Writer, dir, name string) error {
-	tw := tar.NewWriter(w)
-	root := filepath.Join(dir, filepath.FromSlash(name))
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(dir, p)
-		fi, _ := d.Info()
-		h, _ := tar.FileInfoHeader(fi, "")
-		h.Name = filepath.ToSlash(rel)
-		if d.IsDir() {
-			h.Name += "/"
-		}
-		if err := tw.WriteHeader(h); err != nil {
-			return err
-		}
-		if d.Type().IsRegular() {
-			b, _ := os.ReadFile(p)
-			tw.Write(b)
-		}
-		return nil
-	})
-	if err != nil {
-		return err
-	}
-	return tw.Close()
-}
-
-// shSplit splits a command the way sh does for the quoting ShQuote produces.
-func shSplit(s string) []string {
-	var out []string
-	var cur strings.Builder
-	in, quoted := false, false
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		switch {
-		case in && c == '\'':
-			in = false
-		case in:
-			cur.WriteByte(c)
-		case c == '\'':
-			in, quoted = true, true
-		case c == '\\' && i+1 < len(s):
-			i++
-			cur.WriteByte(s[i])
-		case c == ' ':
-			if cur.Len() > 0 || quoted {
-				out = append(out, cur.String())
-			}
-			cur.Reset()
-			quoted = false
-		default:
-			cur.WriteByte(c)
-		}
-	}
-	if cur.Len() > 0 || quoted {
-		out = append(out, cur.String())
-	}
-	return out
-}
-
 func TestFolderTransfersUseTar(t *testing.T) {
-	fake := &fakePOSIX{}
-	m, d, root := setupExec(t, fake.exec)
+	fake := &fakesh.Shell{Local: local}
+	m, d, root := setupExec(t, fake.Run)
 	home, err := m.Home("s1")
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +67,7 @@ func TestFolderTransfersUseTar(t *testing.T) {
 	if err := m.Remove("s1", path.Join(home, "proj")); err != nil {
 		t.Fatal(err)
 	}
-	if !fake.ran("rm -rf ") {
+	if !fake.Ran("rm -rf ") {
 		t.Fatal("folder delete did not use rm -rf")
 	}
 	if _, err := os.Stat(filepath.Join(root, "proj")); err == nil {

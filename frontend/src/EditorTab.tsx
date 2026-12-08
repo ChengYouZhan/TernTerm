@@ -23,8 +23,7 @@ import {properties} from '@codemirror/legacy-modes/mode/properties'
 import {toml} from '@codemirror/legacy-modes/mode/toml'
 import {dockerFile} from '@codemirror/legacy-modes/mode/dockerfile'
 import {lua} from '@codemirror/legacy-modes/mode/lua'
-import {SFTPReadText, SFTPWriteText} from '../wailsjs/go/main/App'
-import {sftpfs} from '../wailsjs/go/models'
+import {apiFor, TextFile} from './fileApi'
 
 // Picks syntax highlighting from the file name.
 function languageFor(path: string): Extension {
@@ -68,9 +67,9 @@ type Props = {
 export default function EditorTab({tabId, sessionId, path, active, onDirty}: Props) {
     const host = useRef<HTMLDivElement>(null)
     const view = useRef<EditorView | null>(null)
-    const file = useRef<sftpfs.TextFile | null>(null)
+    const file = useRef<TextFile | null>(null)
     const savedText = useRef('')
-    const [info, setInfo] = useState<sftpfs.TextFile | null>(null)
+    const [info, setInfo] = useState<TextFile | null>(null)
     const [error, setError] = useState('')
     const [status, setStatus] = useState('')
     const [conflict, setConflict] = useState(false)
@@ -86,7 +85,7 @@ export default function EditorTab({tabId, sessionId, path, active, onDirty}: Pro
         const content = view.current.state.doc.toString()
         setStatus('Saving…')
         try {
-            const tf = await SFTPWriteText(sessionId, {...file.current, content} as sftpfs.TextFile, force)
+            const tf = await apiFor(sessionId).writeText({...file.current, content} as TextFile, force)
             file.current = tf
             savedText.current = content
             setInfo(tf)
@@ -107,7 +106,7 @@ export default function EditorTab({tabId, sessionId, path, active, onDirty}: Pro
 
     const load = useCallback(async () => {
         try {
-            const tf = await SFTPReadText(sessionId, path)
+            const tf = await apiFor(sessionId).readText(path)
             file.current = tf
             savedText.current = tf.content
             setInfo(tf)

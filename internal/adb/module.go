@@ -6,23 +6,31 @@ import (
 	"sync"
 
 	"freextern/internal/device"
+	"freextern/internal/events"
 	"freextern/internal/terminal"
+	"freextern/internal/xfer"
 )
 
 const Kind = "adb"
 
-// Module is the "adb" feature: live device list + device shells.
-// (File transfer via the sync protocol comes next.)
+// Module is the "adb" feature: live device list, device shells and the
+// device file panel (files.go).
 type Module struct {
 	addr    string
 	watcher *Watcher
 	terms   *terminal.Manager
-	mu      sync.Mutex
-	ctx     context.Context
+	xfers   *xfer.Queue
+
+	mu        sync.Mutex
+	ctx       context.Context
+	toolCache map[string]map[string]bool // serial -> commands found on the device
 }
 
-func New(reg *device.Registry, terms *terminal.Manager) *Module {
-	return &Module{addr: DefaultAddr, watcher: NewWatcher(reg, DefaultAddr), terms: terms}
+func New(reg *device.Registry, terms *terminal.Manager, emit events.Emitter) *Module {
+	return &Module{
+		addr: DefaultAddr, watcher: NewWatcher(reg, DefaultAddr), terms: terms,
+		xfers: xfer.NewQueue("a", emit, 2), toolCache: map[string]map[string]bool{},
+	}
 }
 
 func (*Module) ID() string           { return "adb" }
@@ -39,7 +47,9 @@ func (m *Module) Start(ctx context.Context) error {
 func (m *Module) Stop() error {
 	m.mu.Lock()
 	m.ctx = nil
+	m.toolCache = map[string]map[string]bool{}
 	m.mu.Unlock()
+	m.xfers.CancelAll()
 	m.terms.CloseKind(Kind)
 	return m.watcher.Stop()
 }

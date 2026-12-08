@@ -16,6 +16,8 @@ import (
 	"freextern/internal/sftpfs"
 	"freextern/internal/sshterm"
 	"freextern/internal/terminal"
+	"freextern/internal/textfile"
+	"freextern/internal/xfer"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
@@ -48,7 +50,7 @@ func NewApp(store *config.Store) *App {
 		devices: devices,
 		local:   localshell.New(terms, store),
 		serial:  serialconsole.New(devices, terms),
-		adb:     adb.New(devices, terms),
+		adb:     adb.New(devices, terms, emit),
 	}
 	// OS keychain when available, else the master-password vault.
 	a.secrets = secrets.NewAuto(filepath.Join(store.Dir(), "vault.json"), secrets.Keychain{})
@@ -91,6 +93,45 @@ func (a *App) OpenSerial(o serialconsole.Options) (terminal.Info, error) { retur
 func (a *App) OpenADBShell(serial string, cols, rows int) (terminal.Info, error) {
 	return a.adb.OpenShell(serial, cols, rows)
 }
+
+// --- adb files (serial is the device serial; transfers are tagged "adb:<serial>") ---
+
+func (a *App) ADBHome(serial string) (string, error)           { return a.adb.Home(serial) }
+func (a *App) ADBList(serial, dir string) ([]adb.Entry, error) { return a.adb.List(serial, dir) }
+func (a *App) ADBMkdir(serial, p string) error                 { return a.adb.Mkdir(serial, p) }
+func (a *App) ADBRename(serial, from, to string) error         { return a.adb.Rename(serial, from, to) }
+func (a *App) ADBRemove(serial, p string) error                { return a.adb.Remove(serial, p) }
+func (a *App) ADBReadText(serial, p string) (textfile.TextFile, error) {
+	return a.adb.ReadText(serial, p)
+}
+
+func (a *App) ADBWriteText(serial string, tf textfile.TextFile, force bool) (textfile.TextFile, error) {
+	return a.adb.WriteText(serial, tf, force)
+}
+
+func (a *App) ADBUpload(serial string, localPaths []string, remoteDir string) ([]string, error) {
+	return a.adb.Upload(serial, localPaths, remoteDir)
+}
+
+func (a *App) ADBUploadPick(serial, remoteDir string) ([]string, error) {
+	files, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Upload files to " + remoteDir})
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	return a.adb.Upload(serial, files, remoteDir)
+}
+
+func (a *App) ADBDownloadPick(serial string, remotePaths []string) ([]string, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Download to folder"})
+	if err != nil || dir == "" {
+		return nil, err
+	}
+	return a.adb.Download(serial, remotePaths, dir)
+}
+
+func (a *App) ADBTransfers() []xfer.Transfer { return a.adb.Transfers() }
+func (a *App) ADBCancelTransfer(id string)   { a.adb.CancelTransfer(id) }
+func (a *App) ADBClearFinished()             { a.adb.ClearFinished() }
 
 // --- ssh ---
 

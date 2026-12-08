@@ -3,22 +3,25 @@ import './App.css'
 import TerminalView, {closeSession} from './TerminalView'
 import EditorTab from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
-import SFTPPanel from './SFTPPanel'
+import FilePanel from './FilePanel'
+import {apiFor} from './fileApi'
 import {
-    DeleteSSHProfile, ListDevices, ListModules, ListSSHProfiles, OpenLocalShell, SetModuleEnabled, SFTPUpload,
+    DeleteSSHProfile, ListDevices, ListModules, ListSSHProfiles, OpenLocalShell, SetModuleEnabled,
 } from '../wailsjs/go/main/App'
 import {EventsOn, OnFileDrop, OnFileDropOff} from '../wailsjs/runtime/runtime'
 import {config, device, module} from '../wailsjs/go/models'
 
 // A tab is either a terminal session (local/ssh/serial/adb) or an editor for a
-// remote file; editors belong to the SSH session (sessionId) they came from.
+// remote file; editors belong to the file panel (fsId, in sessionId) they
+// came from: an SSH tab's ID or "adb:<serial>".
 type Tab = {
     id: string
     title: string
     kind: string // local | ssh | serial | adb | editor
     exited: boolean
     localEcho: boolean
-    sessionId?: string // editor: owning SSH tab
+    sessionId?: string // editor: owning file panel (fsId)
+    fsId?: string      // terminal: its file panel (SSH tab ID, adb:<serial>)
     path?: string      // editor: remote file
     dirty?: boolean
 }
@@ -50,19 +53,20 @@ export default function App() {
         return EventsOn('devices:changed', (list: device.Device[]) => setDevices(list ?? []))
     }, [loadProfiles])
 
-    // Files dragged from the OS onto an SFTP panel are uploaded to the folder
-    // it shows. The panel element carries its session and folder as data-*.
+    // Files dragged from the OS onto a file panel are uploaded to the folder
+    // it shows. The panel element carries its fsId and folder as data-*.
     useEffect(() => {
         OnFileDrop((x, y, paths) => {
-            const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-sftp-session]')
+            const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-fs-id]')
             if (!el || !paths?.length) return
-            SFTPUpload(el.dataset.sftpSession!, paths, el.dataset.sftpCwd!).catch(e => setError(String(e)))
+            apiFor(el.dataset.fsId!).upload(paths, el.dataset.fsCwd!).catch(e => setError(String(e)))
         }, true)
         return () => OnFileDropOff()
     }, [])
 
-    const addTab = useCallback(({info, localEcho}: Opened) => {
-        setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, exited: false, localEcho: !!localEcho}])
+    const addTab = useCallback(({info, localEcho, fsId}: Opened) => {
+        if (info.kind === 'ssh') fsId = info.id
+        setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, exited: false, localEcho: !!localEcho, fsId}])
         setActive(info.id)
         setDialog(null)
         setError('')
@@ -95,8 +99,9 @@ export default function App() {
     const closeTab = (id: string) => {
         const tab = tabs.find(x => x.id === id)
         if (!tab) return
-        // Closing an SSH session also closes its editors.
-        const closing = tabs.filter(x => x.id === id || (tab.kind === 'ssh' && x.sessionId === id))
+        // Closing the last session of a file panel also closes its editors.
+        const lastOfPanel = tab.fsId && !tabs.some(x => x.id !== id && x.fsId === tab.fsId && !x.exited)
+        const closing = tabs.filter(x => x.id === id || (lastOfPanel && x.kind === 'editor' && x.sessionId === tab.fsId))
         if (closing.some(x => x.dirty) && !confirm('Close and discard unsaved changes?')) return
         if (tab.kind !== 'editor') closeSession(id)
         const rest = tabs.filter(x => !closing.includes(x))
@@ -126,26 +131,32 @@ export default function App() {
     const adb = devices.filter(d => d.kind === 'adb')
     const enabled = (id: string) => modules.find(m => m.id === id)?.enabled ?? false
     const activeTab = tabs.find(t => t.id === active)
-    const sshTabs = tabs.filter(t => t.kind === 'ssh' && !t.exited)
+    // One file panel per SSH tab (needs the SFTP module) and per ADB device
+    // with an open shell (needs the ADB module).
+    const panels = new Map<string, string>() // fsId -> title
+    for (const t of tabs) {
+        if (!t.fsId || t.exited) continue
+        if (t.kind === 'ssh' && enabled('sftp')) panels.set(t.fsId, t.title)
+        if (t.kind === 'adb' && enabled('adb') && !panels.has(t.fsId)) panels.set(t.fsId, t.title)
+    }
 
-    // The SSH session whose files the sidebar shows: the active SSH tab, or
-    // the session an active editor belongs to. Otherwise the sidebar shows
-    // the session/device lists (also what the Home tab shows).
-    const filesSession = (() => {
-        if (!enabled('sftp') || !activeTab) return null
-        const sid = activeTab.kind === 'ssh' ? activeTab.id : activeTab.kind === 'editor' ? activeTab.sessionId : undefined
-        return sshTabs.find(t => t.id === sid) ?? null
+    // The panel the sidebar shows: the active tab's, or the one an active
+    // editor belongs to. Otherwise the sidebar shows the session/device
+    // lists (also what the Home tab shows).
+    const shownPanel = (() => {
+        const id = activeTab?.kind === 'editor' ? activeTab.sessionId : activeTab?.fsId
+        return id && panels.has(id) ? id : null
     })()
 
     return (
         <div className="layout">
             <aside className="sidebar">
-                {enabled('sftp') && sshTabs.map(t => (
-                    <SFTPPanel key={t.id} sessionId={t.id} title={t.title}
-                               visible={filesSession?.id === t.id} onEdit={openEditor}/>
+                {[...panels].map(([fsId, title]) => (
+                    <FilePanel key={fsId} fsId={fsId} title={title}
+                               visible={shownPanel === fsId} onEdit={openEditor}/>
                 ))}
 
-                <div className="home-pane" style={{display: filesSession ? 'none' : 'flex'}}>
+                <div className="home-pane" style={{display: shownPanel ? 'none' : 'flex'}}>
                     <div className="brand">FreeXtern</div>
 
                     <section>

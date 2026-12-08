@@ -1,37 +1,22 @@
 package sftpfs
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
 	"os"
-	"strings"
-	"unicode/utf8"
+
+	"freextern/internal/textfile"
 )
 
 // MaxEditSize is the largest file the built-in editor opens.
-const MaxEditSize = 5 << 20
+const MaxEditSize = textfile.MaxEditSize
 
 // ErrConflict means the remote file changed since it was opened.
-var ErrConflict = errors.New("conflict: the file changed on the server since you opened it")
+var ErrConflict = textfile.ErrConflict
 
 // TextFile is a remote text file opened in the built-in editor.
-//
-// Content always uses "\n" line endings; CRLF and BOM record what the file
-// had so saving writes it back the same way.
-type TextFile struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-	CRLF    bool   `json:"crlf"`
-	BOM     bool   `json:"bom"`
-	// Size and ModTime are the server's values when loaded/saved; used to
-	// detect someone else changing the file in between.
-	Size    int64 `json:"size"`
-	ModTime int64 `json:"modTime"`
-}
-
-var utf8BOM = []byte{0xEF, 0xBB, 0xBF}
+type TextFile = textfile.TextFile
 
 // ReadText loads a remote file for the built-in editor. Binary, non-UTF-8 or
 // very large files are refused with an error that suggests the external editor.
@@ -49,7 +34,7 @@ func (m *Module) ReadText(sessionID, p string) (TextFile, error) {
 	}
 	if st.Size() > MaxEditSize {
 		return TextFile{}, fmt.Errorf("file is %s, too large for the built-in editor (max %s): use \"Edit in external app\"",
-			human(st.Size()), human(MaxEditSize))
+			textfile.Human(st.Size()), textfile.Human(MaxEditSize))
 	}
 	f, err := c.Open(p)
 	if err != nil {
@@ -60,43 +45,7 @@ func (m *Module) ReadText(sessionID, p string) (TextFile, error) {
 	if err != nil {
 		return TextFile{}, err
 	}
-	return decodeText(p, b, st.Size(), st.ModTime().Unix())
-}
-
-func decodeText(p string, b []byte, size, mtime int64) (TextFile, error) {
-	head := b
-	if len(head) > 8000 {
-		head = head[:8000]
-	}
-	if bytes.IndexByte(head, 0) >= 0 {
-		return TextFile{}, errors.New("this looks like a binary file: use \"Edit in external app\" or download it")
-	}
-	tf := TextFile{Path: p, Size: size, ModTime: mtime}
-	if bytes.HasPrefix(b, utf8BOM) {
-		tf.BOM = true
-		b = b[len(utf8BOM):]
-	}
-	if !utf8.Valid(b) {
-		return TextFile{}, errors.New("file is not UTF-8 text (maybe Big5/GBK): use \"Edit in external app\"")
-	}
-	s := string(b)
-	if strings.Contains(s, "\r\n") {
-		tf.CRLF = true
-		s = strings.ReplaceAll(s, "\r\n", "\n")
-	}
-	tf.Content = s
-	return tf, nil
-}
-
-func encodeText(tf TextFile) []byte {
-	s := tf.Content
-	if tf.CRLF {
-		s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\n", "\r\n")
-	}
-	if tf.BOM {
-		return append(append([]byte{}, utf8BOM...), s...)
-	}
-	return []byte(s)
+	return textfile.Decode(p, b, st.Size(), st.ModTime().Unix())
 }
 
 // WriteText saves the editor's content. Unless force is set it first checks
@@ -121,7 +70,7 @@ func (m *Module) WriteText(sessionID string, tf TextFile, force bool) (TextFile,
 			return tf, ErrConflict
 		}
 	}
-	data := encodeText(tf)
+	data := textfile.Encode(tf)
 	f, err := c.OpenFile(tf.Path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
 		return tf, err
@@ -139,14 +88,4 @@ func (m *Module) WriteText(sessionID string, tf TextFile, force bool) (TextFile,
 	}
 	tf.Size, tf.ModTime = st.Size(), st.ModTime().Unix()
 	return tf, nil
-}
-
-func human(n int64) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KB", float64(n)/(1<<10))
-	}
-	return fmt.Sprintf("%d B", n)
 }

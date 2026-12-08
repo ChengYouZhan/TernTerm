@@ -43,12 +43,16 @@ internal/
   osutil/                 用系統預設程式開檔、在檔案總管中顯示
   testsshd/               測試用 SSH+SFTP 伺服器（單元測試與 cmd/devsshd 共用）
   serialconsole/          模組：Serial Console（baud/parity/stop bits/Enter 換行）
-  adb/                    模組：ADB（adb server 協定：track-devices、shell v2）
+  adb/                    模組：ADB（adb server 協定：track-devices、shell v2、sync 檔案傳輸）
+  textfile/               內建編輯器共用的文字處理（換行、BOM、衝突錯誤）
+  fakesh/                 測試用：模擬遠端 shell 指令（tar/rm/mkdir/mv/du）
   device/                 設備註冊表 + Serial 埠枚舉（每 2 秒輪詢，有變化才推送）
 frontend/src/
-  App.tsx                 Home 分頁 + 側欄（SSH 分頁時切換成該連線的 SFTP 面板）+ 分頁
+  App.tsx                 Home 分頁 + 側欄（SSH/ADB 分頁時切換成對應的檔案面板）+ 分頁
   Dialogs.tsx             Serial / ADB / SSH 設定對話框（含 host key 確認、主密碼解鎖）
-  SFTPPanel.tsx           SFTP 側欄（瀏覽、拖放上傳、右鍵選單、傳輸進度、外部編輯清單）
+  FilePanel.tsx           檔案側欄（SFTP 與 ADB 共用；瀏覽、拖放上傳、右鍵選單、傳輸進度）
+  fileApi.ts              檔案面板 API：依 fsId 選 SFTP 或 ADB 後端
+  Transfers.tsx           傳輸清單（引擎、進度、備註）
   EditorTab.tsx           內建 CodeMirror 編輯器分頁（Ctrl+S 存回遠端、衝突提示）
   TerminalView.tsx        xterm.js ↔ 後端 session
 ```
@@ -81,5 +85,6 @@ frontend/src/
 - [x] P2：Home 分頁、SSH 分頁時側欄切換為 SFTP
 - [x] P2：資料夾傳輸打包成單一 tar 串流、刪除資料夾用 `rm -rf`（遠端沒有 tar/rm 時自動回退逐檔 SFTP）
 - [ ] 之後：rsync over SSH（暫緩）
-- [ ] P3：ADB 檔案面板（sync 協定）、Serial 拔插自動重連、Hex 檢視
+- [x] P3：ADB 檔案面板（sync 協定；資料夾走 tar、mkdir/改名/刪除走 shell v2；內建編輯器可直接改裝置上的檔案）
+- [ ] P3：Serial 拔插自動重連、Hex 檢視
 - [ ] P4：Plugin API（wazero WASM / go-plugin）、巨集、Triggers、Port forwarding

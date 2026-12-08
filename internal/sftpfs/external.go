@@ -342,7 +342,6 @@ func safeLocalName(n string) string {
 	return n
 }
 
-
 // fetchFile downloads one file outside the transfer queue (no progress).
 func fetchFile(c *sftp.Client, remote, local string) error {
 	rf, err := c.Open(remote)

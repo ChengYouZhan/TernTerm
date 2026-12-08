@@ -263,6 +263,7 @@ func downloadTar(ctx context.Context, p *xfer.Progress, sc *ssh.Client, remote, 
 		s.Close()
 		return err
 	}
+	io.Copy(io.Discard, out) // tar pads its output past the end marker
 	if err := s.Wait(); err != nil {
 		// tar exits non-zero when some files were unreadable but still sends
 		// the rest; keep what arrived and report the problem.

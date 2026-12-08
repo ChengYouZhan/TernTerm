@@ -3,8 +3,10 @@ import {
     OpenADBShell, OpenSerial, SaveSSHProfile, SecretsStatus, SerialDefaults, SSHConnect, UnlockSecrets,
 } from '../wailsjs/go/main/App'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
+import {adbFsId} from './fileApi'
 
-export type Opened = { info: terminal.Info, localEcho?: boolean }
+// fsId: the file panel that goes with the session (SSH: the tab itself, ADB: the device).
+export type Opened = { info: terminal.Info, localEcho?: boolean, fsId?: string }
 
 function Modal({title, onClose, children}: { title: string, onClose: () => void, children: ReactNode }) {
     useEffect(() => {
@@ -118,7 +120,7 @@ export function ADBDialog({dev, onOpen, onClose}: {
     const shell = async () => {
         setBusy(true)
         try {
-            onOpen({info: await OpenADBShell(dev.id, 80, 24)})
+            onOpen({info: await OpenADBShell(dev.id, 80, 24), fsId: adbFsId(dev.id)})
         } catch (e) {
             setErr(String(e))
         } finally {
@@ -140,7 +142,7 @@ export function ADBDialog({dev, onOpen, onClose}: {
                 {err && <div className="form-error">{err}</div>}
                 <div className="buttons">
                     <button onClick={onClose}>Cancel</button>
-                    <button className="primary" disabled={!ready || busy} onClick={shell}>{busy ? 'Opening…' : 'Open shell'}</button>
+                    <button className="primary" disabled={!ready || busy} onClick={shell}>{busy ? 'Opening…' : 'Open shell + files'}</button>
                 </div>
             </div>
         </Modal>
