@@ -9,5 +9,12 @@
   "author": {
     "name": "dennis.zhan",
     "email": "chengyouzhan021@gmail.com"
+  },
+  "info": {
+    "companyName": "Ternterm",
+    "productName": "Ternterm",
+    "productVersion": "0.1.0",
+    "copyright": "Copyright 2026 dennis.zhan. Licensed under Apache-2.0.",
+    "comments": "Cross-platform terminal toolbox: SSH/SFTP, serial, ADB and local shells."
   }
 }
