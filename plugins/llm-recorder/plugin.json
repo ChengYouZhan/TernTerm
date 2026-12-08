@@ -1,0 +1,10 @@
+{
+  "id": "llm-recorder",
+  "name": "Recorder",
+  "version": "1.0.0",
+  "icon": "⏺",
+  "description": "Record what you do in a terminal; your local LLM turns it into a reusable script.",
+  "main": "main.js",
+  "style": "style.css",
+  "permissions": ["terminal.read", "llm", "storage", "clipboard", "files.save"]
+}

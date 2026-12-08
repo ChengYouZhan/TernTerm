@@ -17,7 +17,7 @@ import {
 import {EventsOn} from '../../wailsjs/runtime/runtime'
 import {plugin} from '../../wailsjs/go/models'
 import {BASE_CSS, SDK_SOURCE} from './sdk'
-import {focusTerminal, onTerminalInput} from './bus'
+import {focusTerminal, onTerminalInput, readTerminal} from './bus'
 
 export type Session = { id: string, kind: string, title: string, exited: boolean }
 
@@ -35,6 +35,7 @@ type Props = {
 const NEEDS: Record<string, string | null> = {
     'terminal.list': 'terminal.read',
     'terminal.active': 'terminal.read',
+    'terminal.read': 'terminal.read',
     'terminal.write': 'terminal.write',
     'llm.chat': 'llm',
     'llm.cancel': 'llm',
@@ -80,8 +81,8 @@ export default function PluginDock({plugins, sessions, activeId, visible, onHide
     const chatSeq = useRef(0)
 
     // Latest values for the long-lived message handler.
-    const live = useRef({plugins, sessions, activeId, notify, onOpenLLMSettings})
-    live.current = {plugins, sessions, activeId, notify, onOpenLLMSettings}
+    const live = useRef({plugins, sessions, activeId, notify, onOpenLLMSettings, visible, shown})
+    live.current = {plugins, sessions, activeId, notify, onOpenLLMSettings, visible, shown}
 
     const enabledKey = plugins.map(p => `${p.id}@${p.version}:${p.granted.join(',')}`).join('|')
 
@@ -135,6 +136,14 @@ export default function PluginDock({plugins, sessions, activeId, visible, onHide
                 case 'terminal.active': {
                     const s = L.sessions.find(x => x.id === L.activeId)
                     return s ? sessionInfo(s) : null
+                }
+                case 'terminal.read': {
+                    const [id, opts] = args as [string, { from?: number, maxLines?: number } | undefined]
+                    const max = Math.max(0, Math.min(5000, Number(opts?.maxLines ?? 200) || 0))
+                    const from = typeof opts?.from === 'number' ? opts.from : undefined
+                    const r = readTerminal(String(id), from, max)
+                    if (!r) throw new Error('no such terminal')
+                    return r
                 }
                 case 'terminal.write': {
                     const [id, text] = args as [string, string]
@@ -239,7 +248,9 @@ export default function PluginDock({plugins, sessions, activeId, visible, onHide
             for (const [id, data] of buf) broadcast('terminal.read', 'terminal.output', {id, data})
             buf.clear()
         }, 100)
-        const offInput = onTerminalInput((id, data) => broadcast('terminal.read', 'terminal.input', {id, data}))
+        // Input events carry the cursor row so plugins can line them up with read().
+        const offInput = onTerminalInput((id, data) =>
+            broadcast('terminal.read', 'terminal.input', {id, data, cursor: readTerminal(id, undefined, 0)?.cursor}))
         return () => { offs.forEach(f => f()); clearInterval(timer); offInput() }
     }, [sessionIds, broadcast])
 
@@ -254,6 +265,22 @@ export default function PluginDock({plugins, sessions, activeId, visible, onHide
         broadcast('terminal.read', 'terminal.sessions', sessions.filter(s => !s.exited).map(sessionInfo))
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [sessionsKey, broadcast])
+
+    // Tell each plugin whether its panel is on screen.
+    const sendState = useCallback((pid: string) => {
+        post(pid, {fx: 'event', name: 'ui.visibility', data: {visible: live.current.visible && live.current.shown === pid}})
+        if (has(pid, 'terminal.read')) {
+            const L = live.current
+            const s = L.sessions.find(x => x.id === L.activeId)
+            post(pid, {fx: 'event', name: 'terminal.sessions', data: L.sessions.filter(x => !x.exited).map(sessionInfo)})
+            post(pid, {fx: 'event', name: 'terminal.active', data: s ? sessionInfo(s) : null})
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [post])
+    useEffect(() => {
+        for (const p of plugins) post(p.id, {fx: 'event', name: 'ui.visibility', data: {visible: visible && shown === p.id}})
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [visible, shown, post])
 
     const reload = (pid: string) => {
         cancelChats(pid)
@@ -289,7 +316,7 @@ export default function PluginDock({plugins, sessions, activeId, visible, onHide
                 if (!doc) return null
                 return (
                     <iframe key={p.id + ':' + (generation[p.id] ?? 0)} className="dock-frame" title={p.name}
-                            sandbox="allow-scripts" srcDoc={doc}
+                            sandbox="allow-scripts" srcDoc={doc} onLoad={() => sendState(p.id)}
                             style={{display: p.id === shown ? 'block' : 'none'}}
                             ref={el => {
                                 if (el) frames.current.set(p.id, el)

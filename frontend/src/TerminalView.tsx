@@ -4,7 +4,7 @@ import {FitAddon} from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import {TermClose, TermResize, TermWrite} from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
-import {emitTerminalInput, registerFocus} from './plugins/bus'
+import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 
 function b64ToBytes(b64: string): Uint8Array {
     const bin = atob(b64)
@@ -52,6 +52,20 @@ export default function TerminalView({id, active, localEcho, onExit}: Props) {
             emitTerminalInput(id, d)
         })
         const offFocus = registerFocus(id, () => term.focus())
+        // Plugins read the rendered text (cursor moves and redraws already applied).
+        const offReader = registerReader(id, (from, max) => {
+            const b = term.buffer.active
+            const end = b.length
+            let start = from ?? end - max
+            start = Math.max(0, Math.min(start, end), end - max)
+            const rows: string[] = [], wrapped: boolean[] = []
+            for (let i = start; i < end; i++) {
+                const line = b.getLine(i)
+                rows.push(line?.translateToString(true) ?? '')
+                wrapped.push(!!line?.isWrapped)
+            }
+            return {start, rows, wrapped, cursor: b.baseY + b.cursorY}
+        })
         const resize = term.onResize(({cols, rows}) => { TermResize(id, cols, rows).catch(() => {}) })
 
         const ro = new ResizeObserver(() => {
@@ -66,6 +80,7 @@ export default function TerminalView({id, active, localEcho, onExit}: Props) {
             offData()
             offExit()
             offFocus()
+            offReader()
             term.dispose()
         }
     }, [id])

@@ -12,6 +12,8 @@ export const SDK_SOURCE = String.raw`
   const listeners = new Map()    // event name -> Set<fn>
   const chats = new Map()        // chat key -> {resolve, reject, onDelta, text}
   let seq = 0
+  let visible = false
+  on('ui.visibility', d => { visible = !!(d && d.visible) })
 
   window.addEventListener('message', ev => {
     if (ev.source !== window.parent) return
@@ -81,6 +83,12 @@ export const SDK_SOURCE = String.raw`
     throw new Error('incomplete JSON in reply')
   }
 
+  function joinRows(rows, wrapped) {
+    let out = ''
+    rows.forEach((r, i) => { out += (i && !wrapped[i] ? '\n' : '') + r })
+    return out
+  }
+
   // Remove ANSI escape sequences (colors, cursor moves) from terminal output.
   function stripAnsi(s) {
     return String(s)
@@ -96,6 +104,14 @@ export const SDK_SOURCE = String.raw`
       list: () => call('terminal.list'),
       active: () => call('terminal.active'),
       write: (id, text) => call('terminal.write', id, text),
+      // Rendered screen rows: {start, rows, wrapped, cursor}. opts: {from, maxLines}
+      read: (id, opts) => call('terminal.read', id, opts || {}),
+      // The last maxLines of rendered text, soft-wrapped rows joined.
+      async readText(id, maxLines = 200) {
+        const r = await call('terminal.read', id, {maxLines})
+        return joinRows(r.rows, r.wrapped).replace(/\s+$/, '')
+      },
+      joinRows: (rows, wrapped) => joinRows(rows, wrapped),
       onOutput: fn => on('terminal.output', fn),   // {id, data}
       onInput: fn => on('terminal.input', fn),     // {id, data}
       onActive: fn => on('terminal.active', fn),   // session or null
@@ -129,6 +145,9 @@ export const SDK_SOURCE = String.raw`
       notify: text => call('ui.notify', text),
       openLLMSettings: () => call('ui.openLLMSettings'),
       focusTerminal: () => call('ui.focusTerminal'),
+      // Whether this plugin's panel is on screen (dock open and its tab shown).
+      isVisible: () => visible,
+      onVisibility: fn => on('ui.visibility', d => fn(!!(d && d.visible))),
     },
     text: { stripAnsi },
     on,
@@ -147,6 +166,7 @@ export const BASE_CSS = `
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--panel); color: var(--fg);

@@ -36,7 +36,7 @@ asks for more, it stays off until the user agrees again.
 
 | Permission | Allows |
 | --- | --- |
-| `terminal.read` | `fx.terminal.list/active`, and the output/input/active/sessions events |
+| `terminal.read` | `fx.terminal.list/active/read/readText`, and the output/input/active/sessions events |
 | `terminal.write` | `fx.terminal.write` (type text into a terminal) |
 | `llm` | `fx.llm.chat`, `fx.llm.settings` |
 | `storage` | `fx.storage.*` (the plugin's own JSON data, max 2 MB) |
@@ -68,8 +68,15 @@ const sessions = await fx.terminal.list()   // [{id, kind, title, active}]
 const s = await fx.terminal.active()        // current terminal or null
 await fx.terminal.write(s.id, 'ls -la')     // types it; add '\r' to press Enter
 
+// What the screen shows now (the rendered buffer, colors removed):
+const text = await fx.terminal.readText(s.id, 200)   // last 200 lines as one string
+const r = await fx.terminal.read(s.id, {from: 120, maxLines: 500})
+// r = {start, rows, wrapped, cursor}: rows[0] is buffer row `start`,
+// wrapped[i] is true when row i continues row i-1, cursor is the cursor's row.
+fx.terminal.joinRows(r.rows, r.wrapped)     // rows -> text, soft wraps joined
+
 fx.terminal.onOutput(({id, data}) => {})    // text printed (raw, with ANSI codes)
-fx.terminal.onInput(({id, data}) => {})     // what the user typed (raw keys)
+fx.terminal.onInput(({id, data, cursor}) => {}) // what the user typed (raw keys) + cursor row
 fx.terminal.onActive(session => {})         // the current terminal changed
 fx.terminal.onSessions(list => {})          // terminals opened/closed
 
@@ -77,7 +84,11 @@ fx.text.stripAnsi(data)                     // remove colors/cursor codes
 ```
 
 `kind` is `local`, `ssh`, `serial` or `adb`. Output arrives in batches of up
-to 100 ms.
+to 100 ms. Prefer `read`/`readText` over rebuilding the screen from
+`onOutput`: shells that redraw their line (PowerShell, zsh) send cursor moves
+that plain text can't follow, while `read` returns what is actually on screen.
+Row numbers are buffer rows, so they stay valid until the scrollback drops them
+(then `read` returns a later `start` than you asked for).
 
 ### Local LLM
 
@@ -108,6 +119,8 @@ await fx.files.save('script.sh', text)   // returns the chosen path, '' if cance
 await fx.ui.notify('Saved')              // small message in the app
 await fx.ui.openLLMSettings()
 await fx.ui.focusTerminal()
+fx.ui.isVisible()                        // is the plugin's panel shown?
+fx.ui.onVisibility(visible => {})        // pause background work while hidden
 fx.plugin                                // {id, name, version, permissions}
 ```
 
