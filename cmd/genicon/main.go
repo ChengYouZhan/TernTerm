@@ -5,9 +5,9 @@
 //	docs/ternterm.svg            for the README
 //	frontend/src/assets/logo.svg the menu bar logo
 //
-// The icon is a swallow (燕) in flight, wings raised and forked tail
-// streaming, over a terminal tile with a ">_" prompt: the bird says "fast",
-// the prompt says "terminal" even at taskbar sizes.
+// The icon is a terminal prompt ">_" on a terminal tile, where the ">" is a
+// swallow (燕) in flight, wings raised and forked tail streaming: the bird
+// says "fast", the tile and cursor say "terminal".
 //
 // The shapes are defined once, as SVG path data on a 64x64 grid, and both
 // written to the SVG and rasterized with golang.org/x/image/vector, so the
@@ -47,16 +47,16 @@ const (
 	wingFar = "#2b4a8f"
 	belly   = "#f3ead9"
 	throat  = "#e0473f"
-	teal    = "#5dcaa5" // prompt
+	beak    = "#aeb8c6"
+	teal    = "#5dcaa5" // cursor
 )
 
 var shapes = []shape{
 	// A lighter rim keeps the tile visible on dark taskbars.
 	{rim, roundRect(2, 2, 60, 60, 13)},
 	{bg, roundRect(3.2, 3.2, 57.6, 57.6, 11.8)},
-	// The prompt ">_" in the lower right.
-	{teal, "M34 40 L39 40 L47.5 47.5 L39 55 L34 55 L42.5 47.5 Z"},
-	{teal, roundRect(48.5, 51, 11, 4, 1.3)},
+	// The cursor "_" of the prompt: the swallow itself is the ">".
+	{teal, roundRect(42, 50, 16, 5, 1.6)},
 	// Swallow flying up and to the right, wings raised behind it.
 	// Far wing (behind the body).
 	{wingFar, "M45 22 Q43 10 35 4 Q38.5 13 39.5 25 Z"},
@@ -71,6 +71,8 @@ var shapes = []shape{
 	{belly, "M30.5 36 Q40 36.5 47.5 31.5 Q52.5 29 54.5 28.5 Q51 35.5 42 38 Q35 39.5 30.5 36 Z"},
 	// Red face and throat.
 	{throat, ellipse(51.6, 27.6, 2.7, 2.2)},
+	// Beak (black on a real swallow; light here so it shows on the dark tile).
+	{beak, "M55 22.4 L59.4 23.7 L55.2 25.3 Z"},
 	// Eye.
 	{bg, ellipse(51.6, 22.6, 1, 1)},
 }

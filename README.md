@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/ternterm.svg" width="128" alt="Ternterm icon: a swallow flying over a terminal prompt"></p>
+<p align="center"><img src="docs/ternterm.svg" width="128" alt="Ternterm icon: a swallow as the terminal prompt, followed by a cursor"></p>
 
 # Ternterm
 
@@ -6,8 +6,8 @@
 > Ternterm 想做的就是這樣的終端：輕快，又能飛到任何地方——遠端主機、序列埠上的開發板、
 > USB 連著的 Android 裝置，都在同一個視窗裡。
 >
-> 圖示畫的是大家最熟悉的燕子：揚起的雙翼、長長的剪刀尾、紅色的喉，掠過一個終端提示字元 `>_`。
-> 燕子代表「快」，`>_` 讓你在工作列上一眼認出這是終端。圖示由 `go run ./cmd/genicon` 產生
+> 圖示是一個終端提示字元 `>_`，只是 `>` 換成了大家最熟悉的燕子：揚起的雙翼、長長的剪刀尾、
+> 紅色的喉，後面跟著游標 `_`。燕子代表「快」，終端底色和游標讓你在工作列上一眼認出這是終端。圖示由 `go run ./cmd/genicon` 產生
 > （SVG、PNG、ICO 一次輸出）。
 
 跨平台（Windows / Linux 優先，macOS 之後）的終端工具：Local Shell、SSH/SFTP、Serial Console、ADB，

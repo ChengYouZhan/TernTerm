@@ -32,7 +32,7 @@
     letter-spacing: .02em;
     --wails-draggable: drag;
 }
-.menubar-brand img { width: 16px; height: 16px; }
+.menubar-brand img { width: 22px; height: 22px; }
 
 .menubar-item { position: relative; --wails-draggable: no-drag; }
 
