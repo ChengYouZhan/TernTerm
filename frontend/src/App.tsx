@@ -1,7 +1,7 @@
-import {useCallback, useEffect, useRef, useState} from 'react'
+import {CSSProperties, useCallback, useEffect, useRef, useState} from 'react'
 import './App.css'
 import TerminalView, {closeSession} from './TerminalView'
-import EditorTab from './EditorTab'
+import EditorTab, {EditorAction} from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import {apiFor} from './fileApi'
@@ -18,6 +18,8 @@ import {config, device, module, plugin} from '../wailsjs/go/models'
 const DEFAULT_DOCK_WIDTH = 380
 const DEFAULT_SIDEBAR_WIDTH = 280
 
+type PaneId = 0 | 1
+
 // A tab is either a terminal session (local/ssh/serial/adb) or an editor for a
 // remote file; editors belong to the file panel (fsId, in sessionId) they
 // came from: an SSH tab's ID or "adb:<serial>".
@@ -25,6 +27,7 @@ type Tab = {
     id: string
     title: string
     kind: string // local | ssh | serial | adb | editor
+    pane: PaneId
     exited: boolean
     localEcho: boolean
     sessionId?: string // editor: owning file panel (fsId)
@@ -40,6 +43,8 @@ type DialogState =
     | { type: 'settings', tab: SettingsTab }
     | null
 
+type TabMenu = { x: number, y: number, tabId: string } | null
+
 let editorSeq = 0
 
 function clampFont(n: number) {
@@ -48,7 +53,14 @@ function clampFont(n: number) {
 
 export default function App() {
     const [tabs, setTabs] = useState<Tab[]>([])
-    const [active, setActive] = useState<string | null>(null) // null = Home
+    const [activePane, setActivePane] = useState<[string | null, string | null]>([null, null]) // null = Home (pane 0)
+    const [focusedPane, setFocusedPane] = useState<PaneId>(0)
+    const [splitPct, setSplitPct] = useState(50)
+    const [dragTab, setDragTab] = useState<string | null>(null)
+    const [dragOverTab, setDragOverTab] = useState<string | null>(null)
+    const [dragOverSplit, setDragOverSplit] = useState(false)
+    const [tabMenu, setTabMenu] = useState<TabMenu>(null)
+
     const [devices, setDevices] = useState<device.Device[]>([])
     const [modules, setModules] = useState<module.Info[]>([])
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
@@ -58,14 +70,27 @@ export default function App() {
     const [dockOpen, setDockOpen] = useState(false)
     const [toast, setToast] = useState('')
     const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
+    const [wheelZoom, setWheelZoom] = useState(() => localStorage.getItem('fx:wheelZoom') !== 'false')
     const [dockWidth, setDockWidth] = useState(DEFAULT_DOCK_WIDTH)
     const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH)
-    // The terminal plugins treat as "current": the active tab if it is a
-    // terminal, else the last terminal that was active.
+    // The terminal plugins treat as "current": the focused pane's active tab
+    // if it is a terminal, else the last terminal that was focused.
     const [lastTerm, setLastTerm] = useState<string | null>(null)
 
-    const uiRef = useRef({fontSize, dockWidth, sidebarWidth})
-    uiRef.current = {fontSize, dockWidth, sidebarWidth}
+    const mainRef = useRef<HTMLElement>(null)
+    const editorActions = useRef(new Map<string, (a: EditorAction) => void>())
+    const uiRef = useRef({fontSize, dockWidth, sidebarWidth, wheelZoom})
+    uiRef.current = {fontSize, dockWidth, sidebarWidth, wheelZoom}
+
+    const registerEditorActions = useCallback((tabId: string, handler: ((a: EditorAction) => void) | null) => {
+        if (handler) editorActions.current.set(tabId, handler)
+        else editorActions.current.delete(tabId)
+    }, [])
+
+    const updateWheelZoom = useCallback((on: boolean) => {
+        setWheelZoom(on)
+        localStorage.setItem('fx:wheelZoom', String(on))
+    }, [])
 
     const persistUI = useCallback((next: { fontSize: number, dockWidth: number, sidebarWidth: number }) => {
         SetUISettings(next as config.UIConfig).catch(() => {})
@@ -80,6 +105,7 @@ export default function App() {
     const resetLayout = useCallback(() => {
         setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)
         setDockWidth(DEFAULT_DOCK_WIDTH)
+        setSplitPct(50)
         persistUI({...uiRef.current, sidebarWidth: DEFAULT_SIDEBAR_WIDTH, dockWidth: DEFAULT_DOCK_WIDTH})
     }, [persistUI])
 
@@ -126,6 +152,27 @@ export default function App() {
         return () => window.removeEventListener('keydown', onKey, {capture: true})
     }, [applyFontSize])
 
+    // Ctrl + Mouse Wheel: prevent WebView2's page zoom and route to app font size
+    // when Mouse Wheel Zoom is enabled in View / Settings.
+    useEffect(() => {
+        const onWheel = (e: WheelEvent) => {
+            if (!(e.ctrlKey || e.metaKey)) return
+            e.preventDefault()
+            if (!uiRef.current.wheelZoom || e.deltaY === 0) return
+            applyFontSize(uiRef.current.fontSize + (e.deltaY < 0 ? 1 : -1))
+        }
+        window.addEventListener('wheel', onWheel, {passive: false, capture: true})
+        return () => window.removeEventListener('wheel', onWheel, {capture: true})
+    }, [applyFontSize])
+
+    useEffect(() => {
+        if (!tabMenu) return
+        const close = () => setTabMenu(null)
+        window.addEventListener('click', close)
+        window.addEventListener('blur', close)
+        return () => { window.removeEventListener('click', close); window.removeEventListener('blur', close) }
+    }, [tabMenu])
+
     useEffect(() => {
         if (!toast) return
         const t = setTimeout(() => setToast(''), 5000)
@@ -143,13 +190,22 @@ export default function App() {
         return () => OnFileDropOff()
     }, [])
 
+    const isSplit = tabs.some(t => t.pane === 1)
+
+    const activateTab = useCallback((id: string | null, pane: PaneId) => {
+        setActivePane(prev => pane === 0 ? [id, prev[1]] : [prev[0], id])
+        setFocusedPane(pane)
+    }, [])
+
     const addTab = useCallback(({info, localEcho, fsId}: Opened) => {
         if (info.kind === 'ssh') fsId = info.id
-        setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, exited: false, localEcho: !!localEcho, fsId}])
-        setActive(info.id)
+        const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
+        setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, pane, exited: false, localEcho: !!localEcho, fsId}])
+        setActivePane(prev => pane === 0 ? [info.id, prev[1]] : [prev[0], info.id])
+        setFocusedPane(pane)
         setDialog(null)
         setError('')
-    }, [])
+    }, [tabs, focusedPane])
 
     const openLocal = useCallback(async () => {
         try {
@@ -163,16 +219,34 @@ export default function App() {
     const openEditor = useCallback((sessionId: string, path: string) => {
         const existing = tabs.find(x => x.kind === 'editor' && x.sessionId === sessionId && x.path === path)
         if (existing) {
-            setActive(existing.id)
+            activateTab(existing.id, existing.pane)
             return
         }
         const id = 'ed' + (++editorSeq)
-        setTabs(t => [...t, {id, kind: 'editor', title: path.split('/').pop() || path, exited: false, localEcho: false, sessionId, path}])
-        setActive(id)
-    }, [tabs])
+        const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
+        setTabs(t => [...t, {id, kind: 'editor', title: path.split('/').pop() || path, pane, exited: false, localEcho: false, sessionId, path}])
+        setActivePane(prev => pane === 0 ? [id, prev[1]] : [prev[0], id])
+        setFocusedPane(pane)
+    }, [tabs, focusedPane, activateTab])
 
     const setDirty = useCallback((id: string, dirty: boolean) => {
         setTabs(t => t.map(x => x.id === id && x.dirty !== dirty ? {...x, dirty} : x))
+    }, [])
+
+    // Fix active tab pointers whenever tabs are removed or moved between panes.
+    const reconcileActive = useCallback((nextTabs: Tab[], preferred?: { pane: PaneId, id: string | null }) => {
+        setActivePane(prev => {
+            const next: [string | null, string | null] = [prev[0], prev[1]]
+            if (preferred) next[preferred.pane] = preferred.id
+            for (const p of [0, 1] as PaneId[]) {
+                const inPane = nextTabs.filter(t => t.pane === p)
+                if (next[p] !== null && !inPane.some(t => t.id === next[p])) {
+                    next[p] = inPane.length ? inPane[inPane.length - 1].id : null
+                }
+            }
+            return next
+        })
+        if (!nextTabs.some(t => t.pane === 1)) setFocusedPane(0)
     }, [])
 
     const closeTab = (id: string) => {
@@ -185,8 +259,28 @@ export default function App() {
         if (tab.kind !== 'editor') closeSession(id)
         const rest = tabs.filter(x => !closing.includes(x))
         setTabs(rest)
-        if (closing.some(x => x.id === active)) setActive(rest.length ? rest[rest.length - 1].id : null)
+        reconcileActive(rest)
     }
+
+    // Move a tab to another pane and/or before a target tab ID.
+    const moveTab = useCallback((id: string, targetPane: PaneId, beforeId?: string) => {
+        setTabs(prev => {
+            const src = prev.find(t => t.id === id)
+            if (!src) return prev
+            const updated: Tab = {...src, pane: targetPane}
+            const without = prev.filter(t => t.id !== id)
+            let next: Tab[]
+            if (beforeId && beforeId !== id) {
+                const idx = without.findIndex(t => t.id === beforeId)
+                next = idx >= 0 ? [...without.slice(0, idx), updated, ...without.slice(idx)] : [...without, updated]
+            } else {
+                next = [...without, updated]
+            }
+            reconcileActive(next, {pane: targetPane, id})
+            setFocusedPane(targetPane)
+            return next
+        })
+    }, [reconcileActive])
 
     const onExit = useCallback((id: string) => {
         setTabs(t => t.map(x => x.id === id ? {...x, exited: true} : x))
@@ -228,17 +322,39 @@ export default function App() {
         window.addEventListener('mouseup', onUp)
     }
 
+    const startSplitResize = (e: React.MouseEvent) => {
+        e.preventDefault()
+        const rect = mainRef.current?.getBoundingClientRect()
+        if (!rect || rect.width <= 0) return
+        document.body.classList.add('resizing')
+        const onMove = (ev: MouseEvent) => {
+            const pct = ((ev.clientX - rect.left) / rect.width) * 100
+            setSplitPct(Math.max(20, Math.min(80, Math.round(pct * 10) / 10)))
+        }
+        const onUp = () => {
+            document.body.classList.remove('resizing')
+            window.removeEventListener('mousemove', onMove)
+            window.removeEventListener('mouseup', onUp)
+        }
+        window.addEventListener('mousemove', onMove)
+        window.addEventListener('mouseup', onUp)
+    }
+
     const serial = devices.filter(d => d.kind === 'serial')
     const adb = devices.filter(d => d.kind === 'adb')
     const enabled = (id: string) => modules.find(m => m.id === id)?.enabled ?? false
-    const activeTab = tabs.find(t => t.id === active)
+
+    const focusedTabId = activePane[focusedPane]
+    const focusedTab = tabs.find(t => t.id === focusedTabId) ?? null
     useEffect(() => {
-        if (activeTab && activeTab.kind !== 'editor') setLastTerm(activeTab.id)
-    }, [activeTab])
+        if (focusedTab && focusedTab.kind !== 'editor') setLastTerm(focusedTab.id)
+    }, [focusedTab])
+
     const termTabs = tabs.filter(t => t.kind !== 'editor')
     const currentTerm = termTabs.some(t => t.id === lastTerm) ? lastTerm : null
     const pluginsOn = enabled('plugins')
     const activePlugins = pluginsOn ? plugins.filter(p => p.enabled) : []
+
     // One file panel per SSH tab (needs the SFTP module) and per ADB device
     // with an open shell (needs the ADB module).
     const panels = new Map<string, string>() // fsId -> title
@@ -248,27 +364,121 @@ export default function App() {
         if (t.kind === 'adb' && enabled('adb') && !panels.has(t.fsId)) panels.set(t.fsId, t.title)
     }
 
-    // The panel the sidebar shows: the active tab's, or the one an active
-    // editor belongs to. Otherwise the sidebar shows the session/device
-    // lists (also what the Home tab shows).
+    // File panel follows whichever pane/tab currently has focus!
     const shownPanel = (() => {
-        const id = activeTab?.kind === 'editor' ? activeTab.sessionId : activeTab?.fsId
+        const id = focusedTab?.kind === 'editor' ? focusedTab.sessionId : focusedTab?.fsId
         return id && panels.has(id) ? id : null
     })()
+
+    const pane0Tabs = tabs.filter(t => t.pane === 0)
+    const pane1Tabs = tabs.filter(t => t.pane === 1)
+
+    const paneStyleFor = (pane: PaneId): CSSProperties => {
+        if (!isSplit) return {left: 0, width: '100%'}
+        if (pane === 0) return {left: 0, width: `calc(${splitPct}% - 2px)`}
+        return {left: `calc(${splitPct}% + 2px)`, width: `calc(${100 - splitPct}% - 2px)`}
+    }
+
+    const renderTabStrip = (pane: PaneId, list: Tab[]) => {
+        const activeId = activePane[pane]
+        const isFocused = focusedPane === pane
+        return (
+            <div className={'tabs' + (isSplit && isFocused ? ' pane-focused' : '')}
+                 style={isSplit ? (pane === 0 ? {flex: `0 0 calc(${splitPct}% - 2px)`} : {flex: 1}) : {flex: 1}}
+                 onMouseDown={() => setFocusedPane(pane)}
+                 onDragOver={e => { if (dragTab) e.preventDefault() }}
+                 onDrop={e => {
+                     e.preventDefault()
+                     if (dragTab) moveTab(dragTab, pane)
+                     setDragTab(null); setDragOverTab(null); setDragOverSplit(false)
+                 }}>
+                {pane === 0 && (
+                    <div className={'tab home' + (activeId === null ? ' active' : '')}
+                         onClick={() => activateTab(null, 0)}
+                         title="Back to the session list">
+                        ⌂ Home
+                    </div>
+                )}
+                {list.map(t => (
+                    <div key={t.id}
+                         draggable
+                         className={'tab' + (t.id === activeId ? ' active' : '') + (t.exited ? ' exited' : '') +
+                             (dragOverTab === t.id ? ' drag-over' : '')}
+                         onClick={() => activateTab(t.id, pane)}
+                         onContextMenu={e => {
+                             e.preventDefault()
+                             setTabMenu({x: e.clientX, y: e.clientY, tabId: t.id})
+                         }}
+                         onDragStart={e => {
+                             setDragTab(t.id)
+                             e.dataTransfer.effectAllowed = 'move'
+                             e.dataTransfer.setData('text/plain', t.id)
+                         }}
+                         onDragOver={e => {
+                             if (!dragTab || dragTab === t.id) return
+                             e.preventDefault()
+                             e.stopPropagation()
+                             setDragOverTab(t.id)
+                         }}
+                         onDragLeave={() => { if (dragOverTab === t.id) setDragOverTab(null) }}
+                         onDrop={e => {
+                             e.preventDefault()
+                             e.stopPropagation()
+                             if (dragTab && dragTab !== t.id) moveTab(dragTab, pane, t.id)
+                             setDragTab(null); setDragOverTab(null); setDragOverSplit(false)
+                         }}
+                         onDragEnd={() => { setDragTab(null); setDragOverTab(null); setDragOverSplit(false) }}
+                         title={t.path ?? t.title}>
+                        <span className={'kind kind-' + t.kind}>{t.kind === 'editor' ? 'edit' : t.kind}</span>
+                        {t.title}
+                        {t.dirty && <span className="dirty" title="Unsaved changes">●</span>}
+                        <button className="close" onClick={e => { e.stopPropagation(); closeTab(t.id) }}>×</button>
+                    </div>
+                ))}
+                <span className="tabs-spacer"/>
+                {pane === 0 && activeId !== null && (
+                    <button className="tab-tool" title="Move active tab to right split pane"
+                            onClick={e => { e.stopPropagation(); moveTab(activeId, 1) }}>
+                        ◫
+                    </button>
+                )}
+                {pane === 1 && activeId !== null && (
+                    <button className="tab-tool" title="Move active tab back to left pane"
+                            onClick={e => { e.stopPropagation(); moveTab(activeId, 0) }}>
+                        ◧
+                    </button>
+                )}
+                {((!isSplit && pane === 0) || (isSplit && pane === 1)) && pluginsOn && (
+                    <button className={'tab-tool' + (dockOpen ? ' on' : '')} title="Show or hide the plugin panel"
+                            onClick={e => { e.stopPropagation(); setDockOpen(o => !o) }}>
+                        🧩 Plugins{activePlugins.length ? ` (${activePlugins.length})` : ''}
+                    </button>
+                )}
+            </div>
+        )
+    }
+
+    const menuTab = tabMenu ? tabs.find(t => t.id === tabMenu.tabId) ?? null : null
 
     return (
         <div className="app-shell">
             <MenuBar
                 canLocal={enabled('localshell')}
                 canSSH={enabled('ssh')}
-                canCloseTab={active !== null}
+                canCloseTab={focusedTab !== null}
+                canSplit={focusedTab !== null}
+                editorFocused={focusedTab?.kind === 'editor'}
                 pluginsEnabled={pluginsOn}
                 dockOpen={dockOpen}
                 fontSize={fontSize}
+                wheelZoom={wheelZoom}
                 onNewLocal={openLocal}
                 onNewSSH={() => setDialog({type: 'ssh'})}
-                onCloseTab={() => { if (active) closeTab(active) }}
+                onCloseTab={() => { if (focusedTab) closeTab(focusedTab.id) }}
+                onSplitTab={() => { if (focusedTab) moveTab(focusedTab.id, focusedTab.pane === 0 ? 1 : 0) }}
+                onEditorAction={a => { if (focusedTab?.kind === 'editor') editorActions.current.get(focusedTab.id)?.(a) }}
                 onToggleDock={() => setDockOpen(o => !o)}
+                onToggleWheelZoom={() => updateWheelZoom(!wheelZoom)}
                 onZoomIn={() => applyFontSize(fontSize + 1)}
                 onZoomOut={() => applyFontSize(fontSize - 1)}
                 onZoomReset={() => applyFontSize(DEFAULT_FONT_SIZE)}
@@ -341,33 +551,16 @@ export default function App() {
                          }}/>
                 </aside>
 
-                <main className="main">
-                    <div className="tabs">
-                        <div className={'tab home' + (active === null ? ' active' : '')} onClick={() => setActive(null)}
-                             title="Back to the session list">
-                            ⌂ Home
-                        </div>
-                        {tabs.map(t => (
-                            <div key={t.id} className={'tab' + (t.id === active ? ' active' : '') + (t.exited ? ' exited' : '')}
-                                 onClick={() => setActive(t.id)} title={t.path ?? t.title}>
-                                <span className={'kind kind-' + t.kind}>{t.kind === 'editor' ? 'edit' : t.kind}</span>
-                                {t.title}
-                                {t.dirty && <span className="dirty" title="Unsaved changes">●</span>}
-                                <button className="close" onClick={e => { e.stopPropagation(); closeTab(t.id) }}>×</button>
-                            </div>
-                        ))}
-                        <span className="tabs-spacer"/>
-                        {pluginsOn && (
-                            <button className={'tab-tool' + (dockOpen ? ' on' : '')} title="Show or hide the plugin panel"
-                                    onClick={() => setDockOpen(o => !o)}>
-                                🧩 Plugins{activePlugins.length ? ` (${activePlugins.length})` : ''}
-                            </button>
-                        )}
+                <main className="main" ref={mainRef}>
+                    <div className="panes-headers">
+                        {renderTabStrip(0, pane0Tabs)}
+                        {isSplit && <div className="split-header-sep"/>}
+                        {isSplit && renderTabStrip(1, pane1Tabs)}
                     </div>
                     {error && <div className="error" onClick={() => setError('')}>{error}</div>}
                     <div className="terms">
-                        {active === null && (
-                            <div className="welcome">
+                        {activePane[0] === null && (
+                            <div className="welcome" style={paneStyleFor(0)} onMouseDown={() => setFocusedPane(0)}>
                                 <p>Open a session, or click a device on the left.</p>
                                 <div className="welcome-actions">
                                     <button className="action" disabled={!enabled('localshell')} onClick={openLocal}>+ Local shell</button>
@@ -375,24 +568,54 @@ export default function App() {
                                 </div>
                             </div>
                         )}
-                        {tabs.map(t => t.kind === 'editor'
-                            ? <EditorTab key={t.id} tabId={t.id} sessionId={t.sessionId!} path={t.path!}
-                                         active={t.id === active} onDirty={setDirty}/>
-                            : <TerminalView key={t.id} id={t.id} active={t.id === active} fontSize={fontSize}
-                                            localEcho={t.localEcho} onExit={onExit}/>
+                        {tabs.map(t => {
+                            const visible = activePane[t.pane] === t.id
+                            const focused = visible && focusedPane === t.pane
+                            const style = paneStyleFor(t.pane)
+                            return t.kind === 'editor' ? (
+                                <EditorTab key={t.id} tabId={t.id} sessionId={t.sessionId!} path={t.path!}
+                                           visible={visible} focused={focused} style={style}
+                                           onFocus={() => setFocusedPane(t.pane)}
+                                           onRegisterActions={registerEditorActions}
+                                           onDirty={setDirty}/>
+                            ) : (
+                                <TerminalView key={t.id} id={t.id} visible={visible} focused={focused}
+                                              fontSize={fontSize} style={style}
+                                              onFocus={() => setFocusedPane(t.pane)}
+                                              localEcho={t.localEcho} onExit={onExit}/>
+                            )
+                        })}
+                        {isSplit && (
+                            <div className="split-divider" style={{left: `calc(${splitPct}% - 2px)`}}
+                                 title="Drag to resize split (double-click to reset 50/50)"
+                                 onMouseDown={startSplitResize}
+                                 onDoubleClick={() => setSplitPct(50)}/>
+                        )}
+                        {!isSplit && dragTab && (
+                            <div className={'split-dropzone' + (dragOverSplit ? ' over' : '')}
+                                 onDragOver={e => { e.preventDefault(); setDragOverSplit(true) }}
+                                 onDragLeave={() => setDragOverSplit(false)}
+                                 onDrop={e => {
+                                     e.preventDefault()
+                                     if (dragTab) moveTab(dragTab, 1)
+                                     setDragTab(null); setDragOverTab(null); setDragOverSplit(false)
+                                 }}>
+                                Drop here to split right
+                            </div>
                         )}
                     </div>
                     {toast && <div className="toast" onClick={() => setToast('')}>{toast}</div>}
                 </main>
 
                 {pluginsOn && (
-                    <PluginDock plugins={activePlugins} visible={dockOpen} width={dockWidth}
+                    <PluginDock plugins={activePlugins} visible={dockOpen} fontSize={fontSize} width={dockWidth}
                                 onResize={setDockWidth}
                                 onResizeEnd={w => persistUI({...uiRef.current, dockWidth: w})}
                                 onResetWidth={() => {
                                     setDockWidth(DEFAULT_DOCK_WIDTH)
                                     persistUI({...uiRef.current, dockWidth: DEFAULT_DOCK_WIDTH})
                                 }}
+                                onWheelZoom={delta => { if (uiRef.current.wheelZoom) applyFontSize(uiRef.current.fontSize + delta) }}
                                 onHide={() => setDockOpen(false)}
                                 sessions={termTabs.map(t => ({id: t.id, kind: t.kind, title: t.title, exited: t.exited}))}
                                 activeId={currentTerm}
@@ -402,6 +625,16 @@ export default function App() {
                 )}
             </div>
 
+            {menuTab && tabMenu && (
+                <div className="menu" style={{left: tabMenu.x, top: tabMenu.y}}>
+                    <div onClick={() => moveTab(menuTab.id, menuTab.pane === 0 ? 1 : 0)}>
+                        {menuTab.pane === 0 ? 'Move to Right Pane' : 'Move to Left Pane'}
+                    </div>
+                    <div className="sep"/>
+                    <div className="danger" onClick={() => closeTab(menuTab.id)}>Close Tab</div>
+                </div>
+            )}
+
             {dialog?.type === 'serial' && <SerialDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'adb' && <ADBDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'ssh' && <SSHDialog profile={dialog.profile} onOpen={addTab} onSaved={loadProfiles} onClose={() => setDialog(null)}/>}
@@ -409,12 +642,14 @@ export default function App() {
                 <SettingsDialog
                     initialTab={dialog.tab}
                     fontSize={fontSize}
+                    wheelZoom={wheelZoom}
                     sidebarWidth={sidebarWidth}
                     dockWidth={dockWidth}
                     modules={modules}
                     plugins={plugins}
                     pluginsEnabled={pluginsOn}
                     onFontSizeChange={applyFontSize}
+                    onWheelZoomChange={updateWheelZoom}
                     onResetLayout={resetLayout}
                     onToggleModule={toggleModule}
                     onPluginsChange={loadPlugins}

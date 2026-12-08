@@ -1,4 +1,4 @@
-import {useEffect, useRef} from 'react'
+import {CSSProperties, useEffect, useRef} from 'react'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
@@ -15,15 +15,18 @@ function b64ToBytes(b64: string): Uint8Array {
 
 type Props = {
     id: string
-    active: boolean
+    visible: boolean
+    focused: boolean
     fontSize: number
+    style?: CSSProperties
     // Echo typed characters locally (serial devices that don't echo back).
     localEcho?: boolean
+    onFocus?: () => void
     onExit: (id: string, reason: string) => void
 }
 
 // One xterm.js instance bound to a backend session (see internal/terminal).
-export default function TerminalView({id, active, fontSize, localEcho, onExit}: Props) {
+export default function TerminalView({id, visible, focused, fontSize, style, localEcho, onFocus, onExit}: Props) {
     const host = useRef<HTMLDivElement>(null)
     const fitRef = useRef<FitAddon | null>(null)
     const termRef = useRef<Terminal | null>(null)
@@ -109,15 +112,16 @@ export default function TerminalView({id, active, fontSize, localEcho, onExit}: 
     }, [fontSize])
 
     useEffect(() => {
-        if (active) {
+        if (visible) {
             requestAnimationFrame(() => {
                 fitRef.current?.fit()
-                termRef.current?.focus()
+                if (focused) termRef.current?.focus()
             })
         }
-    }, [active])
+    }, [visible, focused])
 
-    return <div className="term-host" ref={host} style={{display: active ? 'block' : 'none'}}/>
+    return <div className="term-host" ref={host} onMouseDown={onFocus}
+                style={{...style, display: visible ? 'block' : 'none'}}/>
 }
 
 export function closeSession(id: string) {

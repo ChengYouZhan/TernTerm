@@ -19,6 +19,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	"freextern/internal/config"
 	"freextern/internal/events"
@@ -45,6 +46,8 @@ type ChatRequest struct {
 	// JSON asks the server for a JSON object reply (ignored by servers that
 	// don't support it; prompts should ask for JSON as well).
 	JSON bool `json:"json,omitempty"`
+	// Think overrides the default reasoning effort ("auto"|"off"|"low"|"medium"|"high").
+	Think string `json:"think,omitempty"`
 }
 
 type Chunk struct {
@@ -63,6 +66,7 @@ type Done struct {
 type Settings struct {
 	BaseURL string `json:"baseUrl"`
 	Model   string `json:"model"`
+	Think   string `json:"think,omitempty"`
 	HasKey  bool   `json:"hasKey"`
 }
 
@@ -80,9 +84,21 @@ func New(store *config.Store, sec secrets.Store, emit events.Emitter) *Client {
 	return &Client{store: store, secrets: sec, emit: emit, http: &http.Client{}, reqs: map[string]context.CancelFunc{}}
 }
 
+func normalizeThink(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "off", "none", "low", "medium", "high":
+		if strings.ToLower(strings.TrimSpace(raw)) == "none" {
+			return "off"
+		}
+		return strings.ToLower(strings.TrimSpace(raw))
+	default:
+		return ""
+	}
+}
+
 func (c *Client) Settings() Settings {
 	cfg := c.store.LLM()
-	s := Settings{BaseURL: cfg.BaseURL, Model: cfg.Model}
+	s := Settings{BaseURL: cfg.BaseURL, Model: cfg.Model, Think: normalizeThink(cfg.Think)}
 	if s.BaseURL == "" {
 		s.BaseURL = DefaultBaseURL
 	}
@@ -109,7 +125,11 @@ func (c *Client) SetSettings(s Settings, apiKey string, clearKey bool) error {
 			return err
 		}
 	}
-	return c.store.SetLLM(config.LLMConfig{BaseURL: base, Model: strings.TrimSpace(s.Model)})
+	return c.store.SetLLM(config.LLMConfig{
+		BaseURL: base,
+		Model:   strings.TrimSpace(s.Model),
+		Think:   normalizeThink(s.Think),
+	})
 }
 
 // normalizeBase accepts "localhost:11434", "http://host:1234" or a full
@@ -250,8 +270,9 @@ func (c *Client) CancelAll() {
 }
 
 func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, error) {
+	settings := c.Settings()
 	body := map[string]any{
-		"model":    c.Settings().Model,
+		"model":    settings.Model,
 		"messages": r.Messages,
 		"stream":   true,
 	}
@@ -264,29 +285,86 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 	if r.JSON {
 		body["response_format"] = map[string]string{"type": "json_object"}
 	}
+	think := normalizeThink(r.Think)
+	if r.Think == "" {
+		think = settings.Think
+	}
+	switch think {
+	case "off":
+		body["reasoning_effort"] = "none"
+		body["think"] = false
+	case "low", "medium", "high":
+		body["reasoning_effort"] = think
+	}
+
 	resp, err := c.post(ctx, body)
-	if err != nil && r.JSON && strings.Contains(err.Error(), "response_format") {
-		// Some servers only know json_schema: retry without the hint.
-		delete(body, "response_format")
-		resp, err = c.post(ctx, body)
+	if err != nil && ctx.Err() == nil && (body["response_format"] != nil || body["reasoning_effort"] != nil || body["think"] != nil) {
+		msg := strings.ToLower(err.Error())
+		retried := false
+		if body["response_format"] != nil && strings.Contains(msg, "response_format") {
+			delete(body, "response_format")
+			retried = true
+		}
+		if (body["reasoning_effort"] != nil || body["think"] != nil) &&
+			(strings.Contains(msg, "reasoning") || strings.Contains(msg, "think") || strings.Contains(msg, "unknown") || strings.Contains(msg, "unrecognized") || strings.Contains(msg, "invalid")) {
+			delete(body, "reasoning_effort")
+			delete(body, "think")
+			retried = true
+		}
+		if retried {
+			resp, err = c.post(ctx, body)
+		}
 	}
 	if err != nil {
 		return "", err
 	}
 	defer resp.Body.Close()
 
+	// Closing resp.Body as soon as ctx is canceled guarantees sc.Scan()
+	// unblocks immediately even when a local LLM server stalls mid-stream.
+	doneWatch := make(chan struct{})
+	defer close(doneWatch)
+	go func() {
+		select {
+		case <-ctx.Done():
+			resp.Body.Close()
+		case <-doneWatch:
+		}
+	}()
+
+	// Batch chunks (~50ms) so fast reasoning models (100+ tok/s) do not flood
+	// Wails WebView2's ExecuteScript IPC queue and freeze the window.
 	var text strings.Builder
+	var pending strings.Builder
+	lastFlush := time.Now()
+	flush := func(force bool) {
+		if pending.Len() == 0 {
+			return
+		}
+		if !force && time.Since(lastFlush) < 50*time.Millisecond && pending.Len() < 512 {
+			return
+		}
+		if ctx.Err() == nil {
+			c.emit.Emit(EventChunk, Chunk{ID: id, Delta: pending.String()})
+		}
+		pending.Reset()
+		lastFlush = time.Now()
+	}
 	emitDelta := func(d string) {
 		if d == "" {
 			return
 		}
 		text.WriteString(d)
-		c.emit.Emit(EventChunk, Chunk{ID: id, Delta: d})
+		pending.WriteString(d)
+		flush(false)
 	}
 	inReasoning := false
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64*1024), 4<<20)
 	for sc.Scan() {
+		if ctx.Err() != nil {
+			break
+		}
 		line := strings.TrimSpace(sc.Text())
 		data, ok := strings.CutPrefix(line, "data:")
 		if !ok {
@@ -312,6 +390,7 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 			continue
 		}
 		if ev.Error != nil {
+			flush(true)
 			return text.String(), fmt.Errorf("LLM server: %s", ev.Error.Message)
 		}
 		if len(ev.Choices) > 0 {
@@ -339,13 +418,17 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 			}
 		}
 	}
-	if inReasoning {
+	if inReasoning && ctx.Err() == nil {
 		emitDelta("</think>")
+	}
+	flush(true)
+	if ctx.Err() != nil {
+		return text.String(), ctx.Err()
 	}
 	if err := sc.Err(); err != nil {
 		return text.String(), err
 	}
-	return text.String(), ctx.Err()
+	return text.String(), nil
 }
 
 func (c *Client) post(ctx context.Context, body map[string]any) (*http.Response, error) {

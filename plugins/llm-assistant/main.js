@@ -3,11 +3,11 @@
 // - Every question is sent with the last N lines of the chosen terminal
 //   (fx.terminal.readText), so "why did this fail?" just works. Earlier
 //   questions in the chat are sent without their snapshot to save tokens.
-// - Suggested questions: while the panel is visible and the terminal has
-//   changed, the model proposes a few questions (JSON reply); a click asks one.
-// - Answers are rendered as light markdown. Code blocks get Copy and, for
-//   one-line commands, Insert (types it into the terminal WITHOUT Enter, so
-//   the user always decides whether to run it).
+// - When the chat is empty, preset starter suggestions are shown inside the
+//   log area (not LLM-generated) and scroll away once the conversation starts.
+// - Answers are rendered as light markdown with collapsible thinking blocks.
+//   Code blocks get Copy and, for one-line commands, Insert (types it into
+//   the terminal WITHOUT Enter, so the user always decides whether to run it).
 // - The model ends each answer with "Follow-ups: a | b | c", shown as chips.
 'use strict'
 
@@ -25,6 +25,13 @@ const LANGS = {
   ja: '日本語',
   ko: '한국어',
 }
+const THINKS = {
+  '': 'Think: Auto',
+  off: 'Think: Off',
+  low: 'Think: Low',
+  medium: 'Think: Med',
+  high: 'Think: High',
+}
 const LANG_NAMES = {en: 'English', 'zh-TW': 'Traditional Chinese (Taiwan)', 'zh-CN': 'Simplified Chinese',
   ja: 'Japanese', ko: 'Korean'}
 const QUICK = [
@@ -33,10 +40,7 @@ const QUICK = [
   'Explain the last command I ran',
   'What should I run next?',
 ]
-const SUGGEST_LINES = 80
-const SUGGEST_IDLE_MS = 2500     // wait for output to settle
-const SUGGEST_MIN_GAP_MS = 20000 // at most one suggestion request per 20 s
-const MAX_SAVED = 40             // chat messages kept in storage
+const MAX_SAVED = 40 // chat messages kept in storage
 const FOLLOW_RE = /^[ \t>*_-]*(?:follow[- ]?ups?|後續問題|后续问题|追問|追问|関連質問)\s*[:：]\s*(.*)$/im
 
 document.body.innerHTML = `
@@ -45,22 +49,13 @@ document.body.innerHTML = `
     <select id="target" title="Terminal the questions are about"></select>
     <select id="ctx" title="How much of the terminal to send with each question"></select>
   </div>
-  <div class="suggest">
-    <div class="suggest-head">
-      <span class="muted">Suggested</span>
-      <span id="suggest-state" class="muted small"></span>
-      <span class="grow"></span>
-      <label class="chk small" title="Ask the model for questions when the terminal changes"><input type="checkbox" id="auto" checked> auto</label>
-      <button id="refresh" class="icon" title="Suggest questions about the terminal now">↻</button>
-    </div>
-    <div id="chips" class="chips"></div>
-  </div>
   <div id="log" class="log"></div>
   <div class="composer">
     <textarea id="q" rows="2" placeholder="Ask about the terminal, a log, or how to use a command…  (Enter to send, Shift+Enter for a new line)"></textarea>
     <div class="bar">
       <select id="lang" title="Answer language"></select>
-      <button id="clear" title="Start a new chat">New chat</button>
+      <select id="think" title="Thinking / reasoning effort"></select>
+      <button id="clear" title="Start a new chat">New</button>
       <span class="grow"></span>
       <button id="send" class="primary">Send</button>
     </div>
@@ -69,20 +64,19 @@ document.body.innerHTML = `
 
 const $ = id => document.getElementById(id)
 const el = {
-  target: $('target'), ctx: $('ctx'), chips: $('chips'), suggestState: $('suggest-state'),
-  auto: $('auto'), refresh: $('refresh'), log: $('log'), q: $('q'), lang: $('lang'),
-  clear: $('clear'), send: $('send'),
+  target: $('target'), ctx: $('ctx'), log: $('log'), q: $('q'),
+  lang: $('lang'), think: $('think'), clear: $('clear'), send: $('send'),
 }
 CONTEXT.forEach((c, i) => el.ctx.add(new Option(c.label, String(i))))
 el.ctx.value = '2'
 for (const [k, v] of Object.entries(LANGS)) el.lang.add(new Option(v, k))
+for (const [k, v] of Object.entries(THINKS)) el.think.add(new Option(v, k))
 
 let sessions = []
 let activeId = null
 let follow = true      // target follows the active terminal until the user picks one
-let chat = []          // [{role:'user'|'assistant', text, sent?, error?}]
+let chat = []          // [{role:'user'|'assistant', text, lines?, error?, thinkOpen?}]
 let busy = null        // AbortController of the running answer
-let suggestions = []
 
 // ---------------- terminals ----------------
 
@@ -101,11 +95,12 @@ function renderTargets() {
 fx.terminal.onSessions(list => { sessions = list || []; renderTargets() })
 fx.terminal.onActive(s => {
   activeId = s ? s.id : null
-  if (follow) { renderTargets(); scheduleSuggest() }
+  if (follow) renderTargets()
 })
-el.target.addEventListener('change', () => { follow = false; lastSuggested = ''; scheduleSuggest(true) })
+el.target.addEventListener('change', () => { follow = false })
 el.ctx.addEventListener('change', persistSettings)
 el.lang.addEventListener('change', persistSettings)
+el.think.addEventListener('change', persistSettings)
 
 async function screenText(lines) {
   const s = target()
@@ -191,20 +186,26 @@ async function ask(question) {
 
   busy = new AbortController()
   refreshButtons()
-  let frame = 0
+  let timer = 0
+  const scheduleRender = () => {
+    if (timer) return
+    timer = setTimeout(() => { timer = 0; renderLast() }, 80)
+  }
   try {
-    await fx.llm.chat(messages, {
+    const full = await fx.llm.chat(messages, {
       temperature: 0.3,
+      think: el.think.value,
       signal: busy.signal,
-      onDelta: (_, full) => {
-        bot.text = full
-        if (!frame) frame = requestAnimationFrame(() => { frame = 0; renderLast() })
+      onDelta: (_, acc) => {
+        bot.text = acc
+        scheduleRender()
       },
-    }).then(full => { bot.text = full })
+    })
+    bot.text = full
   } catch (e) {
     bot.error = e.message === 'canceled' ? 'Stopped.' : e.message
   } finally {
-    cancelAnimationFrame(frame)
+    if (timer) { clearTimeout(timer); timer = 0 }
     busy = null
     refreshButtons()
     renderLog()
@@ -255,6 +256,10 @@ function renderLog() {
     empty.className = 'empty muted'
     empty.innerHTML = 'Ask anything about the terminal on the left — errors, logs, or how to use a command.<br>' +
       'The last lines of the terminal are sent with your question (change that above).'
+    const chips = document.createElement('div')
+    chips.className = 'chips starter'
+    for (const q of QUICK) chips.append(chip(q, 'quick'))
+    empty.append(chips)
     el.log.append(empty)
   }
   chat.forEach((m, i) => el.log.append(renderMessage(m, i === chat.length - 1)))
@@ -263,8 +268,23 @@ function renderLog() {
 
 function renderLast() {
   const last = el.log.lastElementChild
+  const m = chat[chat.length - 1]
+  if (!last || !m) return
   const stick = el.log.scrollHeight - el.log.scrollTop - el.log.clientHeight < 40
-  if (last) last.replaceWith(renderMessage(chat[chat.length - 1], true))
+  // Fast path: while the model is still only streaming <think>...</think>,
+  // update the thinking text in-place without rebuilding the whole DOM.
+  if (m.role === 'assistant' && !m.error) {
+    const {thinking, thinkingOpen, body} = cleanAnswer(m.text)
+    if (!body && thinkingOpen) {
+      const tb = last.querySelector('.thinking-body')
+      if (tb) {
+        tb.textContent = thinking || '…'
+        if (stick) el.log.scrollTop = el.log.scrollHeight
+        return
+      }
+    }
+  }
+  last.replaceWith(renderMessage(m, true))
   if (stick) el.log.scrollTop = el.log.scrollHeight
 }
 
@@ -443,76 +463,6 @@ function codeBlock(code, lang) {
   return wrap
 }
 
-// ---------------- suggested questions ----------------
-
-let lastSuggested = ''   // terminal text the current suggestions are about
-let lastSuggestAt = 0
-let suggestTimer = 0
-let suggesting = null
-
-function renderChips() {
-  el.chips.innerHTML = ''
-  for (const q of suggestions) el.chips.append(chip(q, 'ai'))
-  for (const q of QUICK) el.chips.append(chip(q, 'quick'))
-}
-
-function scheduleSuggest(now) {
-  clearTimeout(suggestTimer)
-  if (!now && (!el.auto.checked || !fx.ui.isVisible())) return
-  const wait = now ? 0 : Math.max(SUGGEST_IDLE_MS, lastSuggestAt + SUGGEST_MIN_GAP_MS - Date.now())
-  suggestTimer = setTimeout(() => suggest(!!now), wait)
-}
-
-async function suggest(force) {
-  if (suggesting) { if (!force) return; suggesting.abort() }
-  if (!force && (busy || !fx.ui.isVisible())) return
-  const s = target()
-  if (!s) { suggestions = []; renderChips(); return }
-  const screen = await screenText(SUGGEST_LINES)
-  if (!screen.trim() || (!force && screen === lastSuggested)) return
-  const settings = await fx.llm.settings().catch(() => ({}))
-  if (!settings.model) { el.suggestState.textContent = '(no model set)'; return }
-
-  lastSuggested = screen
-  lastSuggestAt = Date.now()
-  const ctl = suggesting = new AbortController()
-  el.suggestState.textContent = 'thinking…'
-  el.refresh.disabled = true
-  const lang = language()
-  try {
-    const reply = await fx.llm.chat([
-      {role: 'system', content: [
-        'You suggest questions a user might want to ask an assistant about their terminal.',
-        `The terminal is ${kindHint(s)}.`,
-        'Look at the TERMINAL text: errors, warnings, logs, unfamiliar commands, failed steps.',
-        'Return JSON only: {"questions": ["...", "...", "..."]} with 3 or 4 short, specific questions (max 12 words each),',
-        'mentioning the actual command, file or error when there is one. Prefer "why did X fail", "what does Y mean", "how do I Z".',
-        lang ? `Write the questions in ${lang}.` : 'Write the questions in English.',
-      ].join('\n')},
-      {role: 'user', content: `TERMINAL:\n\`\`\`\n${screen}\n\`\`\``},
-    ], {json: true, temperature: 0.4, maxTokens: 300, signal: ctl.signal})
-    const data = fx.llm.parseJSON(reply)
-    const list = Array.isArray(data) ? data : (data.questions || [])
-    suggestions = list.map(x => String(typeof x === 'string' ? x : (x && (x.question || x.text)) || '').trim())
-      .filter(Boolean).slice(0, 4)
-    el.suggestState.textContent = ''
-    renderChips()
-  } catch (e) {
-    if (e.message !== 'canceled') {
-      el.suggestState.textContent = '(could not get suggestions)'
-      el.suggestState.title = e.message
-    }
-  } finally {
-    if (suggesting === ctl) suggesting = null
-    el.refresh.disabled = false
-  }
-}
-
-fx.terminal.onOutput(({id}) => { if (id === el.target.value) scheduleSuggest() })
-fx.ui.onVisibility(v => { if (v) scheduleSuggest() })
-el.refresh.addEventListener('click', () => scheduleSuggest(true))
-el.auto.addEventListener('change', () => { persistSettings(); if (el.auto.checked) scheduleSuggest() })
-
 // ---------------- persistence ----------------
 
 function persistChat() {
@@ -520,14 +470,14 @@ function persistChat() {
     .catch(() => {})
 }
 function persistSettings() {
-  fx.storage.set('settings', {ctx: el.ctx.value, lang: el.lang.value, auto: el.auto.checked}).catch(() => {})
+  fx.storage.set('settings', {ctx: el.ctx.value, lang: el.lang.value, think: el.think.value}).catch(() => {})
 }
 
 fx.storage.all().then(st => {
   const set = st.settings || {}
   if (set.ctx in CONTEXT) el.ctx.value = String(set.ctx)
   if (set.lang in LANGS) el.lang.value = set.lang
-  if (typeof set.auto === 'boolean') el.auto.checked = set.auto
+  if (typeof set.think === 'string' && set.think in THINKS) el.think.value = set.think
   if (Array.isArray(st.chat)) chat = st.chat.filter(m => m && (m.role === 'user' || m.role === 'assistant'))
   renderLog()
 }).catch(() => renderLog())
@@ -536,7 +486,5 @@ Promise.all([fx.terminal.list(), fx.terminal.active()]).then(([list, active]) =>
   sessions = list || []
   activeId = active ? active.id : null
   renderTargets()
-  scheduleSuggest()
 })
-renderChips()
 renderLog()

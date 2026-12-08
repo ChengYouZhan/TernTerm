@@ -56,6 +56,8 @@ type PluginState struct {
 type LLMConfig struct {
 	BaseURL string `json:"baseUrl"`
 	Model   string `json:"model"`
+	// Think controls reasoning effort for reasoning models: "" (auto), "off", "low", "medium", "high".
+	Think string `json:"think,omitempty"`
 }
 
 type SSHProfile struct {

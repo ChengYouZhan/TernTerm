@@ -1,8 +1,9 @@
-import {useCallback, useEffect, useRef, useState} from 'react'
+import {CSSProperties, useCallback, useEffect, useRef, useState} from 'react'
 import {basicSetup} from 'codemirror'
-import {EditorState, Extension} from '@codemirror/state'
+import {Compartment, EditorState, Extension} from '@codemirror/state'
 import {EditorView, keymap} from '@codemirror/view'
-import {indentWithTab} from '@codemirror/commands'
+import {indentLess, indentMore, indentWithTab, redo, selectAll, toggleComment, undo} from '@codemirror/commands'
+import {gotoLine, openSearchPanel} from '@codemirror/search'
 import {StreamLanguage} from '@codemirror/language'
 import {oneDark} from '@codemirror/theme-one-dark'
 import {javascript} from '@codemirror/lang-javascript'
@@ -54,19 +55,28 @@ function languageFor(path: string): Extension {
     return []
 }
 
+export type EditorAction =
+    | 'save' | 'undo' | 'redo' | 'cut' | 'copy' | 'paste' | 'selectAll'
+    | 'find' | 'gotoLine' | 'comment' | 'indent' | 'outdent' | 'wrap'
+
 type Props = {
     tabId: string
     sessionId: string
     path: string
-    active: boolean
+    visible: boolean
+    focused: boolean
+    style?: CSSProperties
+    onFocus?: () => void
+    onRegisterActions?: (tabId: string, handler: ((a: EditorAction) => void) | null) => void
     onDirty: (tabId: string, dirty: boolean) => void
 }
 
 // Built-in editor for a remote text file. Ctrl+S saves straight to the server;
 // if someone changed the server copy meanwhile, it asks before overwriting.
-export default function EditorTab({tabId, sessionId, path, active, onDirty}: Props) {
+export default function EditorTab({tabId, sessionId, path, visible, focused, style, onFocus, onRegisterActions, onDirty}: Props) {
     const host = useRef<HTMLDivElement>(null)
     const view = useRef<EditorView | null>(null)
+    const wrapComp = useRef(new Compartment())
     const file = useRef<TextFile | null>(null)
     const savedText = useRef('')
     const [info, setInfo] = useState<TextFile | null>(null)
@@ -74,6 +84,9 @@ export default function EditorTab({tabId, sessionId, path, active, onDirty}: Pro
     const [status, setStatus] = useState('')
     const [conflict, setConflict] = useState(false)
     const [dirty, setDirty] = useState(false)
+    const [wrap, setWrap] = useState(false)
+    const wrapRef = useRef(wrap)
+    wrapRef.current = wrap
 
     const markDirty = useCallback((d: boolean) => {
         setDirty(d)
@@ -119,6 +132,7 @@ export default function EditorTab({tabId, sessionId, path, active, onDirty}: Pro
                     basicSetup,
                     oneDark,
                     languageFor(path),
+                    wrapComp.current.of(wrapRef.current ? EditorView.lineWrapping : []),
                     keymap.of([
                         indentWithTab,
                         {key: 'Mod-s', preventDefault: true, run: () => { save(); return true }},
@@ -143,15 +157,102 @@ export default function EditorTab({tabId, sessionId, path, active, onDirty}: Pro
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [sessionId, path])
 
-    useEffect(() => { if (active) requestAnimationFrame(() => view.current?.focus()) }, [active])
+    useEffect(() => { if (visible && focused) requestAnimationFrame(() => view.current?.focus()) }, [visible, focused])
 
     const reload = () => {
         if (dirty && !confirm('Discard your unsaved changes and load the server copy?')) return
         load()
     }
 
+    const runCmd = (fn: (v: EditorView) => boolean) => {
+        const v = view.current
+        if (!v) return
+        v.focus()
+        fn(v)
+    }
+
+    const copySel = async () => {
+        const v = view.current
+        if (!v) return
+        const {from, to} = v.state.selection.main
+        if (from === to) return
+        await navigator.clipboard.writeText(v.state.sliceDoc(from, to)).catch(() => {})
+        v.focus()
+    }
+
+    const cutSel = async () => {
+        const v = view.current
+        if (!v) return
+        const {from, to} = v.state.selection.main
+        if (from === to) return
+        await navigator.clipboard.writeText(v.state.sliceDoc(from, to)).catch(() => {})
+        v.dispatch({changes: {from, to, insert: ''}})
+        v.focus()
+    }
+
+    const pasteClip = async () => {
+        const v = view.current
+        if (!v) return
+        const text = await navigator.clipboard.readText().catch(() => '')
+        if (!text) return
+        const {from, to} = v.state.selection.main
+        v.dispatch({changes: {from, to, insert: text}, selection: {anchor: from + text.length}})
+        v.focus()
+    }
+
+    const toggleWrap = () => {
+        const next = !wrapRef.current
+        setWrap(next)
+        view.current?.dispatch({effects: wrapComp.current.reconfigure(next ? EditorView.lineWrapping : [])})
+        view.current?.focus()
+    }
+
+    const actionRef = useRef<(a: EditorAction) => void>(() => {})
+    actionRef.current = (a: EditorAction) => {
+        switch (a) {
+            case 'save': save(); break
+            case 'undo': runCmd(undo); break
+            case 'redo': runCmd(redo); break
+            case 'cut': cutSel(); break
+            case 'copy': copySel(); break
+            case 'paste': pasteClip(); break
+            case 'selectAll': runCmd(selectAll); break
+            case 'find': runCmd(openSearchPanel); break
+            case 'gotoLine': runCmd(gotoLine); break
+            case 'comment': runCmd(toggleComment); break
+            case 'indent': runCmd(indentMore); break
+            case 'outdent': runCmd(indentLess); break
+            case 'wrap': toggleWrap(); break
+        }
+    }
+
+    useEffect(() => {
+        if (!onRegisterActions) return
+        onRegisterActions(tabId, a => actionRef.current(a))
+        return () => onRegisterActions(tabId, null)
+    }, [tabId, onRegisterActions])
+
     return (
-        <div className="editor" style={{display: active ? 'flex' : 'none'}}>
+        <div className="editor" onMouseDown={onFocus} style={{...style, display: visible ? 'flex' : 'none'}}>
+            <div className="editor-toolbar">
+                <button onClick={() => save()} disabled={!dirty} title="Save (Ctrl+S)">Save</button>
+                <span className="sep"/>
+                <button onClick={() => runCmd(undo)} title="Undo (Ctrl+Z)">Undo</button>
+                <button onClick={() => runCmd(redo)} title="Redo (Ctrl+Y)">Redo</button>
+                <span className="sep"/>
+                <button onClick={cutSel} title="Cut (Ctrl+X)">Cut</button>
+                <button onClick={copySel} title="Copy (Ctrl+C)">Copy</button>
+                <button onClick={pasteClip} title="Paste (Ctrl+V)">Paste</button>
+                <button onClick={() => runCmd(selectAll)} title="Select All (Ctrl+A)">Select All</button>
+                <span className="sep"/>
+                <button onClick={() => runCmd(openSearchPanel)} title="Find & Replace (Ctrl+F)">Find / Replace</button>
+                <button onClick={() => runCmd(gotoLine)} title="Go to Line (Alt+G)">Go to Line</button>
+                <span className="sep"/>
+                <button onClick={() => runCmd(toggleComment)} title="Toggle Comment (Ctrl+/)">Comment</button>
+                <button onClick={() => runCmd(indentLess)} title="Outdent (Shift+Tab)">Outdent</button>
+                <button onClick={() => runCmd(indentMore)} title="Indent (Tab)">Indent</button>
+                <button className={wrap ? 'on' : ''} onClick={toggleWrap} title="Toggle Word Wrap">Word Wrap</button>
+            </div>
             {conflict && (
                 <div className="editor-bar warn">
                     The file changed on the server since you opened it.

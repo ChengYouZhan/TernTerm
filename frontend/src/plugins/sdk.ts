@@ -14,6 +14,18 @@ export const SDK_SOURCE = String.raw`
   let seq = 0
   let visible = false
   on('ui.visibility', d => { visible = !!(d && d.visible) })
+  on('ui.fontSize', d => {
+    if (d && typeof d.fontSize === 'number') {
+      document.documentElement.style.setProperty('--plugin-font-size', Math.max(10, d.fontSize - 1) + 'px')
+      document.documentElement.style.setProperty('--plugin-code-size', Math.max(9, d.fontSize - 2) + 'px')
+    }
+  })
+  window.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.metaKey) {
+      e.preventDefault()
+      call('ui.wheelZoom', e.deltaY < 0 ? 1 : -1).catch(() => {})
+    }
+  }, {passive: false})
 
   window.addEventListener('message', ev => {
     if (ev.source !== window.parent) return
@@ -133,16 +145,28 @@ export const SDK_SOURCE = String.raw`
       onSessions: fn => on('terminal.sessions', fn),
     },
     llm: {
-      // chat(messages, {onDelta, json, temperature, maxTokens, signal}) -> Promise<string>
+      // chat(messages, {onDelta, json, temperature, maxTokens, think, signal}) -> Promise<string>
       chat(messages, opts = {}) {
         const key = 'c' + (++seq)
+        let rejectFn = null
         const p = new Promise((resolve, reject) => {
+          rejectFn = reject
           chats.set(key, {resolve, reject, onDelta: opts.onDelta, text: ''})
         })
+        if (opts.signal) {
+          const onAbort = () => {
+            call('llm.cancel', key).catch(() => {})
+            if (chats.delete(key) && rejectFn) rejectFn(new Error('canceled'))
+          }
+          if (opts.signal.aborted) {
+            onAbort()
+            return p
+          }
+          opts.signal.addEventListener('abort', onAbort, {once: true})
+        }
         call('llm.chat', key, {
-          messages, json: !!opts.json, temperature: opts.temperature, maxTokens: opts.maxTokens,
+          messages, json: !!opts.json, temperature: opts.temperature, maxTokens: opts.maxTokens, think: opts.think || '',
         }).catch(e => chatEvent('llm.done', {key, error: e.message}))
-        if (opts.signal) opts.signal.addEventListener('abort', () => call('llm.cancel', key))
         return p
       },
       settings: () => call('llm.settings'),
@@ -186,7 +210,7 @@ export const BASE_CSS = `
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--panel); color: var(--fg);
-  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
+  font: var(--plugin-font-size, 13px)/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
 }
 button {
   background: var(--hover); color: var(--fg); border: 1px solid var(--border);
@@ -202,7 +226,7 @@ input, select, textarea {
   border-radius: 5px; padding: 5px 8px; font: inherit;
 }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
-pre, code, textarea.code { font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: 12px; }
+pre, code, textarea.code { font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: var(--plugin-code-size, 12px); }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
 .muted { color: var(--muted); }

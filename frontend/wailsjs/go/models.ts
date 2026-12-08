@@ -120,6 +120,7 @@ export namespace llm {
 	    temperature?: number;
 	    maxTokens?: number;
 	    json?: boolean;
+	    think?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new ChatRequest(source);
@@ -131,6 +132,7 @@ export namespace llm {
 	        this.temperature = source["temperature"];
 	        this.maxTokens = source["maxTokens"];
 	        this.json = source["json"];
+	        this.think = source["think"];
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -155,6 +157,7 @@ export namespace llm {
 	export class Settings {
 	    baseUrl: string;
 	    model: string;
+	    think?: string;
 	    hasKey: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -165,6 +168,7 @@ export namespace llm {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.baseUrl = source["baseUrl"];
 	        this.model = source["model"];
+	        this.think = source["think"];
 	        this.hasKey = source["hasKey"];
 	    }
 	}

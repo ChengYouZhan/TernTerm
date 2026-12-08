@@ -11,12 +11,14 @@ export const MAX_FONT_SIZE = 32
 type Props = {
     initialTab: SettingsTab
     fontSize: number
+    wheelZoom: boolean
     sidebarWidth: number
     dockWidth: number
     modules: module.Info[]
     plugins: plugin.Info[]
     pluginsEnabled: boolean
     onFontSizeChange: (size: number) => void
+    onWheelZoomChange: (on: boolean) => void
     onResetLayout: () => void
     onToggleModule: (m: module.Info) => void
     onPluginsChange: () => void
@@ -32,9 +34,9 @@ const TABS: { id: SettingsTab, label: string }[] = [
 ]
 
 export default function SettingsDialog({
-    initialTab, fontSize, sidebarWidth, dockWidth,
+    initialTab, fontSize, wheelZoom, sidebarWidth, dockWidth,
     modules, plugins, pluginsEnabled,
-    onFontSizeChange, onResetLayout, onToggleModule, onPluginsChange, onError, onClose,
+    onFontSizeChange, onWheelZoomChange, onResetLayout, onToggleModule, onPluginsChange, onError, onClose,
 }: Props) {
     const [tab, setTab] = useState<SettingsTab>(initialTab)
 
@@ -81,8 +83,12 @@ export default function SettingsDialog({
                                     </button>
                                 </div>
                                 <div className="hint">
-                                    Shortcuts: <code>Ctrl +</code> / <code>Ctrl -</code> to resize, <code>Ctrl 0</code> to reset.
+                                    Applies to terminals, editor, file list and plugins. Shortcuts: <code>Ctrl +</code> / <code>Ctrl -</code> to resize, <code>Ctrl 0</code> to reset.
                                 </div>
+                                <label className="check">
+                                    <input type="checkbox" checked={wheelZoom} onChange={e => onWheelZoomChange(e.target.checked)}/>
+                                    Allow <code>Ctrl + Mouse Wheel</code> to adjust font size
+                                </label>
 
                                 <h4 style={{marginTop: 12}}>Panel Widths</h4>
                                 <div className="hint">

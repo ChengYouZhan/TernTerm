@@ -26,10 +26,12 @@ type Props = {
     sessions: Session[]             // terminal tabs
     activeId: string | null         // active terminal tab (null if none)
     visible: boolean
+    fontSize: number
     width: number
     onResize: (width: number) => void
     onResizeEnd: (width: number) => void
     onResetWidth: () => void
+    onWheelZoom: (delta: number) => void
     onHide: () => void
     onOpenLLMSettings: () => void
     onOpenPluginSettings: () => void
@@ -52,6 +54,7 @@ const NEEDS: Record<string, string | null> = {
     'ui.notify': null,
     'ui.openLLMSettings': null,
     'ui.focusTerminal': null,
+    'ui.wheelZoom': null,
 }
 
 function b64ToBytes(b64: string): Uint8Array {
@@ -78,8 +81,8 @@ function buildDoc(b: plugin.Bundle): string {
 }
 
 export default function PluginDock({
-    plugins, sessions, activeId, visible, width, onResize, onResizeEnd, onResetWidth,
-    onHide, onOpenLLMSettings, onOpenPluginSettings, notify,
+    plugins, sessions, activeId, visible, fontSize, width, onResize, onResizeEnd, onResetWidth,
+    onWheelZoom, onHide, onOpenLLMSettings, onOpenPluginSettings, notify,
 }: Props) {
     const [bundles, setBundles] = useState<Record<string, plugin.Bundle | string>>({}) // id -> bundle or error
     const [shown, setShown] = useState<string | null>(null)
@@ -89,8 +92,8 @@ export default function PluginDock({
     const chatSeq = useRef(0)
 
     // Latest values for the long-lived message handler.
-    const live = useRef({plugins, sessions, activeId, notify, onOpenLLMSettings, visible, shown})
-    live.current = {plugins, sessions, activeId, notify, onOpenLLMSettings, visible, shown}
+    const live = useRef({plugins, sessions, activeId, notify, onOpenLLMSettings, onWheelZoom, visible, shown, fontSize})
+    live.current = {plugins, sessions, activeId, notify, onOpenLLMSettings, onWheelZoom, visible, shown, fontSize}
 
     const enabledKey = plugins.map(p => `${p.id}@${p.version}:${p.granted.join(',')}`).join('|')
 
@@ -176,6 +179,7 @@ export default function PluginDock({
                             json: !!req?.json,
                             temperature: typeof req?.temperature === 'number' ? req.temperature : undefined,
                             maxTokens: typeof req?.maxTokens === 'number' ? req.maxTokens : 0,
+                            think: typeof req?.think === 'string' ? req.think : '',
                         } as any)
                     } catch (e) {
                         chats.current.delete(reqID)
@@ -190,7 +194,7 @@ export default function PluginDock({
                     return true
                 case 'llm.settings': {
                     const s = await LLMSettings()
-                    return {baseUrl: s.baseUrl, model: s.model}
+                    return {baseUrl: s.baseUrl, model: s.model, think: s.think || ''}
                 }
                 case 'storage.all':
                     return await PluginStorageGet(pid)
@@ -212,6 +216,9 @@ export default function PluginDock({
                     return true
                 case 'ui.focusTerminal':
                     if (L.activeId) focusTerminal(L.activeId)
+                    return true
+                case 'ui.wheelZoom':
+                    L.onWheelZoom(Number(args[0]) > 0 ? 1 : -1)
                     return true
             }
         }
@@ -277,6 +284,7 @@ export default function PluginDock({
     // Tell each plugin whether its panel is on screen.
     const sendState = useCallback((pid: string) => {
         post(pid, {fx: 'event', name: 'ui.visibility', data: {visible: live.current.visible && live.current.shown === pid}})
+        post(pid, {fx: 'event', name: 'ui.fontSize', data: {fontSize: live.current.fontSize}})
         if (has(pid, 'terminal.read')) {
             const L = live.current
             const s = L.sessions.find(x => x.id === L.activeId)
@@ -289,6 +297,10 @@ export default function PluginDock({
         for (const p of plugins) post(p.id, {fx: 'event', name: 'ui.visibility', data: {visible: visible && shown === p.id}})
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [visible, shown, post])
+    useEffect(() => {
+        for (const p of plugins) post(p.id, {fx: 'event', name: 'ui.fontSize', data: {fontSize}})
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [fontSize, post])
 
     const reload = (pid: string) => {
         cancelChats(pid)

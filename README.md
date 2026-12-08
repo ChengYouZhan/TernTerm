@@ -97,3 +97,4 @@ docs/plugins.md           插件開發說明
 - [x] P4：Plugin API（JS 插件跑在沙箱 iframe、權限同意、本地 LLM 代理；見 docs/plugins.md）
 - [x] P4：內建插件 LLM 錄製（把終端操作寫成腳本）、LLM 助手（看日誌/錯誤、教指令、可點擊的建議問題）
 - [ ] P4：巨集、Triggers、Port forwarding
+

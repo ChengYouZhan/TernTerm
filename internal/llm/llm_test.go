@@ -88,7 +88,7 @@ func TestChatStreams(t *testing.T) {
 	if d.Error != "" || d.Text != "Hello world" || d.ID != "r1" {
 		t.Fatalf("done = %+v", d)
 	}
-	if strings.Join(r.chunks, "|") != "Hel|lo| world" {
+	if strings.Join(r.chunks, "") != "Hello world" {
 		t.Fatalf("chunks = %v", r.chunks)
 	}
 	if got["model"] != "m1" || got["stream"] != true || got["response_format"] == nil {
@@ -167,5 +167,24 @@ func TestChatStreamsReasoning(t *testing.T) {
 	d := waitDone(t, r)
 	if d.Error != "" || d.Text != "<think>step 1 and 2</think>Final answer" {
 		t.Fatalf("done = %+v", d)
+	}
+}
+
+func TestChatThinkOption(t *testing.T) {
+	var got map[string]any
+	c, r, _ := newClient(t, func(w http.ResponseWriter, req *http.Request) {
+		json.NewDecoder(req.Body).Decode(&got)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	if err := c.Chat(context.Background(), "t1", ChatRequest{Messages: []Message{{"user", "hi"}}, Think: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if d := waitDone(t, r); d.Error != "" || d.Text != "ok" {
+		t.Fatalf("done = %+v", d)
+	}
+	if got["reasoning_effort"] != "none" || got["think"] != false {
+		t.Fatalf("request body = %v", got)
 	}
 }

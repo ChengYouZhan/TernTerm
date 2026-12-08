@@ -96,6 +96,7 @@ function ConsentDialog({p, onClose, onDone}: { p: plugin.Info, onClose: () => vo
 export function LLMSettingsPanel() {
     const [baseUrl, setBaseUrl] = useState('')
     const [model, setModel] = useState('')
+    const [think, setThink] = useState('')
     const [hasKey, setHasKey] = useState(false)
     const [apiKey, setApiKey] = useState('')
     const [clearKey, setClearKey] = useState(false)
@@ -105,14 +106,14 @@ export function LLMSettingsPanel() {
     const [busy, setBusy] = useState(false)
 
     useEffect(() => {
-        LLMSettings().then(s => { setBaseUrl(s.baseUrl); setModel(s.model); setHasKey(s.hasKey) })
+        LLMSettings().then(s => { setBaseUrl(s.baseUrl); setModel(s.model); setThink(s.think || ''); setHasKey(s.hasKey) })
     }, [])
 
     // Save the URL first so "Test" talks to what's typed in.
     const test = async () => {
         setBusy(true); setErr(''); setStatus('')
         try {
-            await SetLLMSettings({baseUrl, model, hasKey} as any, apiKey, clearKey)
+            await SetLLMSettings({baseUrl, model, think, hasKey} as any, apiKey, clearKey)
             const list = (await LLMModels()) ?? []
             setModels(list)
             setStatus(list.length ? `Connected: ${list.length} model(s) available.` : 'Connected, but the server lists no models.')
@@ -127,7 +128,7 @@ export function LLMSettingsPanel() {
     const save = async () => {
         setErr(''); setStatus('')
         try {
-            await SetLLMSettings({baseUrl, model, hasKey} as any, apiKey, clearKey)
+            await SetLLMSettings({baseUrl, model, think, hasKey} as any, apiKey, clearKey)
             const s = await LLMSettings()
             setHasKey(s.hasKey)
             setApiKey('')
@@ -152,6 +153,15 @@ export function LLMSettingsPanel() {
                 <input value={model} onChange={e => setModel(e.target.value)} list="llm-models" spellCheck={false}
                        placeholder="click Test to list models"/>
                 <datalist id="llm-models">{models.map(m => <option key={m} value={m}/>)}</datalist>
+            </Row>
+            <Row label="Thinking">
+                <select value={think} onChange={e => setThink(e.target.value)}>
+                    <option value="">Auto (model default)</option>
+                    <option value="off">Off (faster, skip reasoning)</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                </select>
             </Row>
             <Row label="API key">
                 <input type="password" value={apiKey} onChange={e => { setApiKey(e.target.value); setClearKey(false) }}

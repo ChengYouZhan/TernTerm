@@ -7,16 +7,13 @@
 .chk { display: flex; gap: 4px; align-items: center; cursor: pointer; }
 button.icon { padding: 1px 7px; }
 
-.suggest { display: flex; flex-direction: column; gap: 6px; }
-.suggest-head { display: flex; gap: 8px; align-items: center; font-size: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips.starter { margin-top: 12px; }
 .chip {
   border-radius: 14px; padding: 3px 10px; font-size: 12px; text-align: left;
   background: var(--bg); max-width: 100%;
 }
-.chip.ai { border-color: #2f5f8f; }
-.chip.ai::before { content: "✨ "; }
-.chip.quick { color: var(--muted); }
+.chip.quick { color: var(--fg); }
 .chip.follow-up { border-color: #2f5f8f; }
 
 .log {
