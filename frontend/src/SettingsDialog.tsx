@@ -12,14 +12,18 @@ export const MAX_FONT_SIZE = 32
 type Props = {
     initialTab: SettingsTab
     fontSize: number
+    theme: 'dark' | 'light'
     wheelZoom: boolean
+    copyOnSelect: boolean
     sidebarWidth: number
     dockWidth: number
     modules: module.Info[]
     plugins: plugin.Info[]
     pluginsEnabled: boolean
     onFontSizeChange: (size: number) => void
+    onThemeChange: (theme: 'dark' | 'light') => void
     onWheelZoomChange: (on: boolean) => void
+    onCopyOnSelectChange: (on: boolean) => void
     onResetLayout: () => void
     onToggleModule: (m: module.Info) => void
     onPluginsChange: () => void
@@ -27,15 +31,26 @@ type Props = {
     onClose: () => void
 }
 
+type MainTab = 'appearance' | 'modules' | 'plugins'
+
 export default function SettingsDialog({
-    initialTab, fontSize, wheelZoom, sidebarWidth, dockWidth,
+    initialTab, fontSize, theme, wheelZoom, copyOnSelect, sidebarWidth, dockWidth,
     modules, plugins, pluginsEnabled,
-    onFontSizeChange, onWheelZoomChange, onResetLayout, onToggleModule, onPluginsChange, onError, onClose,
+    onFontSizeChange, onThemeChange, onWheelZoomChange, onCopyOnSelectChange, onResetLayout,
+    onToggleModule, onPluginsChange, onError, onClose,
 }: Props) {
     const {lang, setLang, t} = useI18n()
-    const [tab, setTab] = useState<SettingsTab>(initialTab)
+    const [tab, setTab] = useState<MainTab>(initialTab === 'llm' ? 'plugins' : initialTab)
+    const [pluginSub, setPluginSub] = useState<'installed' | 'llm'>(initialTab === 'llm' ? 'llm' : 'installed')
 
-    useEffect(() => { setTab(initialTab) }, [initialTab])
+    useEffect(() => {
+        if (initialTab === 'llm') {
+            setTab('plugins')
+            setPluginSub('llm')
+        } else {
+            setTab(initialTab)
+        }
+    }, [initialTab])
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -43,11 +58,10 @@ export default function SettingsDialog({
         return () => window.removeEventListener('keydown', onKey)
     }, [onClose])
 
-    const tabs: { id: SettingsTab, label: string }[] = [
+    const tabs: { id: MainTab, label: string }[] = [
         {id: 'appearance', label: t('settings.tab.appearance')},
         {id: 'modules', label: t('settings.tab.modules')},
         {id: 'plugins', label: t('settings.tab.plugins')},
-        {id: 'llm', label: t('settings.tab.llm')},
     ]
 
     return (
@@ -69,7 +83,19 @@ export default function SettingsDialog({
                     <div className="settings-pane">
                         {tab === 'appearance' && (
                             <div className="settings-section">
-                                <h4>{t('settings.language')}</h4>
+                                <h4>{t('settings.theme')}</h4>
+                                <div className="font-control">
+                                    <button className={theme === 'dark' ? 'settings-subtab active' : 'settings-subtab'}
+                                            onClick={() => onThemeChange('dark')}>
+                                        🌙 {t('settings.themeDark')}
+                                    </button>
+                                    <button className={theme === 'light' ? 'settings-subtab active' : 'settings-subtab'}
+                                            onClick={() => onThemeChange('light')}>
+                                        ☀ {t('settings.themeLight')}
+                                    </button>
+                                </div>
+
+                                <h4 style={{marginTop: 8}}>{t('settings.language')}</h4>
                                 <div className="font-control">
                                     <select className="settings-select" value={lang}
                                             onChange={e => setLang(e.target.value as Lang)}>
@@ -98,6 +124,10 @@ export default function SettingsDialog({
                                 <label className="check">
                                     <input type="checkbox" checked={wheelZoom} onChange={e => onWheelZoomChange(e.target.checked)}/>
                                     {t('settings.wheelZoom')}
+                                </label>
+                                <label className="check">
+                                    <input type="checkbox" checked={copyOnSelect} onChange={e => onCopyOnSelectChange(e.target.checked)}/>
+                                    {t('settings.copyOnSelect')}
                                 </label>
 
                                 <h4 style={{marginTop: 8}}>{t('settings.panelWidths')}</h4>
@@ -133,7 +163,21 @@ export default function SettingsDialog({
 
                         {tab === 'plugins' && (
                             pluginsEnabled ? (
-                                <PluginsPanel plugins={plugins} onChange={onPluginsChange} onError={onError}/>
+                                <div className="settings-section">
+                                    <div className="settings-subtabs">
+                                        <button className={'settings-subtab' + (pluginSub === 'installed' ? ' active' : '')}
+                                                onClick={() => setPluginSub('installed')}>
+                                            {t('settings.plugins.installed')}
+                                        </button>
+                                        <button className={'settings-subtab' + (pluginSub === 'llm' ? ' active' : '')}
+                                                onClick={() => setPluginSub('llm')}>
+                                            {t('settings.plugins.llm')}
+                                        </button>
+                                    </div>
+                                    {pluginSub === 'installed'
+                                        ? <PluginsPanel plugins={plugins} onChange={onPluginsChange} onError={onError}/>
+                                        : <LLMSettingsPanel/>}
+                                </div>
                             ) : (
                                 <div className="settings-section">
                                     <div className="hint">{t('settings.pluginsOff')}</div>
@@ -143,8 +187,6 @@ export default function SettingsDialog({
                                 </div>
                             )
                         )}
-
-                        {tab === 'llm' && <LLMSettingsPanel/>}
                     </div>
                 </div>
             </div>

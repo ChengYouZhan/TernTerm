@@ -26,7 +26,7 @@
 .opts textarea { width: 100%; resize: vertical; }
 
 .error {
-  background: #4a2222; color: #ffb4b4; border-radius: 6px; padding: 8px 10px; font-size: 0.857rem; line-height: 1.5;
+  background: var(--error-bg, #4a2222); color: var(--error-fg, #ffb4b4); border-radius: 6px; padding: 8px 10px; font-size: 0.857rem; line-height: 1.5;
 }
 .error button { margin-left: 6px; }
 

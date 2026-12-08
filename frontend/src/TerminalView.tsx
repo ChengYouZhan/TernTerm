@@ -1,10 +1,12 @@
-import {CSSProperties, useEffect, useRef} from 'react'
+import {CSSProperties, useCallback, useEffect, useRef, useState} from 'react'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
+import {SearchAddon} from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
 import {TermClose, TermResize, TermWrite} from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
+import {useI18n} from './i18n'
 
 function b64ToBytes(b64: string): Uint8Array {
     const bin = atob(b64)
@@ -13,25 +15,118 @@ function b64ToBytes(b64: string): Uint8Array {
     return out
 }
 
+const DARK_TERM_THEME = {
+    background: '#181a1f',
+    foreground: '#d7dae0',
+    cursor: '#d7dae0',
+    selectionBackground: '#264f78',
+}
+
+const LIGHT_TERM_THEME = {
+    background: '#ffffff',
+    foreground: '#1f2328',
+    cursor: '#1f2328',
+    selectionBackground: '#b6d7ff',
+    black: '#24292f',
+    red: '#cf222e',
+    green: '#116329',
+    yellow: '#4d2d00',
+    blue: '#0969da',
+    magenta: '#8250df',
+    cyan: '#1b7c83',
+    white: '#6e7781',
+    brightBlack: '#57606a',
+    brightRed: '#a40e26',
+    brightGreen: '#1a7f37',
+    brightYellow: '#633c01',
+    brightBlue: '#218bff',
+    brightMagenta: '#a475f9',
+    brightCyan: '#3192aa',
+    brightWhite: '#8c959f',
+}
+
+export type TermAction = 'copy' | 'paste' | 'selectAll' | 'find'
+
 type Props = {
     id: string
     visible: boolean
     focused: boolean
     fontSize: number
+    theme: 'dark' | 'light'
+    copyOnSelect: boolean
     style?: CSSProperties
     // Echo typed characters locally (serial devices that don't echo back).
     localEcho?: boolean
     onFocus?: () => void
+    onRegisterActions?: (id: string, handler: ((a: TermAction) => void) | null) => void
     onExit: (id: string, reason: string) => void
 }
 
 // One xterm.js instance bound to a backend session (see internal/terminal).
-export default function TerminalView({id, visible, focused, fontSize, style, localEcho, onFocus, onExit}: Props) {
+export default function TerminalView({
+    id, visible, focused, fontSize, theme, copyOnSelect, style, localEcho, onFocus, onRegisterActions, onExit,
+}: Props) {
+    const {t} = useI18n()
     const host = useRef<HTMLDivElement>(null)
     const fitRef = useRef<FitAddon | null>(null)
+    const searchRef = useRef<SearchAddon | null>(null)
     const termRef = useRef<Terminal | null>(null)
+    const searchInputRef = useRef<HTMLInputElement>(null)
     const fontSizeRef = useRef(fontSize)
     fontSizeRef.current = fontSize
+    const themeRef = useRef(theme)
+    themeRef.current = theme
+    const copyOnSelectRef = useRef(copyOnSelect)
+    copyOnSelectRef.current = copyOnSelect
+
+    const [searchOpen, setSearchOpen] = useState(false)
+    const [query, setQuery] = useState('')
+    const [caseSens, setCaseSens] = useState(false)
+    const [regex, setRegex] = useState(false)
+    const [menu, setMenu] = useState<{ x: number, y: number } | null>(null)
+
+    const copySelection = useCallback(() => {
+        const term = termRef.current
+        if (!term || !term.hasSelection()) return false
+        const sel = term.getSelection()
+        if (sel) navigator.clipboard.writeText(sel).catch(() => {})
+        return true
+    }, [])
+
+    const pasteClipboard = useCallback(() => {
+        navigator.clipboard.readText().then(text => {
+            if (!text) return
+            const normalized = text.replace(/\r?\n/g, '\r')
+            if (localEcho) termRef.current?.write(normalized.replace(/\r/g, '\r\n'))
+            TermWrite(id, normalized).catch(() => {})
+            emitTerminalInput(id, normalized)
+            termRef.current?.focus()
+        }).catch(() => {})
+    }, [id, localEcho])
+
+    const openSearch = useCallback(() => {
+        setSearchOpen(true)
+        const sel = termRef.current?.getSelection()
+        if (sel && !sel.includes('\n')) setQuery(sel)
+        requestAnimationFrame(() => {
+            searchInputRef.current?.focus()
+            searchInputRef.current?.select()
+        })
+    }, [])
+
+    const closeSearch = useCallback(() => {
+        setSearchOpen(false)
+        searchRef.current?.clearDecorations()
+        termRef.current?.focus()
+    }, [])
+
+    useEffect(() => {
+        if (!menu) return
+        const close = () => setMenu(null)
+        window.addEventListener('click', close)
+        window.addEventListener('blur', close)
+        return () => { window.removeEventListener('click', close); window.removeEventListener('blur', close) }
+    }, [menu])
 
     useEffect(() => {
         const term = new Terminal({
@@ -39,24 +134,62 @@ export default function TerminalView({id, visible, focused, fontSize, style, loc
             fontFamily: '"Cascadia Mono", "JetBrains Mono", Consolas, "DejaVu Sans Mono", monospace',
             fontSize: fontSizeRef.current,
             scrollback: 10000,
-            theme: {background: '#181a1f', foreground: '#d7dae0'},
+            theme: themeRef.current === 'light' ? LIGHT_TERM_THEME : DARK_TERM_THEME,
         })
-        // Let app-level font-size and settings shortcuts pass through instead
-        // of sending control bytes (e.g. Ctrl+- -> 0x1f) to the shell.
+        const fit = new FitAddon()
+        const search = new SearchAddon()
+        term.loadAddon(fit)
+        term.loadAddon(search)
+
+        // Intercept copy/paste, search, and app-level shortcuts before xterm
+        // sends control bytes to the shell.
         term.attachCustomKeyEventHandler(ev => {
-            if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
-                if (['=', '+', '-', '_', '0', ','].includes(ev.key) ||
-                    ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0', 'Comma'].includes(ev.code)) {
-                    return false
+            if (ev.type !== 'keydown') return true
+            const mod = ev.ctrlKey || ev.metaKey
+            if (!mod || ev.altKey) return true
+
+            const k = ev.key.toLowerCase()
+            // Font zoom & settings shortcuts (handled by App.tsx)
+            if (['=', '+', '-', '_', '0', ','].includes(ev.key) ||
+                ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0', 'Comma'].includes(ev.code)) {
+                return false
+            }
+            // Ctrl+Shift+F -> open terminal search bar
+            if (ev.shiftKey && k === 'f') {
+                ev.preventDefault()
+                openSearch()
+                return false
+            }
+            // Ctrl+Shift+C -> always copy; Ctrl+C -> copy if text selected, else SIGINT
+            if (k === 'c' && (ev.shiftKey || term.hasSelection())) {
+                ev.preventDefault()
+                if (term.hasSelection()) {
+                    const sel = term.getSelection()
+                    if (sel) navigator.clipboard.writeText(sel).catch(() => {})
+                    term.clearSelection()
                 }
+                return false
+            }
+            // Ctrl+V / Ctrl+Shift+V -> paste from clipboard
+            if (k === 'v') {
+                ev.preventDefault()
+                pasteClipboard()
+                return false
             }
             return true
         })
-        const fit = new FitAddon()
-        term.loadAddon(fit)
+
         term.open(host.current!)
         termRef.current = term
         fitRef.current = fit
+        searchRef.current = search
+
+        const selDisp = term.onSelectionChange(() => {
+            if (copyOnSelectRef.current && term.hasSelection()) {
+                const sel = term.getSelection()
+                if (sel) navigator.clipboard.writeText(sel).catch(() => {})
+            }
+        })
 
         const offData = EventsOn('term:data:' + id, (b64: string) => term.write(b64ToBytes(b64)))
         const offExit = EventsOn('term:exit:' + id, (reason: string) => {
@@ -92,6 +225,7 @@ export default function TerminalView({id, visible, focused, fontSize, style, loc
 
         return () => {
             ro.disconnect()
+            selDisp.dispose()
             input.dispose()
             resize.dispose()
             offData()
@@ -100,6 +234,7 @@ export default function TerminalView({id, visible, focused, fontSize, style, loc
             offReader()
             term.dispose()
         }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id])
 
     useEffect(() => {
@@ -112,16 +247,95 @@ export default function TerminalView({id, visible, focused, fontSize, style, loc
     }, [fontSize])
 
     useEffect(() => {
+        const term = termRef.current
+        if (!term) return
+        term.options.theme = theme === 'light' ? LIGHT_TERM_THEME : DARK_TERM_THEME
+    }, [theme])
+
+    useEffect(() => {
         if (visible) {
             requestAnimationFrame(() => {
                 fitRef.current?.fit()
-                if (focused) termRef.current?.focus()
+                if (focused && !searchOpen) termRef.current?.focus()
             })
         }
-    }, [visible, focused])
+    }, [visible, focused, searchOpen])
 
-    return <div className="term-host" ref={host} onMouseDown={onFocus}
-                style={{...style, display: visible ? 'block' : 'none'}}/>
+    // Live highlight when query or options change.
+    useEffect(() => {
+        if (!searchOpen) return
+        if (!query) {
+            searchRef.current?.clearDecorations()
+            return
+        }
+        searchRef.current?.findNext(query, {caseSensitive: caseSens, regex, incremental: true})
+    }, [searchOpen, query, caseSens, regex])
+
+    const actionRef = useRef<(a: TermAction) => void>(() => {})
+    actionRef.current = (a: TermAction) => {
+        switch (a) {
+            case 'copy': copySelection(); break
+            case 'paste': pasteClipboard(); break
+            case 'selectAll': termRef.current?.selectAll(); termRef.current?.focus(); break
+            case 'find': openSearch(); break
+        }
+    }
+    useEffect(() => {
+        if (!onRegisterActions) return
+        onRegisterActions(id, a => actionRef.current(a))
+        return () => onRegisterActions(id, null)
+    }, [id, onRegisterActions])
+
+    const findDir = (dir: 'next' | 'prev') => {
+        if (!query) return
+        const opts = {caseSensitive: caseSens, regex}
+        if (dir === 'next') searchRef.current?.findNext(query, opts)
+        else searchRef.current?.findPrevious(query, opts)
+    }
+
+    return (
+        <div className="term-wrap" onMouseDown={onFocus}
+             onContextMenu={e => {
+                 e.preventDefault()
+                 setMenu({x: e.clientX, y: e.clientY})
+             }}
+             style={{...style, display: visible ? 'block' : 'none'}}>
+            <div className="term-host" ref={host}/>
+            {searchOpen && (
+                <div className="term-search" onMouseDown={e => e.stopPropagation()}>
+                    <input
+                        ref={searchInputRef}
+                        value={query}
+                        onChange={e => setQuery(e.target.value)}
+                        placeholder={t('term.searchPlaceholder')}
+                        onKeyDown={e => {
+                            if (e.key === 'Escape') { e.preventDefault(); closeSearch() }
+                            else if (e.key === 'Enter') { e.preventDefault(); findDir(e.shiftKey ? 'prev' : 'next') }
+                        }}
+                    />
+                    <button className={caseSens ? 'on' : ''} title={t('term.matchCase')}
+                            onClick={() => setCaseSens(v => !v)}>Aa
+                    </button>
+                    <button className={regex ? 'on' : ''} title={t('term.regex')}
+                            onClick={() => setRegex(v => !v)}>.*
+                    </button>
+                    <button title={t('term.prevMatch')} onClick={() => findDir('prev')}>↑</button>
+                    <button title={t('term.nextMatch')} onClick={() => findDir('next')}>↓</button>
+                    <button title="Close" onClick={closeSearch}>×</button>
+                </div>
+            )}
+            {menu && (
+                <div className="menu" style={{left: menu.x, top: menu.y}}>
+                    <div onClick={() => { copySelection(); termRef.current?.focus() }}>{t('term.copy')}</div>
+                    <div onClick={() => pasteClipboard()}>{t('term.paste')}</div>
+                    <div onClick={() => { termRef.current?.selectAll(); termRef.current?.focus() }}>{t('term.selectAll')}</div>
+                    <div className="sep"/>
+                    <div onClick={() => openSearch()}>{t('term.find')}</div>
+                    <div onClick={() => { termRef.current?.clear(); termRef.current?.focus() }}>{t('term.clear')}</div>
+                </div>
+            )}
+        </div>
+    )
 }
 
 export function closeSession(id: string) {

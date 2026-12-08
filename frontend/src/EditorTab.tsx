@@ -66,19 +66,30 @@ type Props = {
     path: string
     visible: boolean
     focused: boolean
+    theme: 'dark' | 'light'
     style?: CSSProperties
     onFocus?: () => void
     onRegisterActions?: (tabId: string, handler: ((a: EditorAction) => void) | null) => void
     onDirty: (tabId: string, dirty: boolean) => void
 }
 
+const lightEditorTheme = EditorView.theme({
+    '&': {backgroundColor: '#ffffff', color: '#1f2328'},
+    '.cm-gutters': {backgroundColor: '#f6f8fa', color: '#6e7781', borderRight: '1px solid #d0d7de'},
+    '.cm-activeLineGutter': {backgroundColor: '#eaeef2'},
+    '.cm-activeLine': {backgroundColor: '#f6f8fa'},
+}, {dark: false})
+
 // Built-in editor for a remote text file. Ctrl+S saves straight to the server;
 // if someone changed the server copy meanwhile, it asks before overwriting.
-export default function EditorTab({tabId, sessionId, path, visible, focused, style, onFocus, onRegisterActions, onDirty}: Props) {
+export default function EditorTab({tabId, sessionId, path, visible, focused, theme, style, onFocus, onRegisterActions, onDirty}: Props) {
     const {t} = useI18n()
     const host = useRef<HTMLDivElement>(null)
     const view = useRef<EditorView | null>(null)
     const wrapComp = useRef(new Compartment())
+    const themeComp = useRef(new Compartment())
+    const themeRef = useRef(theme)
+    themeRef.current = theme
     const file = useRef<TextFile | null>(null)
     const savedText = useRef('')
     const [info, setInfo] = useState<TextFile | null>(null)
@@ -132,7 +143,7 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, sty
                 doc: tf.content,
                 extensions: [
                     basicSetup,
-                    oneDark,
+                    themeComp.current.of(themeRef.current === 'light' ? lightEditorTheme : oneDark),
                     languageFor(path),
                     wrapComp.current.of(wrapRef.current ? EditorView.lineWrapping : []),
                     keymap.of([
@@ -158,6 +169,10 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, sty
         return () => { view.current?.destroy(); view.current = null }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [sessionId, path])
+
+    useEffect(() => {
+        view.current?.dispatch({effects: themeComp.current.reconfigure(theme === 'light' ? lightEditorTheme : oneDark)})
+    }, [theme])
 
     useEffect(() => { if (visible && focused) requestAnimationFrame(() => view.current?.focus()) }, [visible, focused])
 

@@ -18,8 +18,11 @@ export const SDK_SOURCE = String.raw`
   let seq = 0
   let visible = false
   let currentLang = (window.__FX_PLUGIN__ && window.__FX_PLUGIN__.lang) || 'en'
+  const applyTheme = t => { document.documentElement.dataset.theme = t === 'light' ? 'light' : 'dark' }
+  applyTheme(window.__FX_PLUGIN__ && window.__FX_PLUGIN__.theme)
   on('ui.visibility', d => { visible = !!(d && d.visible) })
   on('ui.lang', d => { if (d && typeof d.lang === 'string') currentLang = d.lang })
+  on('ui.theme', d => { if (d && typeof d.theme === 'string') applyTheme(d.theme) })
   on('ui.fontSize', d => {
     if (d && typeof d.fontSize === 'number') {
       document.documentElement.style.setProperty('--plugin-font-size', d.fontSize + 'px')
@@ -223,7 +226,18 @@ export const BASE_CSS = `
 :root {
   --bg: #181a1f; --panel: #1f2228; --border: #2e323a; --hover: #2a2e36;
   --fg: #d7dae0; --muted: #8a909c; --accent: #5fb3f9; --danger: #ff8a8a; --ok: #4ec98a;
+  --bubble-bg: #24456a; --bubble-fg: #d7dae0; --chip-border: #2f5f8f;
+  --error-bg: #4a2222; --error-fg: #ffb4b4;
+  --btn-primary: #2f6fb0; --btn-primary-hover: #3a7fc4; --btn-danger: #8a2c2c;
   color-scheme: dark;
+}
+:root[data-theme="light"] {
+  --bg: #f6f8fa; --panel: #ffffff; --border: #d0d7de; --hover: #eaeef2;
+  --fg: #1f2328; --muted: #59636e; --accent: #0969da; --danger: #cf222e; --ok: #1a7f37;
+  --bubble-bg: #dbeafe; --bubble-fg: #1f2328; --chip-border: #0969da;
+  --error-bg: #ffebe9; --error-fg: #a40e26;
+  --btn-primary: #0969da; --btn-primary-hover: #0550ae; --btn-danger: #cf222e;
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -239,9 +253,9 @@ button {
 }
 button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
 button:disabled { opacity: .45; cursor: default; }
-button.primary { background: #2f6fb0; border-color: #2f6fb0; color: #fff; }
-button.primary:hover:not(:disabled) { background: #3a7fc4; color: #fff; }
-button.danger { background: #8a2c2c; border-color: #8a2c2c; color: #fff; }
+button.primary { background: var(--btn-primary); border-color: var(--btn-primary); color: #fff; }
+button.primary:hover:not(:disabled) { background: var(--btn-primary-hover); color: #fff; }
+button.danger { background: var(--btn-danger); border-color: var(--btn-danger); color: #fff; }
 input, select, textarea {
   background: var(--bg); color: var(--fg); border: 1px solid var(--border);
   border-radius: 5px; padding: 5px 8px; font: inherit;

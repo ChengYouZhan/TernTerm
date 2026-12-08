@@ -14,7 +14,7 @@ button.icon { padding: 1px 7px; }
   background: var(--bg); max-width: 100%;
 }
 .chip.quick { color: var(--fg); }
-.chip.follow-up { border-color: #2f5f8f; }
+.chip.follow-up { border-color: var(--chip-border, #2f5f8f); }
 
 .log {
   flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
@@ -24,7 +24,8 @@ button.icon { padding: 1px 7px; }
 .msg { display: flex; flex-direction: column; gap: 6px; }
 .msg.user { align-items: flex-end; }
 .msg.user .bubble {
-  background: #24456a; border-radius: 10px 10px 2px 10px; padding: 6px 10px;
+  background: var(--bubble-bg, #24456a); color: var(--bubble-fg, var(--fg));
+  border-radius: 10px 10px 2px 10px; padding: 6px 10px;
   max-width: 90%; white-space: pre-wrap; word-break: break-word;
 }
 .meta { font-size: 0.786rem; }
@@ -45,7 +46,7 @@ button.icon { padding: 1px 7px; }
 
 .typing { font-style: italic; }
 .error {
-  background: #4a2222; color: #ffb4b4; border-radius: 6px; padding: 6px 10px; font-size: 0.857rem; line-height: 1.5;
+  background: var(--error-bg, #4a2222); color: var(--error-fg, #ffb4b4); border-radius: 6px; padding: 6px 10px; font-size: 0.857rem; line-height: 1.5;
 }
 .error button { margin-left: 8px; }
 

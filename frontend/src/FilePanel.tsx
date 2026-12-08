@@ -65,7 +65,36 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
     const [menu, setMenu] = useState<Menu>(null)
     const [transfers, setTransfers] = useState<Transfer[]>([])
     const [edits, setEdits] = useState<sftpfs.ExternalEdit[]>([])
+    const [sortBy, setSortBy] = useState<'name' | 'size' | 'modTime'>('name')
+    const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
+    const [filter, setFilter] = useState('')
+    const [filterDirs, setFilterDirs] = useState(true)
     const lastClick = useRef<string | null>(null)
+
+    const toggleSort = (col: 'name' | 'size' | 'modTime') => {
+        if (sortBy === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
+        else { setSortBy(col); setSortDir(col === 'name' ? 'asc' : 'desc') }
+    }
+
+    const shownEntries = useMemo(() => {
+        const q = filter.trim().toLowerCase()
+        const filtered = q
+            ? entries.filter(e => {
+                if (e.isDir && !filterDirs) return false
+                return e.name.toLowerCase().includes(q)
+            })
+            : entries
+        const mul = sortDir === 'asc' ? 1 : -1
+        return filtered.slice().sort((a, b) => {
+            if (a.isDir !== b.isDir) return a.isDir ? -1 : 1
+            if (sortBy === 'size') {
+                if (a.size !== b.size) return (a.size - b.size) * mul
+            } else if (sortBy === 'modTime') {
+                if (a.modTime !== b.modTime) return (a.modTime - b.modTime) * mul
+            }
+            return a.name.localeCompare(b.name, undefined, {numeric: true, sensitivity: 'base'}) * mul
+        })
+    }, [entries, filter, filterDirs, sortBy, sortDir])
 
     const load = useCallback(async (dir: string) => {
         setLoading(true)
@@ -151,9 +180,11 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
     const click = (e: Entry, ev: React.MouseEvent) => {
         const next = new Set(ev.ctrlKey || ev.metaKey ? selected : [])
         if (ev.shiftKey && lastClick.current) {
-            const a = entries.findIndex(x => x.path === lastClick.current)
-            const b = entries.findIndex(x => x.path === e.path)
-            for (let i = Math.min(a, b); i <= Math.max(a, b); i++) next.add(entries[i].path)
+            const a = shownEntries.findIndex(x => x.path === lastClick.current)
+            const b = shownEntries.findIndex(x => x.path === e.path)
+            if (a >= 0 && b >= 0) {
+                for (let i = Math.min(a, b); i <= Math.max(a, b); i++) next.add(shownEntries[i].path)
+            }
         } else if (next.has(e.path) && (ev.ctrlKey || ev.metaKey)) {
             next.delete(e.path)
         } else {
@@ -203,11 +234,44 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
             <form onSubmit={e => { e.preventDefault(); load(pathInput.trim() || '/') }}>
                 <input className="sftp-path" value={pathInput} onChange={e => setPathInput(e.target.value)} spellCheck={false}/>
             </form>
+            <div className="sftp-filter">
+                <input
+                    className="sftp-filter-input"
+                    value={filter}
+                    onChange={e => setFilter(e.target.value)}
+                    placeholder={t('file.filterPlaceholder')}
+                    spellCheck={false}
+                />
+                {filter && (
+                    <button className="sftp-filter-clear" onClick={() => setFilter('')} title="Clear">×</button>
+                )}
+                <button
+                    className={'sftp-filter-dirs' + (filterDirs ? ' on' : '')}
+                    title={t('file.filterDirsTip')}
+                    onClick={() => setFilterDirs(v => !v)}
+                >
+                    📁
+                </button>
+            </div>
+            <div className="sftp-sort">
+                <button className={'sftp-sort-btn grow' + (sortBy === 'name' ? ' on' : '')} onClick={() => toggleSort('name')}>
+                    {t('file.sortName')}{sortBy === 'name' ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+                </button>
+                <button className={'sftp-sort-btn' + (sortBy === 'modTime' ? ' on' : '')} onClick={() => toggleSort('modTime')}>
+                    {t('file.sortDate')}{sortBy === 'modTime' ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+                </button>
+                <button className={'sftp-sort-btn' + (sortBy === 'size' ? ' on' : '')} onClick={() => toggleSort('size')}>
+                    {t('file.sortSize')}{sortBy === 'size' ? (sortDir === 'asc' ? ' ▲' : ' ▼') : ''}
+                </button>
+            </div>
             {error && <div className="sftp-error" onClick={() => setError('')}>{error}</div>}
             <div className={'sftp-list' + (loading ? ' loading' : '')}
                  onContextMenu={e => e.preventDefault()}>
                 {entries.length === 0 && !loading && !error && <div className="empty">{t('file.empty')}</div>}
-                {entries.map(e => (
+                {entries.length > 0 && shownEntries.length === 0 && !loading && (
+                    <div className="empty">{t('file.noMatch')}</div>
+                )}
+                {shownEntries.map(e => (
                     <div key={e.path}
                          className={'sftp-row' + (selected.has(e.path) ? ' selected' : '')}
                          title={`${e.mode}  ${fmtTime(e.modTime)}${e.isLink ? '  (link)' : ''}`}

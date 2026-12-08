@@ -10,17 +10,21 @@ export type MenuBarProps = {
     canCloseTab: boolean
     canSplit: boolean
     editorFocused: boolean
+    termFocused: boolean
     pluginsEnabled: boolean
     activePluginCount: number
     dockOpen: boolean
     fontSize: number
+    theme: 'dark' | 'light'
     wheelZoom: boolean
     onNewLocal: () => void
     onNewSSH: () => void
     onCloseTab: () => void
     onSplitTab: () => void
     onEditorAction: (a: EditorAction) => void
+    onTermAction: (a: 'copy' | 'paste' | 'selectAll' | 'find') => void
     onToggleDock: () => void
+    onToggleTheme: () => void
     onToggleWheelZoom: () => void
     onZoomIn: () => void
     onZoomOut: () => void
@@ -65,6 +69,11 @@ export default function MenuBar(p: MenuBarProps) {
     }, [open])
 
     const ed = (a: EditorAction) => () => p.onEditorAction(a)
+    const editOrTerm = (ea: EditorAction, ta: 'copy' | 'paste' | 'selectAll' | 'find') => () => {
+        if (p.editorFocused) p.onEditorAction(ea)
+        else if (p.termFocused) p.onTermAction(ta)
+    }
+    const canCopyPaste = p.editorFocused || p.termFocused
 
     const toggleMax = () => {
         WindowToggleMaximise()
@@ -93,11 +102,11 @@ export default function MenuBar(p: MenuBarProps) {
                 {label: t('menu.redo'), shortcut: 'Ctrl+Y', disabled: !p.editorFocused, onClick: ed('redo')},
                 {sep: true},
                 {label: t('menu.cut'), shortcut: 'Ctrl+X', disabled: !p.editorFocused, onClick: ed('cut')},
-                {label: t('menu.copy'), shortcut: 'Ctrl+C', disabled: !p.editorFocused, onClick: ed('copy')},
-                {label: t('menu.paste'), shortcut: 'Ctrl+V', disabled: !p.editorFocused, onClick: ed('paste')},
-                {label: t('menu.selectAll'), shortcut: 'Ctrl+A', disabled: !p.editorFocused, onClick: ed('selectAll')},
+                {label: t('menu.copy'), shortcut: 'Ctrl+C', disabled: !canCopyPaste, onClick: editOrTerm('copy', 'copy')},
+                {label: t('menu.paste'), shortcut: 'Ctrl+V', disabled: !canCopyPaste, onClick: editOrTerm('paste', 'paste')},
+                {label: t('menu.selectAll'), shortcut: 'Ctrl+A', disabled: !canCopyPaste, onClick: editOrTerm('selectAll', 'selectAll')},
                 {sep: true},
-                {label: t('menu.findReplace'), shortcut: 'Ctrl+F', disabled: !p.editorFocused, onClick: ed('find')},
+                {label: t('menu.findReplace'), shortcut: p.termFocused ? 'Ctrl+Shift+F' : 'Ctrl+F', disabled: !canCopyPaste, onClick: editOrTerm('find', 'find')},
                 {label: t('menu.gotoLine'), shortcut: 'Alt+G', disabled: !p.editorFocused, onClick: ed('gotoLine')},
                 {sep: true},
                 {label: t('menu.toggleComment'), shortcut: 'Ctrl+/', disabled: !p.editorFocused, onClick: ed('comment')},
@@ -118,6 +127,7 @@ export default function MenuBar(p: MenuBarProps) {
                 {label: t('menu.zoomReset', {size: p.fontSize}), shortcut: 'Ctrl+0', onClick: p.onZoomReset},
                 {sep: true},
                 {label: t('menu.wheelZoom'), shortcut: 'Ctrl+Wheel', checked: p.wheelZoom, onClick: p.onToggleWheelZoom},
+                {label: t('menu.lightMode'), checked: p.theme === 'light', onClick: p.onToggleTheme},
             ],
         },
         {
@@ -127,7 +137,6 @@ export default function MenuBar(p: MenuBarProps) {
                 {label: t('menu.appearance'), shortcut: 'Ctrl+,', onClick: () => p.onOpenSettings('appearance')},
                 {label: t('menu.modules'), onClick: () => p.onOpenSettings('modules')},
                 {label: t('menu.plugins'), onClick: () => p.onOpenSettings('plugins')},
-                {label: t('menu.localLLM'), onClick: () => p.onOpenSettings('llm')},
             ],
         },
     ]

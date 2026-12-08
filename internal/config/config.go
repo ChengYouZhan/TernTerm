@@ -37,6 +37,7 @@ type UIConfig struct {
 	DockWidth    int    `json:"dockWidth,omitempty"`
 	SidebarWidth int    `json:"sidebarWidth,omitempty"`
 	Language     string `json:"language,omitempty"`
+	Theme        string `json:"theme,omitempty"`
 }
 
 const (
@@ -213,6 +214,13 @@ func clampInt(v, min, max, def int) int {
 	return v
 }
 
+func normalizeTheme(raw string) string {
+	if raw == "light" {
+		return "light"
+	}
+	return "dark"
+}
+
 func (s *Store) UI() UIConfig {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -221,6 +229,7 @@ func (s *Store) UI() UIConfig {
 		DockWidth:    clampInt(s.cfg.UI.DockWidth, 240, 1200, DefaultDockWidth),
 		SidebarWidth: clampInt(s.cfg.UI.SidebarWidth, 180, 640, DefaultSidebarWidth),
 		Language:     s.cfg.UI.Language,
+		Theme:        normalizeTheme(s.cfg.UI.Theme),
 	}
 }
 
@@ -232,6 +241,7 @@ func (s *Store) SetUI(c UIConfig) error {
 		DockWidth:    clampInt(c.DockWidth, 240, 1200, DefaultDockWidth),
 		SidebarWidth: clampInt(c.SidebarWidth, 180, 640, DefaultSidebarWidth),
 		Language:     c.Language,
+		Theme:        normalizeTheme(c.Theme),
 	}
 	return s.saveLocked()
 }

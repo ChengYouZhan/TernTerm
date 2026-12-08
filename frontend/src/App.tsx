@@ -1,6 +1,6 @@
 import {CSSProperties, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import './App.css'
-import TerminalView, {closeSession} from './TerminalView'
+import TerminalView, {closeSession, TermAction} from './TerminalView'
 import EditorTab, {EditorAction} from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
@@ -72,7 +72,9 @@ export default function App() {
     const [dockOpen, setDockOpen] = useState(false)
     const [toast, setToast] = useState('')
     const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
+    const [theme, setTheme] = useState<'dark' | 'light'>('dark')
     const [wheelZoom, setWheelZoom] = useState(() => localStorage.getItem('fx:wheelZoom') !== 'false')
+    const [copyOnSelect, setCopyOnSelect] = useState(() => localStorage.getItem('fx:copyOnSelect') === 'true')
     const [dockWidth, setDockWidth] = useState(DEFAULT_DOCK_WIDTH)
     const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH)
     const [lang, setLang] = useState<Lang>(() => detectLang())
@@ -83,12 +85,18 @@ export default function App() {
 
     const mainRef = useRef<HTMLElement>(null)
     const editorActions = useRef(new Map<string, (a: EditorAction) => void>())
-    const uiRef = useRef({fontSize, dockWidth, sidebarWidth, wheelZoom, language: lang})
-    uiRef.current = {fontSize, dockWidth, sidebarWidth, wheelZoom, language: lang}
+    const termActions = useRef(new Map<string, (a: TermAction) => void>())
+    const uiRef = useRef({fontSize, dockWidth, sidebarWidth, wheelZoom, language: lang, theme})
+    uiRef.current = {fontSize, dockWidth, sidebarWidth, wheelZoom, language: lang, theme}
 
     const registerEditorActions = useCallback((tabId: string, handler: ((a: EditorAction) => void) | null) => {
         if (handler) editorActions.current.set(tabId, handler)
         else editorActions.current.delete(tabId)
+    }, [])
+
+    const registerTermActions = useCallback((id: string, handler: ((a: TermAction) => void) | null) => {
+        if (handler) termActions.current.set(id, handler)
+        else termActions.current.delete(id)
     }, [])
 
     const updateWheelZoom = useCallback((on: boolean) => {
@@ -96,13 +104,23 @@ export default function App() {
         localStorage.setItem('fx:wheelZoom', String(on))
     }, [])
 
-    const persistUI = useCallback((next: { fontSize: number, dockWidth: number, sidebarWidth: number, language?: string }) => {
+    const updateCopyOnSelect = useCallback((on: boolean) => {
+        setCopyOnSelect(on)
+        localStorage.setItem('fx:copyOnSelect', String(on))
+    }, [])
+
+    const persistUI = useCallback((next: { fontSize: number, dockWidth: number, sidebarWidth: number, language?: string, theme?: string }) => {
         SetUISettings(next as config.UIConfig).catch(() => {})
     }, [])
 
     const applyLang = useCallback((nextLang: Lang) => {
         setLang(nextLang)
         persistUI({...uiRef.current, language: nextLang})
+    }, [persistUI])
+
+    const applyTheme = useCallback((nextTheme: 'dark' | 'light') => {
+        setTheme(nextTheme)
+        persistUI({...uiRef.current, theme: nextTheme})
     }, [persistUI])
 
     const applyFontSize = useCallback((nextSize: number) => {
@@ -131,6 +149,7 @@ export default function App() {
             if (u?.dockWidth) setDockWidth(u.dockWidth)
             if (u?.sidebarWidth) setSidebarWidth(u.sidebarWidth)
             if (u?.language) setLang(detectLang(u.language))
+            if (u?.theme === 'light' || u?.theme === 'dark') setTheme(u.theme)
         }).catch(() => {})
         // Pushed by the Go device registry whenever a device appears/disappears.
         return EventsOn('devices:changed', (list: device.Device[]) => setDevices(list ?? []))
@@ -139,6 +158,10 @@ export default function App() {
     useEffect(() => {
         document.documentElement.style.setProperty('--term-font-size', `${fontSize}px`)
     }, [fontSize])
+
+    useEffect(() => {
+        document.documentElement.dataset.theme = theme
+    }, [theme])
 
     // Global shortcuts: Ctrl++/Ctrl+-/Ctrl+0 for font size, Ctrl+, for Settings.
     useEffect(() => {
@@ -473,17 +496,21 @@ export default function App() {
                 canCloseTab={focusedTab !== null}
                 canSplit={focusedTab !== null}
                 editorFocused={focusedTab?.kind === 'editor'}
+                termFocused={focusedTab !== null && focusedTab.kind !== 'editor'}
                 pluginsEnabled={pluginsOn}
                 activePluginCount={activePlugins.length}
                 dockOpen={dockOpen}
                 fontSize={fontSize}
+                theme={theme}
                 wheelZoom={wheelZoom}
                 onNewLocal={openLocal}
                 onNewSSH={() => setDialog({type: 'ssh'})}
                 onCloseTab={() => { if (focusedTab) closeTab(focusedTab.id) }}
                 onSplitTab={() => { if (focusedTab) moveTab(focusedTab.id, focusedTab.pane === 0 ? 1 : 0) }}
                 onEditorAction={a => { if (focusedTab?.kind === 'editor') editorActions.current.get(focusedTab.id)?.(a) }}
+                onTermAction={a => { if (focusedTab && focusedTab.kind !== 'editor') termActions.current.get(focusedTab.id)?.(a) }}
                 onToggleDock={() => setDockOpen(o => !o)}
+                onToggleTheme={() => applyTheme(theme === 'dark' ? 'light' : 'dark')}
                 onToggleWheelZoom={() => updateWheelZoom(!wheelZoom)}
                 onZoomIn={() => applyFontSize(fontSize + 1)}
                 onZoomOut={() => applyFontSize(fontSize - 1)}
@@ -580,14 +607,15 @@ export default function App() {
                             const style = paneStyleFor(t.pane)
                             return t.kind === 'editor' ? (
                                 <EditorTab key={t.id} tabId={t.id} sessionId={t.sessionId!} path={t.path!}
-                                           visible={visible} focused={focused} style={style}
+                                           visible={visible} focused={focused} theme={theme} style={style}
                                            onFocus={() => setFocusedPane(t.pane)}
                                            onRegisterActions={registerEditorActions}
                                            onDirty={setDirty}/>
                             ) : (
                                 <TerminalView key={t.id} id={t.id} visible={visible} focused={focused}
-                                              fontSize={fontSize} style={style}
+                                              fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} style={style}
                                               onFocus={() => setFocusedPane(t.pane)}
+                                              onRegisterActions={registerTermActions}
                                               localEcho={t.localEcho} onExit={onExit}/>
                             )
                         })}
@@ -614,7 +642,7 @@ export default function App() {
                 </main>
 
                 {pluginsOn && (
-                    <PluginDock plugins={activePlugins} visible={dockOpen} fontSize={fontSize} lang={lang} width={dockWidth}
+                    <PluginDock plugins={activePlugins} visible={dockOpen} fontSize={fontSize} lang={lang} theme={theme} width={dockWidth}
                                 onResize={setDockWidth}
                                 onResizeEnd={w => persistUI({...uiRef.current, dockWidth: w})}
                                 onResetWidth={() => {
@@ -648,14 +676,18 @@ export default function App() {
                 <SettingsDialog
                     initialTab={dialog.tab}
                     fontSize={fontSize}
+                    theme={theme}
                     wheelZoom={wheelZoom}
+                    copyOnSelect={copyOnSelect}
                     sidebarWidth={sidebarWidth}
                     dockWidth={dockWidth}
                     modules={modules}
                     plugins={plugins}
                     pluginsEnabled={pluginsOn}
                     onFontSizeChange={applyFontSize}
+                    onThemeChange={applyTheme}
                     onWheelZoomChange={updateWheelZoom}
+                    onCopyOnSelectChange={updateCopyOnSelect}
                     onResetLayout={resetLayout}
                     onToggleModule={toggleModule}
                     onPluginsChange={loadPlugins}
