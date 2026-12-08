@@ -17,11 +17,12 @@ export const SDK_SOURCE = String.raw`
   const chats = new Map()        // chat key -> {resolve, reject, onDelta, text}
   let seq = 0
   let visible = false
+  let currentLang = (window.__FX_PLUGIN__ && window.__FX_PLUGIN__.lang) || 'en'
   on('ui.visibility', d => { visible = !!(d && d.visible) })
+  on('ui.lang', d => { if (d && typeof d.lang === 'string') currentLang = d.lang })
   on('ui.fontSize', d => {
     if (d && typeof d.fontSize === 'number') {
-      document.documentElement.style.setProperty('--plugin-font-size', Math.max(10, d.fontSize - 1) + 'px')
-      document.documentElement.style.setProperty('--plugin-code-size', Math.max(9, d.fontSize - 2) + 'px')
+      document.documentElement.style.setProperty('--plugin-font-size', d.fontSize + 'px')
     }
   })
   window.addEventListener('wheel', e => {
@@ -118,6 +119,29 @@ export const SDK_SOURCE = String.raw`
       .replace(/\x1b[=>78DEHM]/g, '')
   }
 
+  // Per-plugin i18n helper: uses the app's current language when the plugin
+  // provides it, otherwise falls back to the plugin's own defaultLang.
+  function createI18n(messages, defaultLang = 'en') {
+    const dict = messages || {}
+    const pick = () => {
+      if (dict[currentLang]) return dict[currentLang]
+      const base = String(currentLang || '').split('-')[0]
+      if (base && dict[base]) return dict[base]
+      if (dict[defaultLang]) return dict[defaultLang]
+      const keys = Object.keys(dict)
+      return keys.length ? dict[keys[0]] : {}
+    }
+    return (key, vars) => {
+      const active = pick()
+      const fallback = dict[defaultLang] || {}
+      let out = active[key] ?? fallback[key] ?? key
+      if (vars && typeof out === 'string') {
+        for (const [k, v] of Object.entries(vars)) out = out.replace('{' + k + '}', String(v))
+      }
+      return out
+    }
+  }
+
   const fx = {
     plugin: window.__FX_PLUGIN__,
     terminal: {
@@ -181,11 +205,14 @@ export const SDK_SOURCE = String.raw`
       // Whether this plugin's panel is on screen (dock open and its tab shown).
       isVisible: () => visible,
       onVisibility: fn => on('ui.visibility', d => fn(!!(d && d.visible))),
+      lang: () => currentLang,
+      onLang: fn => on('ui.lang', d => { if (d && typeof d.lang === 'string') fn(d.lang) }),
     },
+    i18n: { create: createI18n },
     text: { stripAnsi },
     on,
   }
-  Object.freeze(fx.terminal); Object.freeze(fx.llm); Object.freeze(fx.ui)
+  Object.freeze(fx.terminal); Object.freeze(fx.llm); Object.freeze(fx.ui); Object.freeze(fx.i18n)
   window.fx = fx
   window.addEventListener('error', e => console.error('[plugin]', e.message))
 })()
@@ -200,10 +227,11 @@ export const BASE_CSS = `
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+html { font-size: var(--plugin-font-size, 14px); }
 html, body { margin: 0; height: 100%; }
 body {
   background: var(--panel); color: var(--fg);
-  font: var(--plugin-font-size, 13px)/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
+  font: 0.929rem/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
 }
 button {
   background: var(--hover); color: var(--fg); border: 1px solid var(--border);
@@ -219,20 +247,20 @@ input, select, textarea {
   border-radius: 5px; padding: 5px 8px; font: inherit;
 }
 input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
-pre, code, textarea.code { font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: var(--plugin-code-size, 12px); }
+pre, code, textarea.code { font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: 0.857rem; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
 .muted { color: var(--muted); }
 details.thinking {
   border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
-  font-size: 12px; color: var(--muted);
+  font-size: 0.857rem; color: var(--muted);
 }
 details.thinking > summary {
   cursor: pointer; padding: 5px 10px; user-select: none; list-style: none;
   display: flex; align-items: center; gap: 6px;
 }
 details.thinking > summary::-webkit-details-marker { display: none; }
-details.thinking > summary::before { content: "▸"; font-size: 11px; transition: transform .12s; }
+details.thinking > summary::before { content: "▸"; font-size: 0.79rem; transition: transform .12s; }
 details.thinking[open] > summary::before { transform: rotate(90deg); }
 details.thinking > summary:hover { color: var(--fg); }
 details.thinking .thinking-body {

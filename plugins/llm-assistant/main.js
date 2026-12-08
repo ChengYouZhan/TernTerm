@@ -11,35 +11,109 @@
 // - The model ends each answer with "Follow-ups: a | b | c", shown as chips.
 'use strict'
 
+const t = fx.i18n.create({
+  en: {
+    noTerms: 'No terminals open',
+    ctx0: 'No terminal text',
+    ctx60: 'Last 60 lines',
+    ctx200: 'Last 200 lines',
+    ctx600: 'Last 600 lines',
+    thinkAuto: 'Think: Auto',
+    thinkOff: 'Think: Off',
+    thinkLow: 'Think: Low',
+    thinkMed: 'Think: Med',
+    thinkHigh: 'Think: High',
+    langAuto: 'Auto',
+    placeholder: 'Ask about the terminal, a log, or how to use a command…  (Enter to send, Shift+Enter for a new line)',
+    newChat: 'New',
+    newChatTip: 'Start a new chat',
+    send: 'Send',
+    stop: '■ Stop',
+    emptyLine1: 'Ask anything about the terminal on the left — errors, logs, or how to use a command.',
+    emptyLine2: 'The last lines of the terminal are sent with your question (change that above).',
+    q1: 'Explain the last error and how to fix it',
+    q2: 'Summarize this output / log',
+    q3: 'Explain the last command I ran',
+    q4: 'What should I run next?',
+    termLines: '+ {n} terminal line(s)',
+    thinking: 'Thinking…',
+    thought: 'Thought',
+    typing: 'thinking…',
+    noFinalAnswer: '(No final answer after thinking — try setting Thinking to Low or Off.)',
+    noModel: 'No LLM model is set up yet.',
+    stopped: 'Stopped.',
+    llmSettings: 'LLM settings…',
+    copy: 'Copy',
+    copied: 'Copied',
+    insert: 'Insert',
+    insertTip: 'Type it into the terminal (does not press Enter)',
+    noTermInsert: 'No terminal to insert into',
+    askThis: 'Ask this',
+  },
+  'zh-TW': {
+    noTerms: '尚未開啟終端機',
+    ctx0: '不附加終端內容',
+    ctx60: '最近 60 行',
+    ctx200: '最近 200 行',
+    ctx600: '最近 600 行',
+    thinkAuto: '思考：自動',
+    thinkOff: '思考：關閉',
+    thinkLow: '思考：低',
+    thinkMed: '思考：中',
+    thinkHigh: '思考：高',
+    langAuto: '自動',
+    placeholder: '詢問關於終端機、日誌或指令用法的問題…（Enter 送出，Shift+Enter 換行）',
+    newChat: '新對話',
+    newChatTip: '開始新的對話',
+    send: '送出',
+    stop: '■ 停止',
+    emptyLine1: '可以詢問左側終端機的任何問題 — 錯誤訊息、日誌分析或指令教學。',
+    emptyLine2: '提問時會自動附上終端機最後幾行內容（可在上方調整）。',
+    q1: '解釋最後一個錯誤並告訴我如何修復',
+    q2: '摘要這段輸出 / 日誌內容',
+    q3: '解釋我剛剛執行的指令',
+    q4: '接下來應該執行什麼指令？',
+    termLines: '+ {n} 行終端機內容',
+    thinking: '思考中…',
+    thought: '思考過程',
+    typing: '思考中…',
+    noFinalAnswer: '（思考結束但未產生正式回覆 — 請嘗試將思考程度調為「低」或「關閉」。）',
+    noModel: '尚未設定 LLM 模型。',
+    stopped: '已停止。',
+    llmSettings: 'LLM 設定…',
+    copy: '複製',
+    copied: '已複製',
+    insert: '輸入到終端',
+    insertTip: '將指令輸入終端機（不會自動按 Enter）',
+    noTermInsert: '找不到可輸入的終端機',
+    askThis: '點擊提問',
+  },
+}, 'en')
+
 const CONTEXT = [
-  {lines: 0, label: 'No terminal text'},
-  {lines: 60, label: 'Last 60 lines'},
-  {lines: 200, label: 'Last 200 lines'},
-  {lines: 600, label: 'Last 600 lines'},
+  {lines: 0, key: 'ctx0'},
+  {lines: 60, key: 'ctx60'},
+  {lines: 200, key: 'ctx200'},
+  {lines: 600, key: 'ctx600'},
 ]
 const LANGS = {
-  auto: 'Auto',
+  auto: null,
   en: 'English',
   'zh-TW': '繁體中文',
   'zh-CN': '简体中文',
   ja: '日本語',
   ko: '한국어',
 }
-const THINKS = {
-  '': 'Think: Auto',
-  off: 'Think: Off',
-  low: 'Think: Low',
-  medium: 'Think: Med',
-  high: 'Think: High',
-}
+const THINKS = [
+  ['', 'thinkAuto'],
+  ['off', 'thinkOff'],
+  ['low', 'thinkLow'],
+  ['medium', 'thinkMed'],
+  ['high', 'thinkHigh'],
+]
 const LANG_NAMES = {en: 'English', 'zh-TW': 'Traditional Chinese (Taiwan)', 'zh-CN': 'Simplified Chinese',
   ja: 'Japanese', ko: 'Korean'}
-const QUICK = [
-  'Explain the last error and how to fix it',
-  'Summarize this output / log',
-  'Explain the last command I ran',
-  'What should I run next?',
-]
+const QUICK_KEYS = ['q1', 'q2', 'q3', 'q4']
 const MAX_SAVED = 40 // chat messages kept in storage
 const FOLLOW_RE = /^[ \t>*_-]*(?:follow[- ]?ups?|後續問題|后续问题|追問|追问|関連質問)\s*[:：]\s*(.*)$/im
 
@@ -67,10 +141,10 @@ const el = {
   target: $('target'), ctx: $('ctx'), log: $('log'), q: $('q'),
   lang: $('lang'), think: $('think'), clear: $('clear'), send: $('send'),
 }
-CONTEXT.forEach((c, i) => el.ctx.add(new Option(c.label, String(i))))
+CONTEXT.forEach((c, i) => el.ctx.add(new Option(t(c.key), String(i))))
 el.ctx.value = '1' // 60 lines: small local models often have a 4K context
-for (const [k, v] of Object.entries(LANGS)) el.lang.add(new Option(v, k))
-for (const [k, v] of Object.entries(THINKS)) el.think.add(new Option(v, k))
+for (const [k, v] of Object.entries(LANGS)) el.lang.add(new Option(v || t('langAuto'), k))
+for (const [k, key] of THINKS) el.think.add(new Option(t(key), k))
 
 let sessions = []
 let activeId = null
@@ -85,7 +159,7 @@ function target() { return sessions.find(s => s.id === el.target.value) || null 
 function renderTargets() {
   const cur = el.target.value
   el.target.innerHTML = ''
-  if (!sessions.length) el.target.add(new Option('No terminals open', ''))
+  if (!sessions.length) el.target.add(new Option(t('noTerms'), ''))
   for (const s of sessions) el.target.add(new Option(`${s.title} (${s.kind})`, s.id))
   const want = follow ? activeId : cur
   if (want && sessions.some(s => s.id === want)) el.target.value = want
@@ -173,7 +247,7 @@ async function ask(question) {
   el.q.value = ''
   renderLog()
   if (!settings.model) {
-    bot.error = 'No LLM model is set up yet.'
+    bot.error = t('noModel')
     renderLog(); persistChat()
     return
   }
@@ -203,7 +277,7 @@ async function ask(question) {
     })
     bot.text = full
   } catch (e) {
-    bot.error = e.message === 'canceled' ? 'Stopped.' : e.message
+    bot.error = e.message === 'canceled' ? t('stopped') : e.message
   } finally {
     if (timer) { clearTimeout(timer); timer = 0 }
     busy = null
@@ -225,7 +299,7 @@ el.clear.addEventListener('click', () => {
 })
 
 function refreshButtons() {
-  el.send.textContent = busy ? '■ Stop' : 'Send'
+  el.send.textContent = busy ? t('stop') : t('send')
   el.send.classList.toggle('danger', !!busy)
   el.send.classList.toggle('primary', !busy)
   for (const b of document.querySelectorAll('.chip')) b.disabled = !!busy
@@ -255,12 +329,14 @@ function renderLog() {
   if (!chat.length) {
     const empty = document.createElement('div')
     empty.className = 'empty muted'
-    empty.innerHTML = 'Ask anything about the terminal on the left — errors, logs, or how to use a command.<br>' +
-      'The last lines of the terminal are sent with your question (change that above).'
+    const p1 = document.createElement('div')
+    p1.textContent = t('emptyLine1')
+    const p2 = document.createElement('div')
+    p2.textContent = t('emptyLine2')
     const chips = document.createElement('div')
     chips.className = 'chips starter'
-    for (const q of QUICK) chips.append(chip(q, 'quick'))
-    empty.append(chips)
+    for (const qk of QUICK_KEYS) chips.append(chip(t(qk), 'quick'))
+    empty.append(p1, p2, chips)
     el.log.append(empty)
   }
   chat.forEach((m, i) => el.log.append(renderMessage(m, i === chat.length - 1)))
@@ -293,14 +369,14 @@ function renderMessage(m, isLast) {
   const box = document.createElement('div')
   box.className = 'msg ' + m.role
   if (m.role === 'user') {
-    const t = document.createElement('div')
-    t.className = 'bubble'
-    t.textContent = m.text
-    box.append(t)
+    const bubble = document.createElement('div')
+    bubble.className = 'bubble'
+    bubble.textContent = m.text
+    box.append(bubble)
     if (m.lines) {
       const meta = document.createElement('div')
       meta.className = 'meta muted'
-      meta.textContent = `+ ${m.lines} terminal line(s)`
+      meta.textContent = t('termLines', {n: m.lines})
       box.append(meta)
     }
     return box
@@ -312,7 +388,7 @@ function renderMessage(m, isLast) {
     det.open = !!m.thinkOpen
     det.addEventListener('toggle', () => { m.thinkOpen = det.open })
     const sum = document.createElement('summary')
-    sum.textContent = thinkingOpen && isLast && busy ? 'Thinking…' : 'Thought'
+    sum.textContent = thinkingOpen && isLast && busy ? t('thinking') : t('thought')
     const tb = document.createElement('div')
     tb.className = 'thinking-body'
     tb.textContent = thinking || '…'
@@ -322,16 +398,25 @@ function renderMessage(m, isLast) {
   const content = document.createElement('div')
   content.className = 'md'
   if (body) renderMarkdown(body, content)
-  else if (!m.error && !thinking && !thinkingOpen) content.innerHTML = '<span class="typing muted">thinking…</span>'
-  else if (!m.error && thinking && (!isLast || !busy)) content.innerHTML = '<span class="muted">(No final answer after thinking — try setting Thinking to Low or Off.)</span>'
+  else if (!m.error && !thinking && !thinkingOpen) {
+    const sp = document.createElement('span')
+    sp.className = 'typing muted'
+    sp.textContent = t('typing')
+    content.append(sp)
+  } else if (!m.error && thinking && (!isLast || !busy)) {
+    const sp = document.createElement('span')
+    sp.className = 'muted'
+    sp.textContent = t('noFinalAnswer')
+    content.append(sp)
+  }
   if (content.childNodes.length) box.append(content)
   if (m.error) {
     const err = document.createElement('div')
     err.className = 'error'
     err.textContent = m.error
-    if (m.error !== 'Stopped.') {
+    if (m.error !== t('stopped') && m.error !== 'Stopped.') {
       const b = document.createElement('button')
-      b.textContent = 'LLM settings…'
+      b.textContent = t('llmSettings')
       b.addEventListener('click', () => fx.ui.openLLMSettings())
       err.append(b)
     }
@@ -350,7 +435,7 @@ function chip(text, kind) {
   const b = document.createElement('button')
   b.className = 'chip ' + (kind || '')
   b.textContent = text
-  b.title = 'Ask this'
+  b.title = t('askThis')
   b.disabled = !!busy
   b.addEventListener('click', () => ask(text))
   return b
@@ -437,11 +522,11 @@ function codeBlock(code, lang) {
   head.append(l, Object.assign(document.createElement('span'), {className: 'grow'}))
 
   const copy = document.createElement('button')
-  copy.textContent = 'Copy'
+  copy.textContent = t('copy')
   copy.addEventListener('click', async () => {
     await fx.clipboard.write(code)
-    copy.textContent = 'Copied'
-    setTimeout(() => { copy.textContent = 'Copy' }, 1200)
+    copy.textContent = t('copied')
+    setTimeout(() => { copy.textContent = t('copy') }, 1200)
   })
   head.append(copy)
 
@@ -449,11 +534,11 @@ function codeBlock(code, lang) {
   const shellish = !lang || /^(bash|sh|shell|zsh|console|powershell|ps1|pwsh|cmd|bat|text)$/i.test(lang)
   if (shellish && cmds.length === 1) {
     const ins = document.createElement('button')
-    ins.textContent = 'Insert'
-    ins.title = 'Type it into the terminal (does not press Enter)'
+    ins.textContent = t('insert')
+    ins.title = t('insertTip')
     ins.addEventListener('click', async () => {
       const s = target()
-      if (!s) return fx.ui.notify('No terminal to insert into')
+      if (!s) return fx.ui.notify(t('noTermInsert'))
       await fx.terminal.write(s.id, cmds[0])
       fx.ui.focusTerminal()
     })
@@ -479,14 +564,39 @@ fx.storage.all().then(st => {
   const set = st.settings || {}
   if (set.ctx in CONTEXT) el.ctx.value = String(set.ctx)
   if (set.lang in LANGS) el.lang.value = set.lang
-  if (typeof set.think === 'string' && set.think in THINKS) el.think.value = set.think
+  if (typeof set.think === 'string' && THINKS.some(([k]) => k === set.think)) el.think.value = set.think
   if (Array.isArray(st.chat)) chat = st.chat.filter(m => m && (m.role === 'user' || m.role === 'assistant'))
   renderLog()
 }).catch(() => renderLog())
+
+function applyLocale() {
+  const curCtx = el.ctx.value
+  el.ctx.innerHTML = ''
+  CONTEXT.forEach((c, i) => el.ctx.add(new Option(t(c.key), String(i))))
+  el.ctx.value = curCtx
+
+  const curLang = el.lang.value
+  el.lang.innerHTML = ''
+  for (const [k, v] of Object.entries(LANGS)) el.lang.add(new Option(v || t('langAuto'), k))
+  el.lang.value = curLang
+
+  const curThink = el.think.value
+  el.think.innerHTML = ''
+  for (const [k, key] of THINKS) el.think.add(new Option(t(key), k))
+  el.think.value = curThink
+
+  el.q.placeholder = t('placeholder')
+  el.clear.textContent = t('newChat')
+  el.clear.title = t('newChatTip')
+  refreshButtons()
+  renderTargets()
+  renderLog()
+}
+fx.ui.onLang(applyLocale)
+applyLocale()
 
 Promise.all([fx.terminal.list(), fx.terminal.active()]).then(([list, active]) => {
   sessions = list || []
   activeId = active ? active.id : null
   renderTargets()
 })
-renderLog()

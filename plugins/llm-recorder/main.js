@@ -11,6 +11,57 @@
 // Text typed at a password prompt is never recorded.
 'use strict'
 
+const t = fx.i18n.create({
+  en: {
+    noTerms: 'No terminals open',
+    record: '● Record',
+    stopRec: '■ Stop',
+    idle: 'Pick a terminal and press Record. Everything you type and see there is captured until you stop.',
+    optsTitle: 'Script options',
+    langLabel: 'Language',
+    vars: 'Turn hosts, paths and repeated values into variables',
+    strict: 'Stop on errors and check results',
+    inspect: 'Keep look-only commands (ls, cat, pwd…)',
+    goalPh: 'Optional: what should the script do? e.g. "deploy to any host given as an argument"',
+    gen: '✨ Generate script',
+    stop: 'Stop',
+    clear: 'Clear',
+    copy: 'Copy',
+    save: 'Save…',
+    thought: 'Thought',
+    thinking: 'Thinking…',
+    writing: 'writing…',
+    noModel: 'No LLM model selected yet.',
+    llmSettings: 'LLM settings…',
+    copied: 'Script copied',
+    saved: 'Saved {p}',
+  },
+  'zh-TW': {
+    noTerms: '尚未開啟終端機',
+    record: '● 開始錄製',
+    stopRec: '■ 停止錄製',
+    idle: '選擇一個終端機並按下「開始錄製」，在你停止前的所有輸入與輸出都會被記錄下來。',
+    optsTitle: '腳本選項',
+    langLabel: '腳本語言',
+    vars: '將主機、路徑與重複值抽出成變數',
+    strict: '遇到錯誤立即停止並檢查結果',
+    inspect: '保留僅查詢用的指令（ls、cat、pwd…）',
+    goalPh: '選填：希望腳本達成什麼目標？例如「將程式部署到參數指定的主機」',
+    gen: '✨ 產生腳本',
+    stop: '停止',
+    clear: '清除',
+    copy: '複製',
+    save: '另存新檔…',
+    thought: '思考過程',
+    thinking: '思考中…',
+    writing: '撰寫中…',
+    noModel: '尚未選擇 LLM 模型。',
+    llmSettings: 'LLM 設定…',
+    copied: '已複製腳本',
+    saved: '已儲存至 {p}',
+  },
+}, 'en')
+
 const LANGS = {
   auto: {label: 'Auto (pick for me)', ext: 'sh'},
   bash: {label: 'Bash', ext: 'sh'},
@@ -34,11 +85,11 @@ document.body.innerHTML = `
   <div id="cmds" class="cmds" hidden></div>
 
   <details id="opts" class="opts">
-    <summary>Script options</summary>
-    <label>Language <select id="lang"></select></label>
-    <label class="chk"><input type="checkbox" id="vars" checked> Turn hosts, paths and repeated values into variables</label>
-    <label class="chk"><input type="checkbox" id="strict" checked> Stop on errors and check results</label>
-    <label class="chk"><input type="checkbox" id="inspect"> Keep look-only commands (ls, cat, pwd…)</label>
+    <summary id="opts-sum">Script options</summary>
+    <label><span id="lbl-lang">Language</span> <select id="lang"></select></label>
+    <label class="chk"><input type="checkbox" id="vars" checked> <span id="lbl-vars">Turn hosts, paths and repeated values into variables</span></label>
+    <label class="chk"><input type="checkbox" id="strict" checked> <span id="lbl-strict">Stop on errors and check results</span></label>
+    <label class="chk"><input type="checkbox" id="inspect"> <span id="lbl-inspect">Keep look-only commands (ls, cat, pwd…)</span></label>
     <textarea id="goal" rows="2" placeholder="Optional: what should the script do? e.g. &quot;deploy to any host given as an argument&quot;"></textarea>
   </details>
 
@@ -89,7 +140,7 @@ let abort = null
 function renderTargets() {
   const cur = el.target.value
   el.target.innerHTML = ''
-  if (!sessions.length) el.target.add(new Option('No terminals open', ''))
+  if (!sessions.length) el.target.add(new Option(t('noTerms'), ''))
   for (const s of sessions) el.target.add(new Option(`${s.title} (${s.kind})`, s.id))
   const want = recording ? rec.sessionId : (follow ? activeId : cur)
   if (want && sessions.some(s => s.id === want)) el.target.value = want
@@ -234,7 +285,7 @@ async function startRecording() {
   rec = newRecording(s)
   recording = true
   fx.terminal.read(s.id, {maxLines: 0}).then(r => { rec.startRow = r.cursor }).catch(() => {})
-  el.rec.textContent = '■ Stop'
+  el.rec.textContent = t('stopRec')
   el.rec.classList.replace('primary', 'danger')
   renderTargets(); renderCommands(); updateStatus(); refreshButtons()
   fx.ui.notify(`Recording ${s.title}`)
@@ -286,7 +337,7 @@ async function stopRecording(reason) {
   recording = false
   rec.ended = Date.now()
   await useRenderedScreen(rec)
-  el.rec.textContent = '● Record'
+  el.rec.textContent = t('record')
   el.rec.classList.replace('danger', 'primary')
   renderTargets(); renderCommands(); updateStatus(); refreshButtons()
   if (reason) showError(reason)
@@ -388,14 +439,14 @@ function renderResult(streaming) {
   const hasThinking = !!(lastScript.thinking || (lastScript.thinkingOpen && streaming))
   el.thinking.hidden = !hasThinking
   if (hasThinking) {
-    el.thinkingSum.textContent = lastScript.thinkingOpen && streaming ? 'Thinking…' : 'Thought'
+    el.thinkingSum.textContent = lastScript.thinkingOpen && streaming ? t('thinking') : t('thought')
     el.thinkingBody.textContent = lastScript.thinking || '…'
   }
   const has = !!lastScript.code
   el.result.hidden = !has
   if (!has) return
   el.script.textContent = lastScript.code
-  el.resultLang.textContent = streaming ? 'writing…' : (lastScript.lang || 'script')
+  el.resultLang.textContent = streaming ? t('writing') : (lastScript.lang || 'script')
   el.notes.innerHTML = ''
   for (const line of lastScript.notes.split('\n').map(l => l.replace(/^\s*[-*•]\s*/, '').trim()).filter(Boolean)) {
     const li = document.createElement('div')
@@ -412,7 +463,7 @@ function showError(msg) {
   el.error.append(msg)
   if (/model|LLM|reach/i.test(msg)) {
     const b = document.createElement('button')
-    b.textContent = 'LLM settings…'
+    b.textContent = t('llmSettings')
     b.addEventListener('click', () => fx.ui.openLLMSettings())
     el.error.append(' ', b)
   }
@@ -421,7 +472,7 @@ function showError(msg) {
 async function generate() {
   showError('')
   const settings = await fx.llm.settings().catch(() => ({}))
-  if (!settings.model) return showError('No LLM model selected yet.')
+  if (!settings.model) return showError(t('noModel'))
   abort = new AbortController()
   refreshButtons()
   lastScript = {code: '', lang: '', notes: '', thinking: '', thinkingOpen: false}
@@ -449,7 +500,7 @@ el.stop.addEventListener('click', () => abort && abort.abort())
 
 el.copy.addEventListener('click', async () => {
   await fx.clipboard.write(lastScript.code)
-  fx.ui.notify('Script copied')
+  fx.ui.notify(t('copied'))
 })
 
 el.save.addEventListener('click', async () => {
@@ -459,7 +510,7 @@ el.save.addEventListener('click', async () => {
   const name = `recording-${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.${ext}`
   try {
     const p = await fx.files.save(name, lastScript.code)
-    if (p) fx.ui.notify('Saved ' + p)
+    if (p) fx.ui.notify(t('saved', {p}))
   } catch (e) {
     showError(e.message)
   }
@@ -500,4 +551,21 @@ fx.storage.get('state').then(st => {
   refreshButtons()
 }).catch(() => {})
 
-renderTargets()
+function applyLocale() {
+  el.rec.textContent = recording ? t('stopRec') : t('record')
+  $('opts-sum').textContent = t('optsTitle')
+  $('lbl-lang').textContent = t('langLabel')
+  $('lbl-vars').textContent = t('vars')
+  $('lbl-strict').textContent = t('strict')
+  $('lbl-inspect').textContent = t('inspect')
+  el.goal.placeholder = t('goalPh')
+  el.gen.textContent = t('gen')
+  el.stop.textContent = t('stop')
+  el.clear.textContent = t('clear')
+  el.copy.textContent = t('copy')
+  el.save.textContent = t('save')
+  if (!rec) el.status.textContent = t('idle')
+  renderTargets()
+}
+fx.ui.onLang(applyLocale)
+applyLocale()

@@ -4,6 +4,7 @@ import TerminalView, {closeSession} from './TerminalView'
 import EditorTab, {EditorAction} from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
+import {HomeIcon} from './fileIcons'
 import {apiFor} from './fileApi'
 import PluginDock from './plugins/PluginDock'
 import MenuBar from './MenuBar'
@@ -405,7 +406,7 @@ export default function App() {
                     <div className={'tab home' + (activeId === null ? ' active' : '')}
                          onClick={() => activateTab(null, 0)}
                          title={t('home.tabTip')}>
-                        ⌂ {t('home.tab')}
+                        <HomeIcon/> {t('home.tab')}
                     </div>
                 )}
                 {list.map(tab => (
@@ -613,7 +614,7 @@ export default function App() {
                 </main>
 
                 {pluginsOn && (
-                    <PluginDock plugins={activePlugins} visible={dockOpen} fontSize={fontSize} width={dockWidth}
+                    <PluginDock plugins={activePlugins} visible={dockOpen} fontSize={fontSize} lang={lang} width={dockWidth}
                                 onResize={setDockWidth}
                                 onResizeEnd={w => persistUI({...uiRef.current, dockWidth: w})}
                                 onResetWidth={() => {

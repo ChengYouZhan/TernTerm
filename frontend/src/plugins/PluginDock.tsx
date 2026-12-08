@@ -28,6 +28,7 @@ type Props = {
     activeId: string | null         // active terminal tab (null if none)
     visible: boolean
     fontSize: number
+    lang: string
     width: number
     onResize: (width: number) => void
     onResizeEnd: (width: number) => void
@@ -69,8 +70,8 @@ function inlineScript(src: string) {
     return src.replace(/<\/script/gi, '<\\/script')
 }
 
-function buildDoc(b: plugin.Bundle): string {
-    const info = JSON.stringify({id: b.id, name: b.name, version: b.version, permissions: b.granted})
+function buildDoc(b: plugin.Bundle, lang: string): string {
+    const info = JSON.stringify({id: b.id, name: b.name, version: b.version, permissions: b.granted, lang})
         .replace(/</g, '\\u003c')
     const csp = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:"
     return `<!doctype html><html><head><meta charset="utf-8">
@@ -82,7 +83,7 @@ function buildDoc(b: plugin.Bundle): string {
 }
 
 export default function PluginDock({
-    plugins, sessions, activeId, visible, fontSize, width, onResize, onResizeEnd, onResetWidth,
+    plugins, sessions, activeId, visible, fontSize, lang, width, onResize, onResizeEnd, onResetWidth,
     onWheelZoom, onHide, onOpenLLMSettings, onOpenPluginSettings, notify,
 }: Props) {
     const {t} = useI18n()
@@ -94,8 +95,8 @@ export default function PluginDock({
     const chatSeq = useRef(0)
 
     // Latest values for the long-lived message handler.
-    const live = useRef({plugins, sessions, activeId, notify, onOpenLLMSettings, onWheelZoom, visible, shown, fontSize})
-    live.current = {plugins, sessions, activeId, notify, onOpenLLMSettings, onWheelZoom, visible, shown, fontSize}
+    const live = useRef({plugins, sessions, activeId, notify, onOpenLLMSettings, onWheelZoom, visible, shown, fontSize, lang})
+    live.current = {plugins, sessions, activeId, notify, onOpenLLMSettings, onWheelZoom, visible, shown, fontSize, lang}
 
     const enabledKey = plugins.map(p => `${p.id}@${p.version}:${p.granted.join(',')}`).join('|')
 
@@ -287,6 +288,7 @@ export default function PluginDock({
     const sendState = useCallback((pid: string) => {
         post(pid, {fx: 'event', name: 'ui.visibility', data: {visible: live.current.visible && live.current.shown === pid}})
         post(pid, {fx: 'event', name: 'ui.fontSize', data: {fontSize: live.current.fontSize}})
+        post(pid, {fx: 'event', name: 'ui.lang', data: {lang: live.current.lang}})
         if (has(pid, 'terminal.read')) {
             const L = live.current
             const s = L.sessions.find(x => x.id === L.activeId)
@@ -303,6 +305,10 @@ export default function PluginDock({
         for (const p of plugins) post(p.id, {fx: 'event', name: 'ui.fontSize', data: {fontSize}})
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [fontSize, post])
+    useEffect(() => {
+        for (const p of plugins) post(p.id, {fx: 'event', name: 'ui.lang', data: {lang}})
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [lang, post])
 
     const reload = (pid: string) => {
         cancelChats(pid)
@@ -311,7 +317,7 @@ export default function PluginDock({
     }
 
     const docs = useMemo(() => Object.fromEntries(
-        Object.entries(bundles).map(([id, b]) => [id, typeof b === 'string' ? null : buildDoc(b)])), [bundles])
+        Object.entries(bundles).map(([id, b]) => [id, typeof b === 'string' ? null : buildDoc(b, live.current.lang)])), [bundles])
 
     const startResize = (e: React.MouseEvent) => {
         e.preventDefault()

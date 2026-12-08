@@ -4,7 +4,7 @@ import {EventsOn} from '../wailsjs/runtime/runtime'
 import {sftpfs} from '../wailsjs/go/models'
 import {fmtBytes, Transfer, TransferList} from './Transfers'
 import {apiFor, Entry} from './fileApi'
-import {FileIcon} from './fileIcons'
+import {FileIcon, HomeIcon} from './fileIcons'
 import {useI18n} from './i18n'
 
 type Props = {
@@ -192,7 +192,7 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
             <div className="sftp-title" title={title}>{title}</div>
             <div className="sftp-toolbar">
                 <button title={t('file.up')} onClick={() => load(parent(cwd))}>↑</button>
-                <button title={t('file.home')} onClick={() => api.home().then(load)}>⌂</button>
+                <button title={t('file.home')} onClick={() => api.home().then(load)}><HomeIcon/></button>
                 <button title={t('file.refresh')} onClick={() => load(cwd)}>⟳</button>
                 <button title={t('file.newFolder')} onClick={mkdir}>+📁</button>
                 <button title={t('file.upload')} onClick={() => run(() => api.uploadPick(cwd))}>⇧</button>

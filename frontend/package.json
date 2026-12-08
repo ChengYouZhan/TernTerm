@@ -37,6 +37,7 @@
     "react-dom": "^19.1.0"
   },
   "devDependencies": {
+    "@iconify-json/lucide": "^1.2.165",
     "@iconify-json/vscode-icons": "^1.2.105",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",
