@@ -19,6 +19,15 @@ switched off in Settings and will not start or consume resources.
 
 Stack: **Go + [Wails v2](https://wails.io)** (backend), **React + TypeScript + xterm.js** (frontend).
 
+## Download
+
+**[Download Ternterm 0.1.0 for Windows (x64)](https://github.com/ChengYouZhan/TernTerm/releases/download/v0.1.0/Ternterm-0.1.0-windows-amd64.zip)**
+· [All releases](https://github.com/ChengYouZhan/TernTerm/releases)
+
+Unzip and run `ternterm.exe` (Windows 10/11; needs the WebView2 runtime, which Windows 11 already has).
+The exe is not code-signed yet, so SmartScreen may warn on first launch: choose **More info → Run anyway**.
+Linux builds are not published yet; build from source (see below).
+
 ## Development
 
 Requires Go 1.22+, Node.js 20+, and the Wails CLI:
