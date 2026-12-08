@@ -1,0 +1,10 @@
+{
+  "id": "llm-assistant",
+  "name": "Assistant",
+  "version": "1.0.0",
+  "icon": "💬",
+  "description": "Ask your local LLM about the terminal: explain errors, read logs, learn how to use a command. It suggests questions you can click.",
+  "main": "main.js",
+  "style": "style.css",
+  "permissions": ["terminal.read", "terminal.write", "llm", "storage", "clipboard"]
+}
