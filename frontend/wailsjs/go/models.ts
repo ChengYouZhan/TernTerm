@@ -1,0 +1,286 @@
+export namespace config {
+	
+	export class SSHProfile {
+	    id: string;
+	    name: string;
+	    host: string;
+	    port: number;
+	    user: string;
+	    auth: string;
+	    keyPath?: string;
+	    hasPassword?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SSHProfile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.user = source["user"];
+	        this.auth = source["auth"];
+	        this.keyPath = source["keyPath"];
+	        this.hasPassword = source["hasPassword"];
+	    }
+	}
+
+}
+
+export namespace device {
+	
+	export class Device {
+	    id: string;
+	    kind: string;
+	    name: string;
+	    state?: string;
+	    props?: Record<string, string>;
+	
+	    static createFrom(source: any = {}) {
+	        return new Device(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.kind = source["kind"];
+	        this.name = source["name"];
+	        this.state = source["state"];
+	        this.props = source["props"];
+	    }
+	}
+
+}
+
+export namespace module {
+	
+	export class Info {
+	    id: string;
+	    name: string;
+	    enabled: boolean;
+	    running: boolean;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Info(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.enabled = source["enabled"];
+	        this.running = source["running"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+
+export namespace serialconsole {
+	
+	export class Options {
+	    port: string;
+	    baud: number;
+	    dataBits: number;
+	    parity: string;
+	    stopBits: string;
+	    enter: string;
+	    dtr: boolean;
+	    rts: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Options(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.port = source["port"];
+	        this.baud = source["baud"];
+	        this.dataBits = source["dataBits"];
+	        this.parity = source["parity"];
+	        this.stopBits = source["stopBits"];
+	        this.enter = source["enter"];
+	        this.dtr = source["dtr"];
+	        this.rts = source["rts"];
+	    }
+	}
+
+}
+
+export namespace sftpfs {
+	
+	export class Entry {
+	    name: string;
+	    path: string;
+	    size: number;
+	    mode: string;
+	    modTime: number;
+	    isDir: boolean;
+	    isLink: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Entry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.size = source["size"];
+	        this.mode = source["mode"];
+	        this.modTime = source["modTime"];
+	        this.isDir = source["isDir"];
+	        this.isLink = source["isLink"];
+	    }
+	}
+	export class Transfer {
+	    id: string;
+	    sessionId: string;
+	    direction: string;
+	    name: string;
+	    src: string;
+	    dst: string;
+	    bytes: number;
+	    total: number;
+	    state: string;
+	    error?: string;
+	    engine: string;
+	    started: number;
+	    finished?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Transfer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.sessionId = source["sessionId"];
+	        this.direction = source["direction"];
+	        this.name = source["name"];
+	        this.src = source["src"];
+	        this.dst = source["dst"];
+	        this.bytes = source["bytes"];
+	        this.total = source["total"];
+	        this.state = source["state"];
+	        this.error = source["error"];
+	        this.engine = source["engine"];
+	        this.started = source["started"];
+	        this.finished = source["finished"];
+	    }
+	}
+
+}
+
+export namespace sshterm {
+	
+	export class HostKeyPrompt {
+	    host: string;
+	    keyType: string;
+	    fingerprint: string;
+	    changed: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new HostKeyPrompt(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.host = source["host"];
+	        this.keyType = source["keyType"];
+	        this.fingerprint = source["fingerprint"];
+	        this.changed = source["changed"];
+	    }
+	}
+	export class ConnectResult {
+	    session?: terminal.Info;
+	    hostKey?: HostKeyPrompt;
+	
+	    static createFrom(source: any = {}) {
+	        return new ConnectResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.session = this.convertValues(source["session"], terminal.Info);
+	        this.hostKey = this.convertValues(source["hostKey"], HostKeyPrompt);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class Options {
+	    profileId: string;
+	    host: string;
+	    port: number;
+	    user: string;
+	    auth: string;
+	    password: string;
+	    keyPath: string;
+	    passphrase: string;
+	    acceptHostKey: string;
+	    cols: number;
+	    rows: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Options(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.profileId = source["profileId"];
+	        this.host = source["host"];
+	        this.port = source["port"];
+	        this.user = source["user"];
+	        this.auth = source["auth"];
+	        this.password = source["password"];
+	        this.keyPath = source["keyPath"];
+	        this.passphrase = source["passphrase"];
+	        this.acceptHostKey = source["acceptHostKey"];
+	        this.cols = source["cols"];
+	        this.rows = source["rows"];
+	    }
+	}
+
+}
+
+export namespace terminal {
+	
+	export class Info {
+	    id: string;
+	    title: string;
+	    kind: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Info(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.title = source["title"];
+	        this.kind = source["kind"];
+	    }
+	}
+
+}
+

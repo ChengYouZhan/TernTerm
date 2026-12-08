@@ -1,0 +1,83 @@
+import {useEffect, useRef} from 'react'
+import {Terminal} from '@xterm/xterm'
+import {FitAddon} from '@xterm/addon-fit'
+import '@xterm/xterm/css/xterm.css'
+import {TermClose, TermResize, TermWrite} from '../wailsjs/go/main/App'
+import {EventsOn} from '../wailsjs/runtime/runtime'
+
+function b64ToBytes(b64: string): Uint8Array {
+    const bin = atob(b64)
+    const out = new Uint8Array(bin.length)
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
+    return out
+}
+
+type Props = {
+    id: string
+    active: boolean
+    // Echo typed characters locally (serial devices that don't echo back).
+    localEcho?: boolean
+    onExit: (id: string, reason: string) => void
+}
+
+// One xterm.js instance bound to a backend session (see internal/terminal).
+export default function TerminalView({id, active, localEcho, onExit}: Props) {
+    const host = useRef<HTMLDivElement>(null)
+    const fitRef = useRef<FitAddon | null>(null)
+    const termRef = useRef<Terminal | null>(null)
+
+    useEffect(() => {
+        const term = new Terminal({
+            cursorBlink: true,
+            fontFamily: '"Cascadia Mono", "JetBrains Mono", Consolas, "DejaVu Sans Mono", monospace',
+            fontSize: 14,
+            scrollback: 10000,
+            theme: {background: '#181a1f', foreground: '#d7dae0'},
+        })
+        const fit = new FitAddon()
+        term.loadAddon(fit)
+        term.open(host.current!)
+        termRef.current = term
+        fitRef.current = fit
+
+        const offData = EventsOn('term:data:' + id, (b64: string) => term.write(b64ToBytes(b64)))
+        const offExit = EventsOn('term:exit:' + id, (reason: string) => {
+            term.write('\r\n\x1b[90m[session ended' + (reason ? ': ' + reason : '') + ']\x1b[0m\r\n')
+            onExit(id, reason)
+        })
+        const input = term.onData(d => {
+            if (localEcho) term.write(d.replace(/\r/g, '\r\n'))
+            TermWrite(id, d).catch(() => {})
+        })
+        const resize = term.onResize(({cols, rows}) => { TermResize(id, cols, rows).catch(() => {}) })
+
+        const ro = new ResizeObserver(() => {
+            if (host.current && host.current.offsetWidth > 0) fit.fit()
+        })
+        ro.observe(host.current!)
+
+        return () => {
+            ro.disconnect()
+            input.dispose()
+            resize.dispose()
+            offData()
+            offExit()
+            term.dispose()
+        }
+    }, [id])
+
+    useEffect(() => {
+        if (active) {
+            requestAnimationFrame(() => {
+                fitRef.current?.fit()
+                termRef.current?.focus()
+            })
+        }
+    }, [active])
+
+    return <div className="term-host" ref={host} style={{display: active ? 'block' : 'none'}}/>
+}
+
+export function closeSession(id: string) {
+    return TermClose(id).catch(() => {})
+}

@@ -1,0 +1,149 @@
+// Package config loads and saves the user's FreeXtern settings
+// (<UserConfigDir>/FreeXtern/config.json).
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+type Config struct {
+	// Modules maps a module ID to whether it is enabled.
+	// Modules missing from the map use their own default.
+	Modules map[string]bool `json:"modules"`
+	// Shell overrides the default local shell (empty = auto-detect).
+	Shell string `json:"shell,omitempty"`
+	// SSH holds saved SSH connections. Passwords are never stored here.
+	SSH []SSHProfile `json:"ssh,omitempty"`
+}
+
+type SSHProfile struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Host    string `json:"host"`
+	Port    int    `json:"port"`
+	User    string `json:"user"`
+	Auth    string `json:"auth"` // password | key
+	KeyPath string `json:"keyPath,omitempty"`
+	// HasPassword says a password for this profile is in the OS keychain.
+	HasPassword bool `json:"hasPassword,omitempty"`
+}
+
+type Store struct {
+	mu   sync.Mutex
+	path string
+	cfg  Config
+}
+
+// Open loads the config from the default location, creating defaults if absent.
+func Open() (*Store, error) {
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return nil, err
+	}
+	return OpenPath(filepath.Join(dir, "FreeXtern", "config.json"))
+}
+
+func OpenPath(path string) (*Store, error) {
+	s := &Store{path: path, cfg: Config{Modules: map[string]bool{}}}
+	b, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &s.cfg); err != nil {
+		return nil, err
+	}
+	if s.cfg.Modules == nil {
+		s.cfg.Modules = map[string]bool{}
+	}
+	return s, nil
+}
+
+// ModuleEnabled reports the stored state, or def if the module was never toggled.
+func (s *Store) ModuleEnabled(id string, def bool) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if v, ok := s.cfg.Modules[id]; ok {
+		return v
+	}
+	return def
+}
+
+func (s *Store) SetModuleEnabled(id string, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Modules[id] = on
+	return s.saveLocked()
+}
+
+func (s *Store) Shell() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Shell
+}
+
+// Dir is the folder holding config.json (also used for known_hosts).
+func (s *Store) Dir() string { return filepath.Dir(s.path) }
+
+func (s *Store) SSHProfiles() []SSHProfile {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]SSHProfile(nil), s.cfg.SSH...)
+}
+
+// SaveSSHProfile inserts or replaces (by ID) a profile; an empty ID gets one.
+func (s *Store) SaveSSHProfile(p SSHProfile) (SSHProfile, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if p.ID == "" {
+		p.ID = fmt.Sprintf("ssh-%d", time.Now().UnixNano())
+	}
+	replaced := false
+	for i := range s.cfg.SSH {
+		if s.cfg.SSH[i].ID == p.ID {
+			s.cfg.SSH[i] = p
+			replaced = true
+		}
+	}
+	if !replaced {
+		s.cfg.SSH = append(s.cfg.SSH, p)
+	}
+	return p, s.saveLocked()
+}
+
+func (s *Store) DeleteSSHProfile(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.cfg.SSH[:0]
+	for _, p := range s.cfg.SSH {
+		if p.ID != id {
+			out = append(out, p)
+		}
+	}
+	s.cfg.SSH = out
+	return s.saveLocked()
+}
+
+func (s *Store) saveLocked() error {
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	b, err := json.MarshalIndent(s.cfg, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}

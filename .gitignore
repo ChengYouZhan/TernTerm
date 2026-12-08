@@ -1,0 +1,17 @@
+# build output
+build/bin
+frontend/dist
+frontend/package.json.md5
+
+# dependencies
+node_modules
+
+# local tool settings
+.claude/settings.local.json
+
+# editors / OS
+.vscode/
+.idea/
+*.swp
+Thumbs.db
+.DS_Store

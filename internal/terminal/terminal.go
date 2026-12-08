@@ -1,0 +1,168 @@
+// Package terminal manages terminal sessions and streams their output to the
+// UI. A session is anything with a byte stream: a local PTY today, SSH
+// channels / serial ports / adb shell later (see Backend).
+package terminal
+
+import (
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"sync/atomic"
+
+	"freextern/internal/events"
+)
+
+// Backend is one live connection behind a terminal tab.
+type Backend interface {
+	io.ReadWriteCloser
+	Resize(cols, rows int) error
+	// Wait blocks until the backend ends (process exit, disconnect).
+	Wait() error
+}
+
+type Info struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"`
+}
+
+// Events sent to the UI:
+//
+//	term:data:<id>  base64-encoded output bytes
+//	term:exit:<id>  string reason ("" on clean exit)
+type Manager struct {
+	emit     events.Emitter
+	mu       sync.Mutex
+	sessions map[string]*session
+	nextID   atomic.Uint64
+}
+
+type session struct {
+	info Info
+	be   *onceCloser
+}
+
+var ErrNoSession = errors.New("terminal: no such session")
+
+func NewManager(emit events.Emitter) *Manager {
+	return &Manager{emit: emit, sessions: map[string]*session{}}
+}
+
+// onceCloser makes Close idempotent. Several paths close a session (tab
+// closed, module disabled, backend exited) and some backends crash the
+// process on a second Close (go-pty's ConPTY double-frees its handle).
+type onceCloser struct {
+	Backend
+	once   sync.Once
+	err    error
+	closed atomic.Bool // Close was called by us (not the remote end exiting)
+}
+
+func (o *onceCloser) Close() error {
+	o.once.Do(func() {
+		o.closed.Store(true)
+		o.err = o.Backend.Close()
+	})
+	return o.err
+}
+
+// Attach registers a started backend and begins streaming its output.
+func (m *Manager) Attach(kind, title string, be Backend) Info {
+	id := fmt.Sprintf("t%d", m.nextID.Add(1))
+	s := &session{info: Info{ID: id, Title: title, Kind: kind}, be: &onceCloser{Backend: be}}
+	m.mu.Lock()
+	m.sessions[id] = s
+	m.mu.Unlock()
+	go m.pump(s)
+	return s.info
+}
+
+func (m *Manager) pump(s *session) {
+	buf := make([]byte, 32*1024)
+	for {
+		n, err := s.be.Read(buf)
+		if n > 0 {
+			m.emit.Emit("term:data:"+s.info.ID, base64.StdEncoding.EncodeToString(buf[:n]))
+		}
+		if err != nil {
+			break
+		}
+	}
+	reason := ""
+	if err := s.be.Wait(); s.be.closed.Load() {
+		// We killed it (tab closed / module disabled): the exit code is noise.
+		reason = "closed"
+	} else if err != nil {
+		reason = err.Error()
+	}
+	m.mu.Lock()
+	delete(m.sessions, s.info.ID)
+	m.mu.Unlock()
+	_ = s.be.Close()
+	m.emit.Emit("term:exit:"+s.info.ID, reason)
+}
+
+func (m *Manager) get(id string) (*session, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok {
+		return nil, ErrNoSession
+	}
+	return s, nil
+}
+
+func (m *Manager) Write(id, data string) error {
+	s, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	_, err = io.WriteString(s.be, data)
+	return err
+}
+
+func (m *Manager) Resize(id string, cols, rows int) error {
+	if cols <= 0 || rows <= 0 {
+		return nil
+	}
+	s, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	return s.be.Resize(cols, rows)
+}
+
+func (m *Manager) Close(id string) error {
+	s, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	return s.be.Close()
+}
+
+// CloseKind closes every session of one kind (used when a module is disabled).
+func (m *Manager) CloseKind(kind string) {
+	m.mu.Lock()
+	var list []*session
+	for _, s := range m.sessions {
+		if s.info.Kind == kind {
+			list = append(list, s)
+		}
+	}
+	m.mu.Unlock()
+	for _, s := range list {
+		_ = s.be.Close()
+	}
+}
+
+func (m *Manager) List() []Info {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Info, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		out = append(out, s.info)
+	}
+	return out
+}

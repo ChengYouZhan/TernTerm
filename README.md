@@ -1,0 +1,77 @@
+# FreeXtern
+
+跨平台（Windows / Linux 優先，macOS 之後）的終端工具：Local Shell、SSH/SFTP、Serial Console、ADB，
+採「微核心 + 模組」架構，用不到的功能可在設定中關閉（關閉的模組完全不啟動）。
+
+技術：Go + [Wails v2](https://wails.io)（後端）、React + TypeScript + xterm.js（前端）。
+
+## 開發
+
+需要 Go 1.22+、Node.js 20+、Wails CLI：
+
+```powershell
+go install github.com/wailsapp/wails/v2/cmd/wails@latest
+```
+
+> `build/bin/freextern-dev.exe` 是 `wails dev` 的暫存檔，`wails dev` 結束或重新編譯時會自動刪除，
+> 請不要直接執行它；要單獨執行請用 `wails build` 產出的 `freextern.exe`。
+
+```powershell
+wails dev      # 開發模式（熱重載），也可用瀏覽器開 http://localhost:34115
+wails build    # 產出 build/bin/freextern(.exe)
+go test ./...  # 後端單元測試
+go run ./cmd/devsshd   # 本機測試用 SSH+SFTP 伺服器：127.0.0.1:2222，帳密 dev / dev
+```
+
+Linux 另需：`libgtk-3-dev libwebkit2gtk-4.1-dev`（build 時加 `-tags webkit2_41`）。
+
+## 架構
+
+```
+main.go / app.go          Wails 進入點；App 是前端可呼叫的薄橋接層
+internal/
+  module/                 微核心：Module 介面 + Manager（啟動/停止/執行期開關）
+  config/                 使用者設定（<UserConfigDir>/FreeXtern/config.json）
+  events/                 Emitter：後端 → 前端事件（與 Wails runtime 解耦）
+  terminal/               終端 session 管理；Backend 介面（PTY/SSH/Serial/ADB 共用）
+  localshell/             模組：本機 Shell（Windows ConPTY / Unix PTY）
+  sshterm/                模組：SSH（密碼/金鑰、known_hosts 首次確認指紋、已存連線）
+  sftpfs/                 模組：SFTP 檔案面板 + 傳輸佇列（共用 SSH 連線、並行讀寫）
+  secrets/                OS Keychain（Windows 認證管理員 / Linux Secret Service）
+  testsshd/               測試用 SSH+SFTP 伺服器（單元測試與 cmd/devsshd 共用）
+  serialconsole/          模組：Serial Console（baud/parity/stop bits/Enter 換行）
+  adb/                    模組：ADB（adb server 協定：track-devices、shell v2）
+  device/                 設備註冊表 + Serial 埠枚舉（每 2 秒輪詢，有變化才推送）
+frontend/src/
+  App.tsx                 側欄（Sessions / 已存 SSH / 即時設備 / 模組開關）+ 分頁
+  Dialogs.tsx             Serial / ADB / SSH 設定對話框
+  SFTPPanel.tsx           SFTP 側欄（瀏覽、拖放上傳、右鍵選單、傳輸進度）
+  TerminalView.tsx        xterm.js ↔ 後端 session
+```
+
+### 事件
+
+| 事件 | 內容 |
+|---|---|
+| `term:data:<id>` | base64 終端輸出 |
+| `term:exit:<id>` | 結束原因 |
+| `devices:changed` | 完整設備清單（僅在變化時送出） |
+| `transfer:update` | 單一傳輸的快照（進度每 150ms 最多一次） |
+
+### 新增一個模組
+
+1. 實作 `module.Module`（`ID / Name / DefaultEnabled / Start / Stop`）。
+2. 在 `app.go` 的 `mods.Register(...)` 加入。
+3. 需要給前端呼叫的功能，在 `App` 加方法（`wails dev` 會自動產生 TS binding）。
+
+## 路線圖
+
+- [x] P1：骨架、模組開關、本機 Shell、Serial/ADB 設備即時偵測
+- [x] P1：SSH 連線（密碼/金鑰、host key 確認）、儲存連線設定
+- [x] P3（提前）：Serial Console 連線、ADB shell
+- [x] P1：SFTP 側欄（並行傳輸、拖放上傳、傳輸佇列）
+- [x] P2（部分）：SSH 密碼存 OS Keychain
+- [ ] P2：rsync over SSH 傳輸引擎（遠端無 rsync 時回退 SFTP）
+- [ ] P2：遠端檔案直接編輯（外部編輯器 + 存檔自動上傳；之後內建 CodeMirror/Monaco）
+- [ ] P3：ADB 檔案面板（sync 協定）、Serial 拔插自動重連、Hex 檢視
+- [ ] P4：Plugin API（wazero WASM / go-plugin）、巨集、Triggers、Port forwarding

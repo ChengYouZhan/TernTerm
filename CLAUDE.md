@@ -1,0 +1,66 @@
+# FreeXtern — notes for Claude
+
+Cross-platform terminal toolbox (SSH, SFTP, Serial, ADB, local shell) in the
+spirit of MobaXterm, but its own product: never use another product's name,
+logo or look in the UI or docs.
+
+## Stack
+
+- Go + Wails v2 backend, React + TypeScript + xterm.js frontend (`frontend/`).
+- Windows and Linux are the targets that must work. macOS is later and cannot
+  be tested by the owner — keep code portable but don't block on it.
+- The owner knows Go, not Rust. Prefer clear, idiomatic Go over clever code;
+  explain non-obvious Go/Wails behaviour in comments.
+- User-facing replies are in Traditional Chinese (zh-TW). Code, comments,
+  identifiers and commit messages are in English. The UI text is English.
+
+## Commands (PowerShell)
+
+```powershell
+wails dev                  # hot-reload dev app; browser at http://localhost:34115
+wails build                # release exe -> build/bin/freextern.exe
+go test ./...              # backend tests
+go vet ./...
+cd frontend; npx tsc --noEmit   # frontend type-check
+go run ./cmd/devsshd       # local SSH+SFTP test server (see its doc comment)
+```
+
+`build/bin/freextern-dev.exe` belongs to `wails dev` and is deleted when it
+rebuilds or exits — never tell the user to run it.
+
+`wails dev` / `wails build` regenerate `frontend/wailsjs/` (TS bindings for
+methods on `App`). Run `wails generate module` after changing `App`'s method
+signatures if you need the types before a build.
+
+## Architecture (micro-kernel)
+
+- `internal/module`: every feature is a `module.Module` (ID/Name/DefaultEnabled/
+  Start/Stop), registered in `app.go`, and can be switched off at runtime.
+  A disabled module must not run anything and must close its sessions in Stop.
+- `internal/terminal`: one `Backend` interface (Read/Write/Resize/Wait/Close)
+  for every terminal kind. The manager wraps backends so Close runs once —
+  go-pty's ConPTY crashes the whole process (0xc0000374) on a double Close.
+- `internal/events`: backend -> UI events. Keep event names documented in README.
+- `app.go` is a thin bridge: no logic there, only delegation to `internal/`.
+- Devices: `internal/device.Registry` diffs snapshots and emits
+  `devices:changed` only on real changes. Serial is polled (2s); ADB uses the
+  adb server push protocol (`host:track-devices-l`), never `adb.exe` parsing.
+- SSH host keys: trust-on-first-use with an explicit UI confirmation; a
+  changed host key is always refused. Do not weaken this.
+- Secrets (SSH passwords) live only in the OS keychain (`internal/secrets`),
+  never in config.json or logs.
+
+## File transfer rules
+
+- SFTP must use pkg/sftp's concurrent reads/writes (plain sequential SFTP is slow).
+- Planned: rsync over the existing SSH connection when the remote has rsync,
+  falling back to SFTP automatically. UI shows which engine is used.
+
+## Conventions
+
+- Every bug fix gets a regression test that fails without the fix.
+- Tests must not need real hardware or network: use fakes (net.Pipe, in-process
+  SSH server, temp dirs).
+- Don't open the user's real serial ports or run state-changing ADB commands
+  while verifying; read-only commands only.
+- Roadmap lives in README.md — update its checkboxes when finishing a feature.

@@ -1,0 +1,159 @@
+package main
+
+import (
+	"context"
+
+	"freextern/internal/adb"
+	"freextern/internal/config"
+	"freextern/internal/device"
+	"freextern/internal/events"
+	"freextern/internal/localshell"
+	"freextern/internal/module"
+	"freextern/internal/osutil"
+	"freextern/internal/secrets"
+	"freextern/internal/serialconsole"
+	"freextern/internal/sftpfs"
+	"freextern/internal/sshterm"
+	"freextern/internal/terminal"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
+)
+
+// App is the bridge the frontend calls (methods are exposed via Wails bindings
+// in frontend/wailsjs/go/main/App). Keep it thin: real logic lives in internal/.
+type App struct {
+	ctx     context.Context
+	emit    *events.Wails
+	store   *config.Store
+	modules *module.Manager
+	terms   *terminal.Manager
+	devices *device.Registry
+	local   *localshell.Module
+	serial  *serialconsole.Module
+	adb     *adb.Module
+	ssh     *sshterm.Module
+	sftp    *sftpfs.Module
+}
+
+func NewApp(store *config.Store) *App {
+	emit := &events.Wails{}
+	terms := terminal.NewManager(emit)
+	devices := device.NewRegistry(emit)
+	a := &App{
+		emit:    emit,
+		store:   store,
+		terms:   terms,
+		devices: devices,
+		local:   localshell.New(terms, store),
+		serial:  serialconsole.New(devices, terms),
+		adb:     adb.New(devices, terms),
+		ssh:     sshterm.New(terms, store, secrets.Keychain{}),
+	}
+	a.sftp = sftpfs.New(a.ssh, emit)
+	a.modules = module.NewManager(store)
+	a.modules.Register(a.local, a.ssh, a.sftp, a.serial, a.adb)
+	return a
+}
+
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	a.emit.Bind(ctx)
+	a.modules.StartEnabled(ctx)
+}
+
+func (a *App) shutdown(context.Context) {
+	a.modules.StopAll()
+}
+
+// --- terminals ---
+
+func (a *App) OpenLocalShell(cols, rows int) (terminal.Info, error) {
+	return a.local.Open(cols, rows)
+}
+
+func (a *App) TermWrite(id, data string) error            { return a.terms.Write(id, data) }
+func (a *App) TermResize(id string, cols, rows int) error { return a.terms.Resize(id, cols, rows) }
+func (a *App) TermClose(id string) error                  { return a.terms.Close(id) }
+
+// --- serial ---
+
+func (a *App) SerialDefaults(port string) serialconsole.Options { return serialconsole.Defaults(port) }
+
+func (a *App) OpenSerial(o serialconsole.Options) (terminal.Info, error) { return a.serial.Open(o) }
+
+// --- adb ---
+
+func (a *App) OpenADBShell(serial string, cols, rows int) (terminal.Info, error) {
+	return a.adb.OpenShell(serial, cols, rows)
+}
+
+// --- ssh ---
+
+func (a *App) SSHConnect(o sshterm.Options) (sshterm.ConnectResult, error) { return a.ssh.Connect(o) }
+
+func (a *App) ListSSHProfiles() []config.SSHProfile { return a.store.SSHProfiles() }
+
+// SaveSSHProfile saves the connection; with remember, the password goes to
+// the OS keychain (an empty password keeps the one already saved).
+func (a *App) SaveSSHProfile(p config.SSHProfile, password string, remember bool) (config.SSHProfile, error) {
+	return a.ssh.SaveProfile(p, password, remember)
+}
+
+func (a *App) DeleteSSHProfile(id string) error { return a.ssh.DeleteProfile(id) }
+
+// --- sftp (sessionID is the SSH terminal tab's ID) ---
+
+func (a *App) SFTPHome(sessionID string) (string, error) { return a.sftp.Home(sessionID) }
+
+func (a *App) SFTPList(sessionID, dir string) ([]sftpfs.Entry, error) {
+	return a.sftp.List(sessionID, dir)
+}
+
+func (a *App) SFTPMkdir(sessionID, p string) error         { return a.sftp.Mkdir(sessionID, p) }
+func (a *App) SFTPRename(sessionID, from, to string) error { return a.sftp.Rename(sessionID, from, to) }
+func (a *App) SFTPRemove(sessionID, p string) error        { return a.sftp.Remove(sessionID, p) }
+
+// SFTPUpload uploads local paths (e.g. dropped files) into remoteDir.
+func (a *App) SFTPUpload(sessionID string, localPaths []string, remoteDir string) ([]string, error) {
+	return a.sftp.Upload(sessionID, localPaths, remoteDir)
+}
+
+// SFTPUploadPick asks for local files with the OS dialog, then uploads them.
+func (a *App) SFTPUploadPick(sessionID, remoteDir string) ([]string, error) {
+	files, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Upload files to " + remoteDir})
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	return a.sftp.Upload(sessionID, files, remoteDir)
+}
+
+// SFTPDownloadPick asks for a local folder with the OS dialog, then downloads into it.
+func (a *App) SFTPDownloadPick(sessionID string, remotePaths []string) ([]string, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Download to folder"})
+	if err != nil || dir == "" {
+		return nil, err
+	}
+	return a.sftp.Download(sessionID, remotePaths, dir)
+}
+
+func (a *App) SFTPTransfers() []sftpfs.Transfer { return a.sftp.Transfers() }
+func (a *App) SFTPCancelTransfer(id string)     { a.sftp.CancelTransfer(id) }
+func (a *App) SFTPClearFinished()               { a.sftp.ClearFinished() }
+
+// RevealPath shows a downloaded file in the OS file manager.
+func (a *App) RevealPath(p string) error { return osutil.Reveal(p) }
+
+// --- devices ---
+
+func (a *App) ListDevices() []device.Device { return a.devices.All() }
+
+// --- modules ---
+
+func (a *App) ListModules() []module.Info { return a.modules.List() }
+
+func (a *App) SetModuleEnabled(id string, on bool) ([]module.Info, error) {
+	if err := a.modules.SetEnabled(id, on); err != nil {
+		return nil, err
+	}
+	return a.modules.List(), nil
+}
