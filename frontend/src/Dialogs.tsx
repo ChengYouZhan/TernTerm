@@ -1,5 +1,7 @@
 import {ReactNode, useEffect, useState} from 'react'
-import {OpenADBShell, OpenSerial, SaveSSHProfile, SerialDefaults, SSHConnect} from '../wailsjs/go/main/App'
+import {
+    OpenADBShell, OpenSerial, SaveSSHProfile, SecretsStatus, SerialDefaults, SSHConnect, UnlockSecrets,
+} from '../wailsjs/go/main/App'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
 
 export type Opened = { info: terminal.Info, localEcho?: boolean }
@@ -165,15 +167,27 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
     const [hostKey, setHostKey] = useState<sshterm.HostKeyPrompt | null>(null)
     const [err, setErr] = useState('')
     const [busy, setBusy] = useState(false)
+    // Master-password prompt, shown when passwords live in the vault and it is locked.
+    const [unlock, setUnlock] = useState<{ initialized: boolean } | null>(null)
+    const [master, setMaster] = useState('')
+    const [master2, setMaster2] = useState('')
+    const needsSecrets = auth === 'password' && ((hasSaved && remember && !password) || ((save || !!profile) && remember && !!password))
 
-    const connect = async (acceptHostKey = '') => {
+    const connect = async (acceptHostKey = '', replaceHostKey = '') => {
         setBusy(true)
         setErr('')
         try {
+            if (needsSecrets) {
+                const st = await SecretsStatus()
+                if (st.locked) {
+                    setUnlock({initialized: st.initialized})
+                    return
+                }
+            }
             const res = await SSHConnect({
                 profileId: hasSaved && remember ? profile!.id : '',
                 host: host.trim(), port, user: user.trim(), auth, password, keyPath: keyPath.trim(), passphrase,
-                acceptHostKey, cols: 80, rows: 24,
+                acceptHostKey, replaceHostKey, cols: 80, rows: 24,
             } as sshterm.Options)
             if (res.hostKey) {
                 setHostKey(res.hostKey)
@@ -194,6 +208,49 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
         }
     }
 
+    const doUnlock = async () => {
+        if (!unlock) return
+        if (!unlock.initialized && master !== master2) {
+            setErr('The two master passwords do not match.')
+            return
+        }
+        setBusy(true)
+        try {
+            await UnlockSecrets(master)
+            setUnlock(null)
+            setMaster('')
+            setMaster2('')
+            setErr('')
+            setBusy(false)
+            connect()
+        } catch (e) {
+            setErr(String(e))
+            setBusy(false)
+        }
+    }
+
+    if (unlock) {
+        return (
+            <Modal title={unlock.initialized ? 'Unlock saved passwords' : 'Create a master password'} onClose={onClose}>
+                <form className="form" onSubmit={e => { e.preventDefault(); doUnlock() }}>
+                    <div className="hint">
+                        {unlock.initialized
+                            ? 'This computer has no OS keychain, so saved passwords are in an encrypted file. Enter your master password to unlock it for this run of FreeXtern.'
+                            : 'This computer has no OS keychain. Saved passwords will be stored in a file encrypted with a master password. The master password itself is never stored — if you forget it, the saved passwords cannot be recovered (you just type them again).'}
+                    </div>
+                    <Row label="Master password"><input type="password" autoFocus value={master} onChange={e => setMaster(e.target.value)}/></Row>
+                    {!unlock.initialized &&
+                        <Row label="Repeat"><input type="password" value={master2} onChange={e => setMaster2(e.target.value)}/></Row>}
+                    {err && <div className="form-error">{err}</div>}
+                    <div className="buttons">
+                        <button type="button" onClick={() => { setUnlock(null); setErr('') }}>Back</button>
+                        <button className="primary" type="submit" disabled={busy || !master}>{unlock.initialized ? 'Unlock' : 'Create'}</button>
+                    </div>
+                </form>
+            </Modal>
+        )
+    }
+
     if (hostKey) {
         return (
             <Modal title={hostKey.changed ? 'Host key changed!' : 'Unknown host'} onClose={onClose}>
@@ -201,8 +258,9 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                     {hostKey.changed ? (
                         <div className="form-error">
                             The host key for <b>{hostKey.host}</b> is different from the one you trusted before.
-                            Someone could be intercepting the connection. If the server was reinstalled, remove its
-                            line from FreeXtern's known_hosts file and connect again.
+                            <br/><br/>
+                            This is expected if the device was re-flashed or the server reinstalled.
+                            If you did not expect it, do NOT continue: someone could be intercepting the connection.
                         </div>
                     ) : (
                         <div className="hint">The authenticity of <b>{hostKey.host}</b> can't be established. Check
@@ -211,15 +269,19 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                     <table className="props">
                         <tbody>
                         <tr><td>Key type</td><td>{hostKey.keyType}</td></tr>
-                        <tr><td>Fingerprint</td><td className="mono">{hostKey.fingerprint}</td></tr>
+                        <tr><td>{hostKey.changed ? 'New key' : 'Fingerprint'}</td><td className="mono">{hostKey.fingerprint}</td></tr>
+                        {(hostKey.oldFingerprints ?? []).map(f =>
+                            <tr key={f}><td>Old key</td><td className="mono old">{f}</td></tr>)}
                         </tbody>
                     </table>
                     {err && <div className="form-error">{err}</div>}
                     <div className="buttons">
                         <button onClick={() => setHostKey(null)}>Back</button>
-                        {!hostKey.changed &&
-                            <button className="primary" disabled={busy}
-                                    onClick={() => connect(hostKey.fingerprint)}>{busy ? 'Connecting…' : 'Trust and connect'}</button>}
+                        {hostKey.changed
+                            ? <button className="danger" disabled={busy}
+                                      onClick={() => connect('', hostKey.fingerprint)}>{busy ? 'Connecting…' : 'Replace key and connect'}</button>
+                            : <button className="primary" disabled={busy}
+                                      onClick={() => connect(hostKey.fingerprint)}>{busy ? 'Connecting…' : 'Trust and connect'}</button>}
                     </div>
                 </div>
             </Modal>
@@ -256,7 +318,7 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                 )}
                 {(save || profile) && auth === 'password' && (
                     <div className="checks">
-                        <label title="Stored in the OS keychain (Windows Credential Manager / Linux Secret Service), never in FreeXtern's config file">
+                        <label title="Stored in the OS keychain (Windows Credential Manager / Linux Secret Service), or in a master-password encrypted file where no keychain exists — never in FreeXtern's config file">
                             <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/>
                             Remember password
                         </label>

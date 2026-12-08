@@ -79,6 +79,27 @@ export namespace module {
 
 }
 
+export namespace secrets {
+	
+	export class Status {
+	    backend: string;
+	    locked: boolean;
+	    initialized: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.backend = source["backend"];
+	        this.locked = source["locked"];
+	        this.initialized = source["initialized"];
+	    }
+	}
+
+}
+
 export namespace serialconsole {
 	
 	export class Options {
@@ -136,6 +157,54 @@ export namespace sftpfs {
 	        this.isLink = source["isLink"];
 	    }
 	}
+	export class ExternalEdit {
+	    id: string;
+	    sessionId: string;
+	    remotePath: string;
+	    localPath: string;
+	    state: string;
+	    error?: string;
+	    uploads: number;
+	    updated: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ExternalEdit(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.sessionId = source["sessionId"];
+	        this.remotePath = source["remotePath"];
+	        this.localPath = source["localPath"];
+	        this.state = source["state"];
+	        this.error = source["error"];
+	        this.uploads = source["uploads"];
+	        this.updated = source["updated"];
+	    }
+	}
+	export class TextFile {
+	    path: string;
+	    content: string;
+	    crlf: boolean;
+	    bom: boolean;
+	    size: number;
+	    modTime: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TextFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.content = source["content"];
+	        this.crlf = source["crlf"];
+	        this.bom = source["bom"];
+	        this.size = source["size"];
+	        this.modTime = source["modTime"];
+	    }
+	}
 	export class Transfer {
 	    id: string;
 	    sessionId: string;
@@ -182,6 +251,7 @@ export namespace sshterm {
 	    keyType: string;
 	    fingerprint: string;
 	    changed: boolean;
+	    oldFingerprints?: string[];
 	
 	    static createFrom(source: any = {}) {
 	        return new HostKeyPrompt(source);
@@ -193,6 +263,7 @@ export namespace sshterm {
 	        this.keyType = source["keyType"];
 	        this.fingerprint = source["fingerprint"];
 	        this.changed = source["changed"];
+	        this.oldFingerprints = source["oldFingerprints"];
 	    }
 	}
 	export class ConnectResult {
@@ -238,6 +309,7 @@ export namespace sshterm {
 	    keyPath: string;
 	    passphrase: string;
 	    acceptHostKey: string;
+	    replaceHostKey: string;
 	    cols: number;
 	    rows: number;
 	
@@ -256,6 +328,7 @@ export namespace sshterm {
 	        this.keyPath = source["keyPath"];
 	        this.passphrase = source["passphrase"];
 	        this.acceptHostKey = source["acceptHostKey"];
+	        this.replaceHostKey = source["replaceHostKey"];
 	        this.cols = source["cols"];
 	        this.rows = source["rows"];
 	    }

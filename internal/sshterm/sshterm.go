@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,8 +41,12 @@ type Options struct {
 	// AcceptHostKey is the SHA256 fingerprint the user agreed to trust after
 	// a HostKeyPrompt. It is only used when the host is not yet known.
 	AcceptHostKey string `json:"acceptHostKey"`
-	Cols          int    `json:"cols"`
-	Rows          int    `json:"rows"`
+	// ReplaceHostKey is the SHA256 fingerprint of a CHANGED host key the user
+	// explicitly chose to trust (e.g. a re-flashed embedded board). The old
+	// known_hosts entries for that host are removed.
+	ReplaceHostKey string `json:"replaceHostKey"`
+	Cols           int    `json:"cols"`
+	Rows           int    `json:"rows"`
 }
 
 // HostKeyPrompt asks the user to confirm an unknown (or changed) host key.
@@ -49,8 +54,11 @@ type HostKeyPrompt struct {
 	Host        string `json:"host"`
 	KeyType     string `json:"keyType"`
 	Fingerprint string `json:"fingerprint"`
-	// Changed means the host is known with a DIFFERENT key: possible MITM.
+	// Changed means the host is known with a DIFFERENT key: possible MITM,
+	// or the device was reinstalled / re-flashed.
 	Changed bool `json:"changed"`
+	// OldFingerprints are the keys known_hosts had for this host.
+	OldFingerprints []string `json:"oldFingerprints,omitempty"`
 }
 
 // ConnectResult is either a session or a host key the user must confirm.
@@ -137,7 +145,7 @@ func (m *Module) Connect(o Options) (ConnectResult, error) {
 	if err != nil {
 		return ConnectResult{}, err
 	}
-	hkcb, err := m.hostKeyCallback(o.AcceptHostKey)
+	hkcb, err := m.hostKeyCallback(o.AcceptHostKey, o.ReplaceHostKey)
 	if err != nil {
 		return ConnectResult{}, err
 	}
@@ -235,7 +243,7 @@ func (m *Module) knownHostsPath() (string, error) {
 	return p, nil
 }
 
-func (m *Module) hostKeyCallback(accept string) (ssh.HostKeyCallback, error) {
+func (m *Module) hostKeyCallback(accept, replace string) (ssh.HostKeyCallback, error) {
 	path, err := m.knownHostsPath()
 	if err != nil {
 		return nil, err
@@ -253,8 +261,15 @@ func (m *Module) hostKeyCallback(accept string) (ssh.HostKeyCallback, error) {
 		fp := ssh.FingerprintSHA256(key)
 		prompt := HostKeyPrompt{Host: hostname, KeyType: key.Type(), Fingerprint: fp}
 		if len(ke.Want) > 0 {
-			// Known host, different key: never auto-accept.
+			// Known host, different key: only with the user's explicit OK
+			// for exactly this new key.
+			if replace != "" && subtle.ConstantTimeCompare([]byte(replace), []byte(fp)) == 1 {
+				return m.replaceKnownHost(path, ke.Want, hostname, remote, key)
+			}
 			prompt.Changed = true
+			for _, w := range ke.Want {
+				prompt.OldFingerprints = append(prompt.OldFingerprints, ssh.FingerprintSHA256(w.Key))
+			}
 			return &hostKeyError{prompt}
 		}
 		if accept != "" && subtle.ConstantTimeCompare([]byte(accept), []byte(fp)) == 1 {
@@ -278,6 +293,36 @@ func (m *Module) appendKnownHost(path, hostname string, remote net.Addr, key ssh
 	}
 	_, err = fmt.Fprintln(f, knownhosts.Line(addrs, key))
 	return err
+}
+
+// replaceKnownHost drops the known_hosts lines that held the old key(s) and
+// records the new one.
+func (m *Module) replaceKnownHost(path string, old []knownhosts.KnownKey, hostname string, remote net.Addr, key ssh.PublicKey) error {
+	m.khMu.Lock()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		m.khMu.Unlock()
+		return err
+	}
+	drop := map[int]bool{}
+	for _, k := range old {
+		if filepath.Clean(k.Filename) == filepath.Clean(path) {
+			drop[k.Line] = true // 1-based
+		}
+	}
+	lines := strings.SplitAfter(string(b), "\n")
+	var keep strings.Builder
+	for i, l := range lines {
+		if !drop[i+1] {
+			keep.WriteString(l)
+		}
+	}
+	err = os.WriteFile(path, []byte(keep.String()), 0o600)
+	m.khMu.Unlock()
+	if err != nil {
+		return err
+	}
+	return m.appendKnownHost(path, hostname, remote, key)
 }
 
 func authMethods(o Options) ([]ssh.AuthMethod, error) {

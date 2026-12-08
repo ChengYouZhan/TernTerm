@@ -46,9 +46,16 @@ signatures if you need the types before a build.
   `devices:changed` only on real changes. Serial is polled (2s); ADB uses the
   adb server push protocol (`host:track-devices-l`), never `adb.exe` parsing.
 - SSH host keys: trust-on-first-use with an explicit UI confirmation; a
-  changed host key is always refused. Do not weaken this.
-- Secrets (SSH passwords) live only in the OS keychain (`internal/secrets`),
-  never in config.json or logs.
+  changed host key is refused unless the user explicitly confirms replacing
+  it in the UI (re-flashed embedded devices get new keys); the replace must
+  carry the exact new fingerprint the user saw. Never replace silently.
+- Secrets (SSH passwords) live in the OS keychain (`internal/secrets`), or,
+  when no keychain exists (e.g. headless Linux), in `vault.json` encrypted
+  with a master password (Argon2id + XChaCha20-Poly1305). Never in
+  config.json or logs. `FREEXTERN_SECRETS=vault` forces the vault.
+- Remote editing: built-in CodeMirror editor (`EditorTab.tsx`) or the OS
+  default app with auto-upload on save (`sftpfs/external.go`). Both detect
+  server-side changes (size + mtime) and ask before overwriting.
 
 ## File transfer rules
 

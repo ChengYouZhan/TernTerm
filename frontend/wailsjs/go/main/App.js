@@ -46,6 +46,14 @@ export function SFTPDownloadPick(arg1, arg2) {
   return window['go']['main']['App']['SFTPDownloadPick'](arg1, arg2);
 }
 
+export function SFTPEditExternal(arg1, arg2) {
+  return window['go']['main']['App']['SFTPEditExternal'](arg1, arg2);
+}
+
+export function SFTPExternalEdits() {
+  return window['go']['main']['App']['SFTPExternalEdits']();
+}
+
 export function SFTPHome(arg1) {
   return window['go']['main']['App']['SFTPHome'](arg1);
 }
@@ -58,12 +66,24 @@ export function SFTPMkdir(arg1, arg2) {
   return window['go']['main']['App']['SFTPMkdir'](arg1, arg2);
 }
 
+export function SFTPReadText(arg1, arg2) {
+  return window['go']['main']['App']['SFTPReadText'](arg1, arg2);
+}
+
 export function SFTPRemove(arg1, arg2) {
   return window['go']['main']['App']['SFTPRemove'](arg1, arg2);
 }
 
 export function SFTPRename(arg1, arg2, arg3) {
   return window['go']['main']['App']['SFTPRename'](arg1, arg2, arg3);
+}
+
+export function SFTPResolveExternal(arg1, arg2) {
+  return window['go']['main']['App']['SFTPResolveExternal'](arg1, arg2);
+}
+
+export function SFTPStopExternal(arg1) {
+  return window['go']['main']['App']['SFTPStopExternal'](arg1);
 }
 
 export function SFTPTransfers() {
@@ -78,12 +98,20 @@ export function SFTPUploadPick(arg1, arg2) {
   return window['go']['main']['App']['SFTPUploadPick'](arg1, arg2);
 }
 
+export function SFTPWriteText(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SFTPWriteText'](arg1, arg2, arg3);
+}
+
 export function SSHConnect(arg1) {
   return window['go']['main']['App']['SSHConnect'](arg1);
 }
 
 export function SaveSSHProfile(arg1, arg2, arg3) {
   return window['go']['main']['App']['SaveSSHProfile'](arg1, arg2, arg3);
+}
+
+export function SecretsStatus() {
+  return window['go']['main']['App']['SecretsStatus']();
 }
 
 export function SerialDefaults(arg1) {
@@ -104,4 +132,8 @@ export function TermResize(arg1, arg2, arg3) {
 
 export function TermWrite(arg1, arg2) {
   return window['go']['main']['App']['TermWrite'](arg1, arg2);
+}
+
+export function UnlockSecrets(arg1) {
+  return window['go']['main']['App']['UnlockSecrets'](arg1);
 }

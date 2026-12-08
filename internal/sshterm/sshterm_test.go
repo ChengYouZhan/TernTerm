@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"net"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -133,6 +134,34 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 	if res.HostKey == nil || !res.HostKey.Changed || res.Session != nil {
 		t.Fatalf("want refused changed key, got %+v", res)
 	}
+	if len(res.HostKey.OldFingerprints) != 1 || res.HostKey.OldFingerprints[0] != ssh.FingerprintSHA256(other.PublicKey()) {
+		t.Fatalf("old fingerprints = %v", res.HostKey.OldFingerprints)
+	}
+
+	// AcceptHostKey must NOT override a changed key; ReplaceHostKey for a
+	// different fingerprint must not either.
+	res, _ = m.Connect(Options{Host: "127.0.0.1", Port: srv.Port(), User: "u", Password: "pw",
+		ReplaceHostKey: ssh.FingerprintSHA256(other.PublicKey())})
+	if res.Session != nil {
+		t.Fatal("replace with the wrong fingerprint connected")
+	}
+
+	// The user explicitly replaces the key (re-flashed device).
+	res, err = m.Connect(Options{Host: "127.0.0.1", Port: srv.Port(), User: "u", Password: "pw",
+		ReplaceHostKey: ssh.FingerprintSHA256(srv.HostKey)})
+	if err != nil || res.Session == nil {
+		t.Fatalf("replace: %+v, %v", res, err)
+	}
+	b, _ := os.ReadFile(path)
+	if strings.Count(string(b), "ssh-ed25519") != 1 {
+		t.Fatalf("known_hosts should hold only the new key:\n%s", b)
+	}
+	// And from now on it connects without any prompt.
+	res, err = m.Connect(Options{Host: "127.0.0.1", Port: srv.Port(), User: "u", Password: "pw"})
+	if err != nil || res.Session == nil {
+		t.Fatalf("after replace: %+v, %v", res, err)
+	}
+	m.Stop()
 }
 
 func TestSavedPassword(t *testing.T) {

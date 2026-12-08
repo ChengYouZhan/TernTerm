@@ -7,6 +7,7 @@ import {terminal} from '../models';
 import {serialconsole} from '../models';
 import {sftpfs} from '../models';
 import {sshterm} from '../models';
+import {secrets} from '../models';
 
 export function DeleteSSHProfile(arg1:string):Promise<void>;
 
@@ -30,15 +31,25 @@ export function SFTPClearFinished():Promise<void>;
 
 export function SFTPDownloadPick(arg1:string,arg2:Array<string>):Promise<Array<string>>;
 
+export function SFTPEditExternal(arg1:string,arg2:string):Promise<sftpfs.ExternalEdit>;
+
+export function SFTPExternalEdits():Promise<Array<sftpfs.ExternalEdit>>;
+
 export function SFTPHome(arg1:string):Promise<string>;
 
 export function SFTPList(arg1:string,arg2:string):Promise<Array<sftpfs.Entry>>;
 
 export function SFTPMkdir(arg1:string,arg2:string):Promise<void>;
 
+export function SFTPReadText(arg1:string,arg2:string):Promise<sftpfs.TextFile>;
+
 export function SFTPRemove(arg1:string,arg2:string):Promise<void>;
 
 export function SFTPRename(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function SFTPResolveExternal(arg1:string,arg2:string):Promise<void>;
+
+export function SFTPStopExternal(arg1:string):Promise<void>;
 
 export function SFTPTransfers():Promise<Array<sftpfs.Transfer>>;
 
@@ -46,9 +57,13 @@ export function SFTPUpload(arg1:string,arg2:Array<string>,arg3:string):Promise<A
 
 export function SFTPUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
 
+export function SFTPWriteText(arg1:string,arg2:sftpfs.TextFile,arg3:boolean):Promise<sftpfs.TextFile>;
+
 export function SSHConnect(arg1:sshterm.Options):Promise<sshterm.ConnectResult>;
 
 export function SaveSSHProfile(arg1:config.SSHProfile,arg2:string,arg3:boolean):Promise<config.SSHProfile>;
+
+export function SecretsStatus():Promise<secrets.Status>;
 
 export function SerialDefaults(arg1:string):Promise<serialconsole.Options>;
 
@@ -59,3 +74,5 @@ export function TermClose(arg1:string):Promise<void>;
 export function TermResize(arg1:string,arg2:number,arg3:number):Promise<void>;
 
 export function TermWrite(arg1:string,arg2:string):Promise<void>;
+
+export function UnlockSecrets(arg1:string):Promise<void>;

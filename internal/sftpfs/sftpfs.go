@@ -13,9 +13,11 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -53,11 +55,18 @@ type Module struct {
 	conns map[string]*conn // by terminal session ID
 
 	xfers *transfers
+	ext   *externals
 }
 
 func New(src ClientSource, emit events.Emitter) *Module {
 	m := &Module{src: src, emit: emit, conns: map[string]*conn{}}
 	m.xfers = newTransfers(emit)
+	m.ext = &externals{
+		edits: map[string]*extEdit{},
+		open:  func(string) error { return errors.New("no program to open files") },
+		root:  filepath.Join(os.TempDir(), "FreeXtern", "edit"),
+		delay: 400 * time.Millisecond,
+	}
 	return m
 }
 
@@ -79,6 +88,7 @@ func (m *Module) Stop() error {
 	m.conns = map[string]*conn{}
 	m.mu.Unlock()
 	m.xfers.cancelAll()
+	m.stopAllExternal()
 	for _, c := range conns {
 		c.sftp.Close()
 	}

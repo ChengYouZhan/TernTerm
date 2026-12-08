@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 
 	"freextern/internal/adb"
 	"freextern/internal/config"
@@ -33,6 +34,7 @@ type App struct {
 	adb     *adb.Module
 	ssh     *sshterm.Module
 	sftp    *sftpfs.Module
+	secrets *secrets.Auto
 }
 
 func NewApp(store *config.Store) *App {
@@ -47,9 +49,12 @@ func NewApp(store *config.Store) *App {
 		local:   localshell.New(terms, store),
 		serial:  serialconsole.New(devices, terms),
 		adb:     adb.New(devices, terms),
-		ssh:     sshterm.New(terms, store, secrets.Keychain{}),
 	}
+	// OS keychain when available, else the master-password vault.
+	a.secrets = secrets.NewAuto(filepath.Join(store.Dir(), "vault.json"), secrets.Keychain{})
+	a.ssh = sshterm.New(terms, store, a.secrets)
 	a.sftp = sftpfs.New(a.ssh, emit)
+	a.sftp.SetOpener(osutil.OpenDefault)
 	a.modules = module.NewManager(store)
 	a.modules.Register(a.local, a.ssh, a.sftp, a.serial, a.adb)
 	return a
@@ -100,6 +105,36 @@ func (a *App) SaveSSHProfile(p config.SSHProfile, password string, remember bool
 }
 
 func (a *App) DeleteSSHProfile(id string) error { return a.ssh.DeleteProfile(id) }
+
+// --- secrets ---
+
+// SecretsStatus says whether passwords go to the OS keychain or the vault,
+// and whether the vault still needs the master password.
+func (a *App) SecretsStatus() secrets.Status { return a.secrets.Status() }
+
+// UnlockSecrets opens the vault with the master password (creating it the
+// first time).
+func (a *App) UnlockSecrets(password string) error { return a.secrets.Unlock(password) }
+
+// --- remote editing ---
+
+func (a *App) SFTPReadText(sessionID, p string) (sftpfs.TextFile, error) {
+	return a.sftp.ReadText(sessionID, p)
+}
+
+// SFTPWriteText saves; fails with "conflict: ..." if the server copy changed,
+// unless force.
+func (a *App) SFTPWriteText(sessionID string, tf sftpfs.TextFile, force bool) (sftpfs.TextFile, error) {
+	return a.sftp.WriteText(sessionID, tf, force)
+}
+
+func (a *App) SFTPEditExternal(sessionID, p string) (sftpfs.ExternalEdit, error) {
+	return a.sftp.EditExternal(sessionID, p)
+}
+
+func (a *App) SFTPResolveExternal(id, action string) error { return a.sftp.ResolveExternal(id, action) }
+func (a *App) SFTPStopExternal(id string)                  { a.sftp.StopExternal(id) }
+func (a *App) SFTPExternalEdits() []sftpfs.ExternalEdit    { return a.sftp.ExternalEdits() }
 
 // --- sftp (sessionID is the SSH terminal tab's ID) ---
 

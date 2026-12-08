@@ -1,12 +1,32 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {
-    RevealPath, SFTPCancelTransfer, SFTPClearFinished, SFTPDownloadPick, SFTPHome, SFTPList, SFTPMkdir,
-    SFTPRemove, SFTPRename, SFTPTransfers, SFTPUploadPick,
+    RevealPath, SFTPCancelTransfer, SFTPClearFinished, SFTPDownloadPick, SFTPEditExternal, SFTPExternalEdits,
+    SFTPHome, SFTPList, SFTPMkdir, SFTPRemove, SFTPRename, SFTPResolveExternal, SFTPStopExternal, SFTPTransfers,
+    SFTPUploadPick,
 } from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {sftpfs} from '../wailsjs/go/models'
 
-type Props = { sessionId: string, visible: boolean }
+type Props = {
+    sessionId: string
+    title: string
+    visible: boolean
+    // Open a remote file in the built-in editor tab.
+    onEdit: (sessionId: string, path: string) => void
+}
+
+// Extensions that are never text: double-click downloads them instead of editing.
+const BINARY_EXT = new Set(('png jpg jpeg gif bmp ico webp zip gz tgz tar xz bz2 7z rar zst exe dll so a o bin img iso ' +
+    'pdf mp3 mp4 mkv mov avi wav deb rpm apk jar class pyc woff woff2 ttf otf sqlite db').split(' '))
+
+export function looksText(e: sftpfs.Entry): boolean {
+    const ext = e.name.includes('.') ? e.name.split('.').pop()!.toLowerCase() : ''
+    return !BINARY_EXT.has(ext) && e.size <= 5 * 1024 * 1024
+}
+
+const EDIT_STATE: Record<string, string> = {
+    watching: 'editing', uploading: 'uploading…', synced: 'saved to server', conflict: 'conflict', error: 'error',
+}
 
 type Menu = { x: number, y: number, entry: sftpfs.Entry } | null
 
@@ -38,7 +58,7 @@ function fmtTime(sec: number): string {
 // Remote file browser for one SSH session. Files dropped from the OS onto
 // it are uploaded to the current folder (see App's OnFileDrop handler,
 // which reads data-sftp-session / data-sftp-cwd).
-export default function SFTPPanel({sessionId, visible}: Props) {
+export default function SFTPPanel({sessionId, title, visible, onEdit}: Props) {
     const [cwd, setCwd] = useState('')
     const [pathInput, setPathInput] = useState('')
     const [entries, setEntries] = useState<sftpfs.Entry[]>([])
@@ -47,6 +67,7 @@ export default function SFTPPanel({sessionId, visible}: Props) {
     const [error, setError] = useState('')
     const [menu, setMenu] = useState<Menu>(null)
     const [transfers, setTransfers] = useState<sftpfs.Transfer[]>([])
+    const [edits, setEdits] = useState<sftpfs.ExternalEdit[]>([])
     const lastClick = useRef<string | null>(null)
 
     const load = useCallback(async (dir: string) => {
@@ -91,6 +112,18 @@ export default function SFTPPanel({sessionId, visible}: Props) {
         })
     }, [sessionId, load])
 
+    // Files open in an external program, synced back on every save.
+    useEffect(() => {
+        SFTPExternalEdits().then(list => setEdits((list ?? []).filter(e => e.sessionId === sessionId)))
+        return EventsOn('edit:update', (e: sftpfs.ExternalEdit) => {
+            if (e.sessionId !== sessionId) return
+            setEdits(prev => {
+                const rest = prev.filter(x => x.id !== e.id)
+                return e.state === 'stopped' ? rest : [...rest, e].sort((a, b) => a.id.localeCompare(b.id))
+            })
+        })
+    }, [sessionId])
+
     useEffect(() => {
         if (!menu) return
         const close = () => setMenu(null)
@@ -107,10 +140,15 @@ export default function SFTPPanel({sessionId, visible}: Props) {
         }
     }
 
+    // Double-click: folders open, text files go to the built-in editor,
+    // everything else is downloaded.
     const open = (e: sftpfs.Entry) => {
         if (e.isDir) load(e.path)
+        else if (looksText(e)) onEdit(sessionId, e.path)
         else run(() => SFTPDownloadPick(sessionId, [e.path]))
     }
+
+    const editExternal = (p: string) => run(() => SFTPEditExternal(sessionId, p))
 
     const click = (e: sftpfs.Entry, ev: React.MouseEvent) => {
         const next = new Set(ev.ctrlKey || ev.metaKey ? selected : [])
@@ -155,6 +193,7 @@ export default function SFTPPanel({sessionId, visible}: Props) {
     return (
         <div className="sftp" style={{display: visible ? 'flex' : 'none'}}
              data-sftp-session={sessionId} data-sftp-cwd={cwd}>
+            <div className="sftp-title" title={title}>{title}</div>
             <div className="sftp-toolbar">
                 <button title="Up" onClick={() => load(parent(cwd))}>↑</button>
                 <button title="Home" onClick={() => SFTPHome(sessionId).then(load)}>⌂</button>
@@ -191,6 +230,30 @@ export default function SFTPPanel({sessionId, visible}: Props) {
             </div>
             <div className="sftp-hint">Drop files here to upload</div>
 
+            {edits.length > 0 && (
+                <div className="xfers">
+                    <div className="xfers-head"><span>Editing in external app</span></div>
+                    {edits.map(e => (
+                        <div key={e.id} className={'xfer edit-' + e.state} title={e.error || e.localPath}>
+                            <div className="xfer-line">
+                                <span className="name">{e.remotePath.split('/').pop()}</span>
+                                <span className="pct">{EDIT_STATE[e.state] ?? e.state}</span>
+                                <button className="close" title="Stop syncing (closes nothing in your editor)"
+                                        onClick={() => SFTPStopExternal(e.id)}>×</button>
+                            </div>
+                            {e.state === 'conflict' && (
+                                <div className="edit-actions">
+                                    Server copy changed.
+                                    <button onClick={() => run(() => SFTPResolveExternal(e.id, 'overwrite'))}>Overwrite server</button>
+                                    <button onClick={() => run(() => SFTPResolveExternal(e.id, 'reload'))}>Load server copy</button>
+                                </div>
+                            )}
+                            {e.state === 'error' && <div className="edit-actions err">{e.error}</div>}
+                        </div>
+                    ))}
+                </div>
+            )}
+
             {(active.length > 0 || finished.length > 0) && (
                 <div className="xfers">
                     <div className="xfers-head">
@@ -224,6 +287,9 @@ export default function SFTPPanel({sessionId, visible}: Props) {
             {menu && (
                 <div className="menu" style={{left: menu.x, top: menu.y}}>
                     {menu.entry.isDir && <div onClick={() => load(menu.entry.path)}>Open</div>}
+                    {!menu.entry.isDir && <div onClick={() => onEdit(sessionId, menu.entry.path)}>Edit</div>}
+                    {!menu.entry.isDir && <div onClick={() => editExternal(menu.entry.path)}>Edit in external app</div>}
+                    {!menu.entry.isDir && <div className="sep"/>}
                     <div onClick={() => run(() => SFTPDownloadPick(sessionId, selectedPaths().length ? selectedPaths() : [menu.entry.path]))}>Download…</div>
                     <div onClick={() => rename(menu.entry)}>Rename…</div>
                     <div onClick={() => navigator.clipboard.writeText(menu.entry.path)}>Copy path</div>

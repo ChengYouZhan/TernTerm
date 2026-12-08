@@ -37,15 +37,18 @@ internal/
   localshell/             模組：本機 Shell（Windows ConPTY / Unix PTY）
   sshterm/                模組：SSH（密碼/金鑰、known_hosts 首次確認指紋、已存連線）
   sftpfs/                 模組：SFTP 檔案面板 + 傳輸佇列（共用 SSH 連線、並行讀寫）
-  secrets/                OS Keychain（Windows 認證管理員 / Linux Secret Service）
+                          + 遠端編輯（edit.go 內建編輯器讀寫、external.go 外部程式存檔自動上傳）
+  secrets/                OS Keychain；無 Keychain 時回退主密碼加密檔 vault.json
+  osutil/                 用系統預設程式開檔、在檔案總管中顯示
   testsshd/               測試用 SSH+SFTP 伺服器（單元測試與 cmd/devsshd 共用）
   serialconsole/          模組：Serial Console（baud/parity/stop bits/Enter 換行）
   adb/                    模組：ADB（adb server 協定：track-devices、shell v2）
   device/                 設備註冊表 + Serial 埠枚舉（每 2 秒輪詢，有變化才推送）
 frontend/src/
-  App.tsx                 側欄（Sessions / 已存 SSH / 即時設備 / 模組開關）+ 分頁
-  Dialogs.tsx             Serial / ADB / SSH 設定對話框
-  SFTPPanel.tsx           SFTP 側欄（瀏覽、拖放上傳、右鍵選單、傳輸進度）
+  App.tsx                 Home 分頁 + 側欄（SSH 分頁時切換成該連線的 SFTP 面板）+ 分頁
+  Dialogs.tsx             Serial / ADB / SSH 設定對話框（含 host key 確認、主密碼解鎖）
+  SFTPPanel.tsx           SFTP 側欄（瀏覽、拖放上傳、右鍵選單、傳輸進度、外部編輯清單）
+  EditorTab.tsx           內建 CodeMirror 編輯器分頁（Ctrl+S 存回遠端、衝突提示）
   TerminalView.tsx        xterm.js ↔ 後端 session
 ```
 
@@ -57,6 +60,7 @@ frontend/src/
 | `term:exit:<id>` | 結束原因 |
 | `devices:changed` | 完整設備清單（僅在變化時送出） |
 | `transfer:update` | 單一傳輸的快照（進度每 150ms 最多一次） |
+| `edit:update` | 外部編輯的狀態（watching / uploading / synced / conflict / error / stopped） |
 
 ### 新增一個模組
 
@@ -70,8 +74,10 @@ frontend/src/
 - [x] P1：SSH 連線（密碼/金鑰、host key 確認）、儲存連線設定
 - [x] P3（提前）：Serial Console 連線、ADB shell
 - [x] P1：SFTP 側欄（並行傳輸、拖放上傳、傳輸佇列）
-- [x] P2（部分）：SSH 密碼存 OS Keychain
+- [x] P2（部分）：SSH 密碼存 OS Keychain；無 Keychain 時用主密碼加密檔
+- [x] P2：Host key 變更時提示（使用者明確確認才替換）
+- [x] P2：遠端檔案直接編輯（內建 CodeMirror 編輯器 + 外部程式存檔自動上傳）
+- [x] P2：Home 分頁、SSH 分頁時側欄切換為 SFTP
 - [ ] P2：rsync over SSH 傳輸引擎（遠端無 rsync 時回退 SFTP）
-- [ ] P2：遠端檔案直接編輯（外部編輯器 + 存檔自動上傳；之後內建 CodeMirror/Monaco）
 - [ ] P3：ADB 檔案面板（sync 協定）、Serial 拔插自動重連、Hex 檢視
 - [ ] P4：Plugin API（wazero WASM / go-plugin）、巨集、Triggers、Port forwarding
