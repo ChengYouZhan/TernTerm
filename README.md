@@ -1,14 +1,14 @@
-<p align="center"><img src="docs/ternterm.svg" width="128" alt="Ternterm icon: a swallow as the terminal prompt, followed by a cursor"></p>
+<p align="center"><img src="docs/ternterm.svg" width="128" alt="Ternterm icon: a tern as the terminal prompt, followed by a cursor"></p>
 
 # Ternterm
 
-> **Tern + terminal，名字裡藏著一隻「燕」。** Tern 是燕鷗，飛得快、遷徙得遠，北極燕鷗每年往返南北極。
+> **Tern + terminal。** Tern 是燕鷗，飛得快、遷徙得遠，北極燕鷗每年往返南北極。
 > Ternterm 想做的就是這樣的終端：輕快，又能飛到任何地方——遠端主機、序列埠上的開發板、
 > USB 連著的 Android 裝置，都在同一個視窗裡。
 >
-> 圖示是一個終端提示字元 `>_`，只是 `>` 換成了大家最熟悉的燕子：揚起的雙翼、長長的剪刀尾、
-> 紅色的喉，後面跟著游標 `_`。燕子代表「快」，終端底色和游標讓你在工作列上一眼認出這是終端。圖示由 `go run ./cmd/genicon` 產生
-> （SVG、PNG、ICO 一次輸出）。
+> 圖示是一個終端提示字元 `>_`，只是 `>` 換成了一隻滑翔的燕鷗：白色的身體、淡藍的翅膀、
+> 黑色的頭頂和張開的喙，後面跟著游標 `_`。燕鷗代表「快」，終端底色和游標讓你在工作列上
+> 一眼認出這是終端。圖示由 `go run ./cmd/genicon` 產生（SVG、PNG、ICO 一次輸出）。
 
 跨平台（Windows / Linux 優先，macOS 之後）的終端工具：Local Shell、SSH/SFTP、Serial Console、ADB，
 採「微核心 + 模組」架構，用不到的功能可在設定中關閉（關閉的模組完全不啟動）。
@@ -112,3 +112,7 @@ docs/plugins.md           插件開發說明
 - [x] P4：內建插件 LLM 錄製（把終端操作寫成腳本）、LLM 助手（看日誌/錯誤、教指令、可點擊的建議問題）
 - [ ] P4：巨集、Triggers、Port forwarding
 
+## 授權
+
+[Apache License 2.0](LICENSE)。Ternterm 的名稱與圖示不在授權範圍內（授權第 6 條），
+散布修改版本時請使用其他名稱與圖示，詳見 [NOTICE](NOTICE)。

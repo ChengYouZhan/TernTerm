@@ -42,6 +42,10 @@ legacy fallbacks until a later major version: `internal/config/migrate.go`
 copies the old `FreeXtern` folder on first run, and `secrets.Keychain` reads
 the old `FreeXtern` keychain service when a key is missing.
 
+License: Apache-2.0 (`LICENSE`, `NOTICE`). The name and icon are not
+covered by it. Only add dependencies with compatible licenses (MIT, BSD,
+Apache-2.0, ISC, MPL-2.0 for unmodified use); no GPL/AGPL.
+
 ## Architecture (micro-kernel)
 
 - `internal/module`: every feature is a `module.Module` (ID/Name/DefaultEnabled/

@@ -6,8 +6,9 @@
 //	frontend/src/assets/logo.svg the menu bar logo
 //
 // The icon is a terminal prompt ">_" on a terminal tile, where the ">" is a
-// swallow (燕) in flight, wings raised and forked tail streaming: the bird
-// says "fast", the tile and cursor say "terminal".
+// tern (the "Tern" in Ternterm) gliding right: white body, pale blue wings,
+// black cap and open beak. The bird says "fast", the tile and cursor say
+// "terminal".
 //
 // The shapes are defined once, as SVG path data on a 64x64 grid, and both
 // written to the SVG and rasterized with golang.org/x/image/vector, so the
@@ -41,40 +42,61 @@ type shape struct {
 }
 
 const (
-	bg      = "#17202b" // terminal background
-	rim     = "#2f4660"
-	wing    = "#3d63b8" // swallow blue, light enough to read on bg
-	wingFar = "#2b4a8f"
-	belly   = "#f3ead9"
-	throat  = "#e0473f"
-	beak    = "#aeb8c6"
-	teal    = "#5dcaa5" // cursor
+	rim     = "#2e4677"
+	bg      = "#1b2a4b" // terminal background
+	white   = "#ffffff"
+	wing    = "#b9d7fb" // pale blue inside the near wing
+	wingFar = "#8ec2f6"
+	shade   = "#a8c3e6" // shadow under the belly
+	cap     = "#0e1830" // black cap and beak
+	cursor  = "#38bdf8"
 )
 
 var shapes = []shape{
 	// A lighter rim keeps the tile visible on dark taskbars.
-	{rim, roundRect(2, 2, 60, 60, 13)},
-	{bg, roundRect(3.2, 3.2, 57.6, 57.6, 11.8)},
-	// The cursor "_" of the prompt: the swallow itself is the ">".
-	{teal, roundRect(42, 50, 16, 5, 1.6)},
-	// Swallow flying up and to the right, wings raised behind it.
-	// Far wing (behind the body).
-	{wingFar, "M45 22 Q43 10 35 4 Q38.5 13 39.5 25 Z"},
-	// Forked tail streamers trailing down-left.
-	{wing, "M31.5 33 Q19 40 6 50 Q19 44.5 30.5 37 Z"},
-	{wing, "M31 35.5 Q22 44 13 57 Q24.5 47 33 38 Z"},
-	// Body and head (blue back).
-	{wing, "M28 35.5 Q37 23 47 19.5 Q55.5 18.5 55.5 25 Q54 32 43 35.5 Q34 38 28 35.5 Z"},
-	// Near wing, swept up and back from the shoulder.
-	{wing, "M43 24 Q31 11 7 5 Q17.5 13 23 21.5 Q28.5 29.5 35.5 31.5 Z"},
-	// Cream belly.
-	{belly, "M30.5 36 Q40 36.5 47.5 31.5 Q52.5 29 54.5 28.5 Q51 35.5 42 38 Q35 39.5 30.5 36 Z"},
-	// Red face and throat.
-	{throat, ellipse(51.6, 27.6, 2.7, 2.2)},
-	// Beak (black on a real swallow; light here so it shows on the dark tile).
-	{beak, "M55 22.4 L59.4 23.7 L55.2 25.3 Z"},
-	// Eye.
-	{bg, ellipse(51.6, 22.6, 1, 1)},
+	{rim, roundRect(0.5, 0.5, 63, 63, 13)},
+	{bg, roundRect(3, 3, 58, 58, 10.5)},
+	// The cursor "_" of the prompt: the tern itself is the ">".
+	{cursor, roundRect(34.25, 46.4, 20.9, 4.6, 0.6)},
+	// The tern, drawn on a 512 grid (the size of the reference picture).
+	// Far wing, behind the body.
+	{wingFar, at512("M305 240 Q330 205 390 196 Q410 198 400 210 Q370 225 330 245 Z")},
+	// Near wing: white outline, pale blue inside.
+	{white, at512("M50 87 Q230 100 310 158 Q322 168 312 185 Q300 205 308 240 L232 268 Q225 195 190 160 Q140 118 50 87 Z")},
+	{wing, at512("M90 100 Q230 118 298 168 Q290 200 298 236 L245 258 Q238 195 205 158 Q160 120 90 100 Z")},
+	// Body, from the tail tip to the head.
+	{white, at512("M50 327 Q140 296 230 268 Q300 238 345 237 Q385 238 394 258 Q390 272 370 285 Q330 305 260 308 Q200 306 160 300 Q100 312 50 327 Z")},
+	{shade, at512("M150 302 Q240 312 330 298 Q300 313 240 313 Q190 313 150 302 Z")},
+	// Black cap.
+	{cap, at512("M326 244 Q355 232 389 245 Q396 253 388 259 Q362 255 340 253 Q330 250 326 244 Z")},
+	// Open beak.
+	{cap, at512("M391 254 L457 268 L393 263 Z")},
+	{cap, at512("M391 266 L452 288 L387 272 Z")},
+	// Eye: white ring so it shows on the black cap, dark pupil, highlight.
+	{white, ellipse(46.5, 31.65, 1.15, 1.15)},
+	{cap, ellipse(46.6, 31.65, 0.75, 0.75)},
+	{white, ellipse(46.85, 31.4, 0.24, 0.24)},
+}
+
+// at512 rescales path data drawn on a 512x512 grid to the 64x64 grid.
+func at512(d string) string {
+	var out []string
+	for _, t := range strings.Fields(d) {
+		cmd := ""
+		if t[0] >= 'A' && t[0] <= 'Z' {
+			cmd, t = t[:1], t[1:]
+		}
+		if t == "" {
+			out = append(out, cmd)
+			continue
+		}
+		v, err := strconv.ParseFloat(t, 64)
+		if err != nil {
+			log.Fatalf("at512: bad number %q in %q", t, d)
+		}
+		out = append(out, cmd+strconv.FormatFloat(v/8, 'f', -1, 64))
+	}
+	return strings.Join(out, " ")
 }
 
 // ellipse returns path data for an ellipse made of 8 quadratic curves.
