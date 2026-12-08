@@ -1,118 +1,125 @@
 <p align="center"><img src="docs/ternterm.svg" width="128" alt="Ternterm icon: a tern as the terminal prompt, followed by a cursor"></p>
 
+<p align="center"><b>English</b> | <a href="README.zh-TW.md">繁體中文</a></p>
+
 # Ternterm
 
-> **Tern + terminal。** Tern 是燕鷗，飛得快、遷徙得遠，北極燕鷗每年往返南北極。
-> Ternterm 想做的就是這樣的終端：輕快，又能飛到任何地方——遠端主機、序列埠上的開發板、
-> USB 連著的 Android 裝置，都在同一個視窗裡。
+> **Tern + terminal.** A tern flies fast and migrates far — the Arctic tern travels from pole to pole every year.
+> Ternterm aims to be that kind of terminal: fast, lightweight, and able to reach anywhere — remote servers,
+> embedded boards over serial, and Android devices over USB — all in one window.
 >
-> 圖示是一個終端提示字元 `>_`，只是 `>` 換成了一隻滑翔的燕鷗：白色的身體、淡藍的翅膀、
-> 黑色的頭頂和張開的喙，後面跟著游標 `_`。燕鷗代表「快」，終端底色和游標讓你在工作列上
-> 一眼認出這是終端。圖示由 `go run ./cmd/genicon` 產生（SVG、PNG、ICO 一次輸出）。
+> The icon is a terminal prompt `>_`, with `>` replaced by a gliding tern: white body, light-blue wings,
+> black cap, and open beak, followed by the cursor `_`. The tern stands for speed, while the terminal backdrop
+> and cursor make it immediately recognizable on the taskbar. Icons are generated via `go run ./cmd/genicon`
+> (outputs SVG, PNG, and ICO in one go).
 
-跨平台（Windows / Linux 優先，macOS 之後）的終端工具：Local Shell、SSH/SFTP、Serial Console、ADB，
-採「微核心 + 模組」架構，用不到的功能可在設定中關閉（關閉的模組完全不啟動）。
+Cross-platform terminal toolbox (Windows / Linux first, macOS later) combining **Local Shell**, **SSH / SFTP**,
+**Serial Console**, and **ADB**. Built on a **micro-kernel + modules** architecture: unused features can be
+switched off in Settings and will not start or consume resources.
 
-技術：Go + [Wails v2](https://wails.io)（後端）、React + TypeScript + xterm.js（前端）。
+Stack: **Go + [Wails v2](https://wails.io)** (backend), **React + TypeScript + xterm.js** (frontend).
 
-## 開發
+## Development
 
-需要 Go 1.22+、Node.js 20+、Wails CLI：
+Requires Go 1.22+, Node.js 20+, and the Wails CLI:
 
 ```powershell
 go install github.com/wailsapp/wails/v2/cmd/wails@latest
 ```
 
-> `build/bin/ternterm-dev.exe` 是 `wails dev` 的暫存檔，`wails dev` 結束或重新編譯時會自動刪除，
-> 請不要直接執行它；要單獨執行請用 `wails build` 產出的 `ternterm.exe`。
+> `build/bin/ternterm-dev.exe` is a temporary binary owned by `wails dev` and is automatically deleted on
+> rebuild or exit — do not run it directly. For a standalone executable, run `wails build` and use `ternterm.exe`.
 
 ```powershell
-wails dev      # 開發模式（熱重載），也可用瀏覽器開 http://localhost:34115
-wails build    # 產出 build/bin/ternterm(.exe)
-go test ./...  # 後端單元測試
-go run ./cmd/devsshd   # 本機測試用 SSH+SFTP 伺服器：127.0.0.1:2222，帳密 dev / dev
-go run ./cmd/devllm    # 假的 OpenAI 相容 LLM（127.0.0.1:11435，模型 devllm），測試 LLM 插件用
-go run ./cmd/genicon   # 重新產生圖示（build/appicon.png、build/windows/icon.ico、docs/ternterm.svg）
+wails dev      # hot-reload dev mode (also accessible at http://localhost:34115)
+wails build    # release binary -> build/bin/ternterm(.exe)
+go test ./...  # backend unit tests
+go run ./cmd/devsshd   # local SSH+SFTP test server on 127.0.0.1:2222 (user/pass: dev / dev)
+go run ./cmd/devllm    # fake OpenAI-compatible LLM on 127.0.0.1:11435 (model: devllm) for testing plugins
+go run ./cmd/genicon   # regenerate icons (build/appicon.png, build/windows/icon.ico, docs/ternterm.svg)
 ```
 
-> 本專案原名 FreeXtern。第一次啟動 Ternterm 時，會把舊的設定資料夾（`FreeXtern`）複製成 `Ternterm`，
-> 鑰匙圈裡存的密碼也會在第一次讀取時自動搬過去；舊資料不會被刪除。
+> Formerly named **FreeXtern**. On first launch, Ternterm automatically copies the legacy `FreeXtern` config
+> folder to `Ternterm`, and migrates saved keychain passwords on first read without deleting old data.
 
-Linux 另需：`libgtk-3-dev libwebkit2gtk-4.1-dev`（build 時加 `-tags webkit2_41`）。
+On Linux, install `libgtk-3-dev libwebkit2gtk-4.1-dev` (and build with `-tags webkit2_41`).
 
-## 架構
+## Architecture
 
 ```
-main.go / app.go          Wails 進入點；App 是前端可呼叫的薄橋接層
+main.go / app.go          Wails entry point; App is a thin bridge exposed to the frontend
 internal/
-  module/                 微核心：Module 介面 + Manager（啟動/停止/執行期開關）
-  config/                 使用者設定（<UserConfigDir>/Ternterm/config.json）
-  events/                 Emitter：後端 → 前端事件（與 Wails runtime 解耦）
-  terminal/               終端 session 管理；Backend 介面（PTY/SSH/Serial/ADB 共用）
-  localshell/             模組：本機 Shell（Windows ConPTY / Unix PTY）
-  sshterm/                模組：SSH（密碼/金鑰、known_hosts 首次確認指紋、已存連線）
-  xfer/                   共用傳輸佇列 + tar 打包/解包（SFTP、ADB 面板共用）
-  sftpfs/                 模組：SFTP 檔案面板（共用 SSH 連線、並行讀寫；資料夾走 tar over SSH）
-                          + 遠端編輯（edit.go 內建編輯器讀寫、external.go 外部程式存檔自動上傳）
-  secrets/                OS Keychain；無 Keychain 時回退主密碼加密檔 vault.json
-  osutil/                 用系統預設程式開檔、在檔案總管中顯示
-  testsshd/               測試用 SSH+SFTP 伺服器（單元測試與 cmd/devsshd 共用）
-  serialconsole/          模組：Serial Console（baud/parity/stop bits/Enter 換行）
-  adb/                    模組：ADB（adb server 協定：track-devices、shell v2、sync 檔案傳輸）
-  textfile/               內建編輯器共用的文字處理（換行、BOM、衝突錯誤）
-  plugin/                 模組：插件探索（內建 + 使用者資料夾）、權限、插件資料
-  llm/                    本地 LLM 客戶端（OpenAI 相容 API，串流回覆）
-  fakesh/                 測試用：模擬遠端 shell 指令（tar/rm/mkdir/mv/du）
-  device/                 設備註冊表 + Serial 埠枚舉（每 2 秒輪詢，有變化才推送）
+  module/                 Micro-kernel: Module interface + Manager (start/stop/runtime toggle)
+  config/                 User configuration (<UserConfigDir>/Ternterm/config.json)
+  events/                 Emitter: backend -> frontend events (decoupled from Wails runtime)
+  terminal/               Terminal session manager; shared Backend interface (PTY/SSH/Serial/ADB)
+  localshell/             Module: local shell (Windows ConPTY / Unix PTY)
+  sshterm/                Module: SSH (password/key, ProxyCommand/Cloudflare Access, TOFU known_hosts, saved profiles)
+  xfer/                   Shared transfer queue + tar pack/unpack (used by SFTP & ADB panels)
+  sftpfs/                 Module: SFTP file panel (reuses SSH conn, concurrent R/W, tar over SSH for folders)
+                          + remote editing (edit.go built-in editor, external.go auto-upload on save)
+  secrets/                OS keychain; falls back to master-password encrypted vault.json
+  osutil/                 Open files with OS default app, open folders, reveal in file manager
+  testsshd/               In-process SSH+SFTP test server (shared by unit tests and cmd/devsshd)
+  serialconsole/          Module: Serial Console (baud/parity/stop bits/Enter newline)
+  adb/                    Module: ADB (adb server protocol: track-devices, shell v2, sync file transfers)
+  textfile/               Shared text handling for the built-in editor (newlines, BOM, conflict checks)
+  plugin/                 Module: plugin discovery (bundled + user folder), permissions, plugin storage
+  llm/                    Local LLM client (OpenAI-compatible streaming API)
+  fakesh/                 Test helper: fake remote shell commands (tar/rm/mkdir/mv/du)
+  device/                 Device registry + serial port polling (2s interval, emits only on real changes)
 frontend/src/
-  App.tsx                 Home 分頁 + 側欄（SSH/ADB 分頁時切換成對應的檔案面板）+ 分頁
-  Dialogs.tsx             Serial / ADB / SSH 設定對話框（含 host key 確認、主密碼解鎖）
-  FilePanel.tsx           檔案側欄（SFTP 與 ADB 共用；瀏覽、拖放上傳、右鍵選單、傳輸進度）
-  fileApi.ts              檔案面板 API：依 fsId 選 SFTP 或 ADB 後端
-  Transfers.tsx           傳輸清單（引擎、進度、備註）
-  plugins/                插件宿主：PluginDock（沙箱 iframe + 權限橋接）、sdk.ts（插件內的 fx API）、設定
-plugins/                  內建插件（嵌入 exe）
-docs/plugins.md           插件開發說明
-  EditorTab.tsx           內建 CodeMirror 編輯器分頁（Ctrl+S 存回遠端、衝突提示）
-  TerminalView.tsx        xterm.js ↔ 後端 session
+  App.tsx                 Home tab + sidebar (switches to active pane's file panel) + split-view tabs
+  MenuBar.tsx             Frameless custom titlebar & menus (File / Edit / View / Settings)
+  SettingsDialog.tsx      Unified Settings modal (Appearance & Language, Modules, Plugins)
+  Dialogs.tsx             Serial / ADB / SSH connection dialogs (ProxyCommand, host key prompt, vault unlock)
+  FilePanel.tsx           File browser (shared by SFTP & ADB; file icons, sorting, quick filter, drag-drop, context menu)
+  fileApi.ts              File panel backend router (SFTP vs ADB by fsId)
+  Transfers.tsx           Transfer progress list (engine, progress, status)
+  i18n.tsx                Internationalization (English / Traditional Chinese)
+  plugins/                Plugin host: PluginDock (sandboxed iframe + permission bridge), sdk.ts (fx API), settings
+plugins/                  Bundled plugins (embedded into the binary)
+docs/plugins.md           Plugin developer guide
+  EditorTab.tsx           Built-in CodeMirror editor tab (toolbar, Ctrl+S remote save, conflict handling)
+  TerminalView.tsx        xterm.js <-> backend session (copy/paste, search bar, dark/light themes)
 ```
 
-### 事件
+### Events
 
-| 事件 | 內容 |
+| Event | Payload |
 |---|---|
-| `term:data:<id>` | base64 終端輸出 |
-| `term:exit:<id>` | 結束原因 |
-| `devices:changed` | 完整設備清單（僅在變化時送出） |
-| `transfer:update` | 單一傳輸的快照（進度每 150ms 最多一次） |
-| `llm:chunk` / `llm:done` | LLM 串流回覆片段 / 完成（依 request id） |
-| `edit:update` | 外部編輯的狀態（watching / uploading / synced / conflict / error / stopped） |
+| `term:data:<id>` | base64-encoded terminal output |
+| `term:exit:<id>` | exit reason |
+| `devices:changed` | full device snapshot (emitted only on changes) |
+| `transfer:update` | single transfer snapshot (throttled to at most once per 150ms) |
+| `llm:chunk` / `llm:done` | LLM streamed chunks / completion (keyed by request id) |
+| `edit:update` | external edit state (`watching` / `uploading` / `synced` / `conflict` / `error` / `stopped`) |
 
-### 新增一個模組
+### Adding a Module
 
-1. 實作 `module.Module`（`ID / Name / DefaultEnabled / Start / Stop`）。
-2. 在 `app.go` 的 `mods.Register(...)` 加入。
-3. 需要給前端呼叫的功能，在 `App` 加方法（`wails dev` 會自動產生 TS binding）。
+1. Implement `module.Module` (`ID / Name / DefaultEnabled / Start / Stop`).
+2. Register it in `app.go` via `mods.Register(...)`.
+3. Expose any frontend-callable methods on `App` (`wails dev` automatically generates the TypeScript bindings).
 
-## 路線圖
+## Roadmap
 
-- [x] P1：骨架、模組開關、本機 Shell、Serial/ADB 設備即時偵測
-- [x] P1：SSH 連線（密碼/金鑰、host key 確認）、儲存連線設定
-- [x] P3（提前）：Serial Console 連線、ADB shell
-- [x] P1：SFTP 側欄（並行傳輸、拖放上傳、傳輸佇列）
-- [x] P2（部分）：SSH 密碼存 OS Keychain；無 Keychain 時用主密碼加密檔
-- [x] P2：Host key 變更時提示（使用者明確確認才替換）
-- [x] P2：遠端檔案直接編輯（內建 CodeMirror 編輯器 + 外部程式存檔自動上傳）
-- [x] P2：Home 分頁、SSH 分頁時側欄切換為 SFTP
-- [x] P2：資料夾傳輸打包成單一 tar 串流、刪除資料夾用 `rm -rf`（遠端沒有 tar/rm 時自動回退逐檔 SFTP）
-- [ ] 之後：rsync over SSH（暫緩）
-- [x] P3：ADB 檔案面板（sync 協定；資料夾走 tar、mkdir/改名/刪除走 shell v2；內建編輯器可直接改裝置上的檔案）
-- [ ] P3：Serial 拔插自動重連、Hex 檢視
-- [x] P4：Plugin API（JS 插件跑在沙箱 iframe、權限同意、本地 LLM 代理；見 docs/plugins.md）
-- [x] P4：內建插件 LLM 錄製（把終端操作寫成腳本）、LLM 助手（看日誌/錯誤、教指令、可點擊的建議問題）
-- [ ] P4：巨集、Triggers、Port forwarding
+- [x] P1: Core skeleton, runtime module toggles, local shell, live Serial/ADB device detection
+- [x] P1: SSH sessions (password/key, ProxyCommand/Cloudflare Access, host key confirmation) & saved profiles
+- [x] P3 (early): Serial Console & ADB shell
+- [x] P1: SFTP sidebar (concurrent transfers, drag-and-drop upload, transfer queue, sorting/filtering, file icons)
+- [x] P2 (partial): SSH passwords in OS keychain, falling back to master-password encrypted vault
+- [x] P2: Explicit confirmation prompt when an SSH host key changes
+- [x] P2: Remote file editing (built-in CodeMirror editor + external editor auto-upload on save)
+- [x] P2: Home tab, automatic SFTP sidebar switching, split-pane view & draggable tabs
+- [x] P2: Single tar-stream folder transfers & `rm -rf` folder delete (falls back to per-file SFTP when unavailable)
+- [ ] Later: rsync over SSH (postponed)
+- [x] P3: ADB file panel (sync protocol; tar for folders, shell v2 for mkdir/rename/delete; built-in editor support)
+- [ ] P3: Serial hot-plug auto-reconnect & Hex view
+- [x] P4: Plugin API (sandboxed JS iframes, permission consent, per-plugin i18n, local LLM proxy; see `docs/plugins.md`)
+- [x] P4: Bundled plugins — LLM Recorder (turn terminal sessions into scripts) & LLM Assistant (logs/errors/command help, collapsible thinking)
+- [ ] P4: Macros, Triggers, Port forwarding
 
-## 授權
+## License
 
-[Apache License 2.0](LICENSE)。Ternterm 的名稱與圖示不在授權範圍內（授權第 6 條），
-散布修改版本時請使用其他名稱與圖示，詳見 [NOTICE](NOTICE)。
+[Apache License 2.0](LICENSE). The Ternterm name and logo are excluded from the license grant (Section 6);
+if you distribute a modified version, please use a different name and icon. See [NOTICE](NOTICE) for details.
