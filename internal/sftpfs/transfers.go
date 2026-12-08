@@ -16,7 +16,7 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"freextern/internal/xfer"
+	"ternterm/internal/xfer"
 )
 
 // Re-exported so callers (app.go, tests) don't need to import xfer.
@@ -230,7 +230,7 @@ func (m *Module) download(ctx context.Context, p *xfer.Progress, c *conn, remote
 // downloadTar runs `tar -c` on the server and unpacks the stream locally into
 // a hidden staging folder, which is renamed to dst only when complete.
 func downloadTar(ctx context.Context, p *xfer.Progress, sc *ssh.Client, remote, localDir, dst string) error {
-	staging, err := os.MkdirTemp(localDir, ".freextern-*.part")
+	staging, err := os.MkdirTemp(localDir, ".ternterm-*.part")
 	if err != nil {
 		return err
 	}

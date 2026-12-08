@@ -10,7 +10,7 @@
 //
 // Plugins come from two places:
 //   - bundled: the repo's plugins/ folder, embedded in the executable;
-//   - user: <config dir>/FreeXtern/plugins/<id>/.
+//   - user: <config dir>/Ternterm/plugins/<id>/.
 package plugin
 
 import (
@@ -28,7 +28,7 @@ import (
 	"strings"
 	"sync"
 
-	"freextern/internal/config"
+	"ternterm/internal/config"
 )
 
 // Permissions a plugin can ask for.

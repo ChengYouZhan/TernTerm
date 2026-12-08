@@ -9,7 +9,7 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"freextern/internal/config"
+	"ternterm/internal/config"
 )
 
 func newModule(t *testing.T, bundled fstest.MapFS, user map[string]string) *Module {

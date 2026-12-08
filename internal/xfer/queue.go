@@ -18,7 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"freextern/internal/events"
+	"ternterm/internal/events"
 )
 
 // EventTransfer carries a Transfer snapshot whenever one changes.

@@ -15,10 +15,10 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"freextern/internal/config"
-	"freextern/internal/secrets"
-	"freextern/internal/terminal"
-	"freextern/internal/testsshd"
+	"ternterm/internal/config"
+	"ternterm/internal/secrets"
+	"ternterm/internal/terminal"
+	"ternterm/internal/testsshd"
 )
 
 func startServer(t *testing.T) *testsshd.Server {

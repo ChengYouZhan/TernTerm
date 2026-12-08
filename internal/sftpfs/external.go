@@ -17,7 +17,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/pkg/sftp"
 
-	"freextern/internal/xfer"
+	"ternterm/internal/xfer"
 )
 
 // External editing: download the file to a private temp folder, open it with
@@ -56,7 +56,7 @@ type externals struct {
 	next  atomic.Uint64
 	edits map[string]*extEdit
 	open  Opener
-	root  string        // temp root, e.g. %TEMP%/FreeXtern/edit
+	root  string        // temp root, e.g. %TEMP%/Ternterm/edit
 	delay time.Duration // debounce for editors that write in several steps
 }
 

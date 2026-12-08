@@ -5,10 +5,10 @@ import (
 	"errors"
 	"sync"
 
-	"freextern/internal/device"
-	"freextern/internal/events"
-	"freextern/internal/terminal"
-	"freextern/internal/xfer"
+	"ternterm/internal/device"
+	"ternterm/internal/events"
+	"ternterm/internal/terminal"
+	"ternterm/internal/xfer"
 )
 
 const Kind = "adb"

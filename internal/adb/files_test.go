@@ -17,9 +17,9 @@ import (
 	"testing"
 	"time"
 
-	"freextern/internal/fakesh"
-	"freextern/internal/textfile"
-	"freextern/internal/xfer"
+	"ternterm/internal/fakesh"
+	"ternterm/internal/textfile"
+	"ternterm/internal/xfer"
 )
 
 // fakeADB is an adb server with one device whose file system is a temp dir.

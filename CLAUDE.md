@@ -1,4 +1,4 @@
-# FreeXtern — notes for Claude
+# Ternterm — notes for Claude
 
 Cross-platform terminal toolbox (SSH, SFTP, Serial, ADB, local shell) in the
 spirit of MobaXterm, but its own product: never use another product's name,
@@ -18,20 +18,29 @@ logo or look in the UI or docs.
 
 ```powershell
 wails dev                  # hot-reload dev app; browser at http://localhost:34115
-wails build                # release exe -> build/bin/freextern.exe
+wails build                # release exe -> build/bin/ternterm.exe
 go test ./...              # backend tests
 go vet ./...
 cd frontend; npx tsc --noEmit   # frontend type-check
 go run ./cmd/devsshd       # local SSH+SFTP test server (see its doc comment)
 go run ./cmd/devllm        # fake OpenAI-compatible LLM on 127.0.0.1:11435 (model devllm)
+go run ./cmd/genicon       # regenerate the app icon (PNG, ICO, SVG) from one shape list
 ```
 
-`build/bin/freextern-dev.exe` belongs to `wails dev` and is deleted when it
+`build/bin/ternterm-dev.exe` belongs to `wails dev` and is deleted when it
 rebuilds or exits — never tell the user to run it.
 
 `wails dev` / `wails build` regenerate `frontend/wailsjs/` (TS bindings for
 methods on `App`). Run `wails generate module` after changing `App`'s method
 signatures if you need the types before a build.
+
+## Name
+
+The app was called FreeXtern before; it is now Ternterm (module `ternterm`,
+`ternterm.exe`, `%APPDATA%\Ternterm`, env vars `TERNTERM_*`). Keep the two
+legacy fallbacks until a later major version: `internal/config/migrate.go`
+copies the old `FreeXtern` folder on first run, and `secrets.Keychain` reads
+the old `FreeXtern` keychain service when a key is missing.
 
 ## Architecture (micro-kernel)
 
@@ -53,7 +62,7 @@ signatures if you need the types before a build.
 - Secrets (SSH passwords) live in the OS keychain (`internal/secrets`), or,
   when no keychain exists (e.g. headless Linux), in `vault.json` encrypted
   with a master password (Argon2id + XChaCha20-Poly1305). Never in
-  config.json or logs. `FREEXTERN_SECRETS=vault` forces the vault.
+  config.json or logs. `TERNTERM_SECRETS=vault` forces the vault.
 - Remote editing: built-in CodeMirror editor (`EditorTab.tsx`) or the OS
   default app with auto-upload on save (`sftpfs/external.go`). Both detect
   server-side changes (size + mtime) and ask before overwriting.
@@ -68,7 +77,7 @@ signatures if you need the types before a build.
   `frontend/src/plugins/PluginDock.tsx` (and disk-touching calls again in
   `internal/plugin`). New capabilities need a new permission + docs/plugins.md.
 - LLM access goes through `internal/llm` (OpenAI-compatible, streaming).
-- Bundled plugins live in `plugins/` and are embedded; `FREEXTERN_PLUGINS_DIR`
+- Bundled plugins live in `plugins/` and are embedded; `TERNTERM_PLUGINS_DIR`
   loads them from disk for development (the ⟳ in the dock reloads one).
 - Plugins read the screen with `fx.terminal.read` (rendered xterm buffer), not
   by replaying raw output: shells that redraw their line garble the stream.

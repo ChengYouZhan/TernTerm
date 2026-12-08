@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"freextern/internal/device"
+	"ternterm/internal/device"
 )
 
 func TestParseDevicesL(t *testing.T) {

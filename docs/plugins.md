@@ -1,4 +1,4 @@
-# Writing FreeXtern plugins
+# Writing Ternterm plugins
 
 A plugin is a folder with a manifest, a script and (optionally) a style
 sheet. It runs in its own sandboxed panel in the plugin dock (🧩 Plugins, top
@@ -11,8 +11,8 @@ my-plugin/
   style.css      (optional)
 ```
 
-Put your own plugins in `%APPDATA%\FreeXtern\plugins\` (Windows) or
-`~/.config/FreeXtern/plugins/` (Linux); **Home → Plugins → My plugins folder**
+Put your own plugins in `%APPDATA%\Ternterm\plugins\` (Windows) or
+`~/.config/Ternterm/plugins/` (Linux); **Home → Plugins → My plugins folder**
 opens it. Bundled plugins live in the repo's [`plugins/`](../plugins) folder.
 
 ## plugin.json
@@ -130,6 +130,6 @@ fx.plugin                                // {id, name, version, permissions}
 ## Developing
 
 Edit the files, then press ⟳ in the dock to reload the plugin. For bundled
-plugins, start the app with `FREEXTERN_PLUGINS_DIR=<repo>\plugins` so it reads
+plugins, start the app with `TERNTERM_PLUGINS_DIR=<repo>\plugins` so it reads
 them from disk instead of the copy embedded in the exe. `console.log` output
 shows in the web inspector (right-click → Inspect in `wails dev`).

@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"freextern/internal/fakesh"
+	"ternterm/internal/fakesh"
 )
 
 // local maps a server path ("/C:/x" on Windows) to the local file system.

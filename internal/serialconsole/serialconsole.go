@@ -13,8 +13,8 @@ import (
 
 	"go.bug.st/serial"
 
-	"freextern/internal/device"
-	"freextern/internal/terminal"
+	"ternterm/internal/device"
+	"ternterm/internal/terminal"
 )
 
 const Kind = "serial"

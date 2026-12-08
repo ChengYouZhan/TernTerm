@@ -13,7 +13,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"freextern/internal/testsshd"
+	"ternterm/internal/testsshd"
 )
 
 type fixedSource struct{ c *ssh.Client }

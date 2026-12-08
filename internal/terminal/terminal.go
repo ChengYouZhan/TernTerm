@@ -11,7 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"freextern/internal/events"
+	"ternterm/internal/events"
 )
 
 // Backend is one live connection behind a terminal tab.

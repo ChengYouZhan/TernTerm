@@ -21,6 +21,9 @@
 }
 
 .menubar-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-weight: 700;
     color: var(--accent);
     padding: 0 10px 0 2px;
@@ -29,6 +32,7 @@
     letter-spacing: .02em;
     --wails-draggable: drag;
 }
+.menubar-brand img { width: 16px; height: 16px; }
 
 .menubar-item { position: relative; --wails-draggable: no-drag; }
 

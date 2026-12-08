@@ -22,8 +22,8 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 
-	"freextern/internal/events"
-	"freextern/internal/xfer"
+	"ternterm/internal/events"
+	"ternterm/internal/xfer"
 )
 
 // ClientSource gives the live SSH connection of a terminal session
@@ -68,7 +68,7 @@ func New(src ClientSource, emit events.Emitter) *Module {
 	m.ext = &externals{
 		edits: map[string]*extEdit{},
 		open:  func(string) error { return errors.New("no program to open files") },
-		root:  filepath.Join(os.TempDir(), "FreeXtern", "edit"),
+		root:  filepath.Join(os.TempDir(), "Ternterm", "edit"),
 		delay: 400 * time.Millisecond,
 	}
 	return m

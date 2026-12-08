@@ -20,9 +20,9 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/knownhosts"
 
-	"freextern/internal/config"
-	"freextern/internal/secrets"
-	"freextern/internal/terminal"
+	"ternterm/internal/config"
+	"ternterm/internal/secrets"
+	"ternterm/internal/terminal"
 )
 
 const Kind = "ssh"

@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"freextern/internal/textfile"
-	"freextern/internal/xfer"
+	"ternterm/internal/textfile"
+	"ternterm/internal/xfer"
 )
 
 // File panel for ADB devices: browsing and transfers use the sync protocol;
@@ -375,7 +375,7 @@ func (m *Module) download(ctx context.Context, p *xfer.Progress, serial, remote,
 }
 
 func (m *Module) downloadTar(ctx context.Context, p *xfer.Progress, serial, remote, localDir, dst string) error {
-	staging, err := os.MkdirTemp(localDir, ".freextern-*.part")
+	staging, err := os.MkdirTemp(localDir, ".ternterm-*.part")
 	if err != nil {
 		return err
 	}

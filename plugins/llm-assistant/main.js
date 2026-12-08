@@ -211,7 +211,7 @@ function systemPrompt() {
   const s = target()
   const lang = language()
   return [
-    'You are a terminal assistant inside FreeXtern, a terminal app. The user works in ' +
+    'You are a terminal assistant inside Ternterm, a terminal app. The user works in ' +
       (s ? `"${s.title}", ${kindHint(s)}.` : 'a terminal.'),
     'You help them read logs and errors, and teach them how to use commands.',
     'Rules:',

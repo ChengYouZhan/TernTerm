@@ -1,5 +1,5 @@
 // Package fakesh is a test helper: it answers the handful of POSIX shell
-// commands FreeXtern sends to remote machines (tool probe, du, tar, rm,
+// commands Ternterm sends to remote machines (tool probe, du, tar, rm,
 // mkdir, mv) against a local folder, the way a Linux/Android shell would.
 // Only tests import it.
 package fakesh
@@ -15,7 +15,7 @@ import (
 	"strings"
 	"sync"
 
-	"freextern/internal/xfer"
+	"ternterm/internal/xfer"
 )
 
 // Shell runs commands; Local maps a remote path to a local one.

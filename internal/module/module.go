@@ -1,4 +1,4 @@
-// Package module is FreeXtern's micro-kernel: every feature (local shell,
+// Package module is Ternterm's micro-kernel: every feature (local shell,
 // serial, ADB, later SSH/SFTP/plugins) is a Module that can be switched on
 // or off at runtime. Disabled modules are never started.
 package module
@@ -9,7 +9,7 @@ import (
 	"log"
 	"sync"
 
-	"freextern/internal/config"
+	"ternterm/internal/config"
 )
 
 type Module interface {

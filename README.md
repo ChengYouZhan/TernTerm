@@ -1,4 +1,14 @@
-# FreeXtern
+<p align="center"><img src="docs/ternterm.svg" width="128" alt="Ternterm icon: a swallow flying over a terminal prompt"></p>
+
+# Ternterm
+
+> **Tern + terminal，名字裡藏著一隻「燕」。** Tern 是燕鷗，飛得快、遷徙得遠，北極燕鷗每年往返南北極。
+> Ternterm 想做的就是這樣的終端：輕快，又能飛到任何地方——遠端主機、序列埠上的開發板、
+> USB 連著的 Android 裝置，都在同一個視窗裡。
+>
+> 圖示畫的是大家最熟悉的燕子：揚起的雙翼、長長的剪刀尾、紅色的喉，掠過一個終端提示字元 `>_`。
+> 燕子代表「快」，`>_` 讓你在工作列上一眼認出這是終端。圖示由 `go run ./cmd/genicon` 產生
+> （SVG、PNG、ICO 一次輸出）。
 
 跨平台（Windows / Linux 優先，macOS 之後）的終端工具：Local Shell、SSH/SFTP、Serial Console、ADB，
 採「微核心 + 模組」架構，用不到的功能可在設定中關閉（關閉的模組完全不啟動）。
@@ -13,16 +23,20 @@
 go install github.com/wailsapp/wails/v2/cmd/wails@latest
 ```
 
-> `build/bin/freextern-dev.exe` 是 `wails dev` 的暫存檔，`wails dev` 結束或重新編譯時會自動刪除，
-> 請不要直接執行它；要單獨執行請用 `wails build` 產出的 `freextern.exe`。
+> `build/bin/ternterm-dev.exe` 是 `wails dev` 的暫存檔，`wails dev` 結束或重新編譯時會自動刪除，
+> 請不要直接執行它；要單獨執行請用 `wails build` 產出的 `ternterm.exe`。
 
 ```powershell
 wails dev      # 開發模式（熱重載），也可用瀏覽器開 http://localhost:34115
-wails build    # 產出 build/bin/freextern(.exe)
+wails build    # 產出 build/bin/ternterm(.exe)
 go test ./...  # 後端單元測試
 go run ./cmd/devsshd   # 本機測試用 SSH+SFTP 伺服器：127.0.0.1:2222，帳密 dev / dev
 go run ./cmd/devllm    # 假的 OpenAI 相容 LLM（127.0.0.1:11435，模型 devllm），測試 LLM 插件用
+go run ./cmd/genicon   # 重新產生圖示（build/appicon.png、build/windows/icon.ico、docs/ternterm.svg）
 ```
+
+> 本專案原名 FreeXtern。第一次啟動 Ternterm 時，會把舊的設定資料夾（`FreeXtern`）複製成 `Ternterm`，
+> 鑰匙圈裡存的密碼也會在第一次讀取時自動搬過去；舊資料不會被刪除。
 
 Linux 另需：`libgtk-3-dev libwebkit2gtk-4.1-dev`（build 時加 `-tags webkit2_41`）。
 
@@ -32,7 +46,7 @@ Linux 另需：`libgtk-3-dev libwebkit2gtk-4.1-dev`（build 時加 `-tags webkit
 main.go / app.go          Wails 進入點；App 是前端可呼叫的薄橋接層
 internal/
   module/                 微核心：Module 介面 + Manager（啟動/停止/執行期開關）
-  config/                 使用者設定（<UserConfigDir>/FreeXtern/config.json）
+  config/                 使用者設定（<UserConfigDir>/Ternterm/config.json）
   events/                 Emitter：後端 → 前端事件（與 Wails runtime 解耦）
   terminal/               終端 session 管理；Backend 介面（PTY/SSH/Serial/ADB 共用）
   localshell/             模組：本機 Shell（Windows ConPTY / Unix PTY）

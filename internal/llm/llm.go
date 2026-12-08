@@ -21,9 +21,9 @@ import (
 	"sync"
 	"time"
 
-	"freextern/internal/config"
-	"freextern/internal/events"
-	"freextern/internal/secrets"
+	"ternterm/internal/config"
+	"ternterm/internal/events"
+	"ternterm/internal/secrets"
 )
 
 const (

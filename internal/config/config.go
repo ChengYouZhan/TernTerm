@@ -1,5 +1,5 @@
-// Package config loads and saves the user's FreeXtern settings
-// (<UserConfigDir>/FreeXtern/config.json).
+// Package config loads and saves the user's Ternterm settings
+// (<UserConfigDir>/Ternterm/config.json).
 package config
 
 import (
@@ -86,7 +86,7 @@ func Open() (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return OpenPath(filepath.Join(dir, "FreeXtern", "config.json"))
+	return openIn(dir)
 }
 
 func OpenPath(path string) (*Store, error) {

@@ -1,12 +1,12 @@
 // Command devsshd runs a throwaway local SSH + SFTP server for trying out
-// FreeXtern without a real Linux machine:
+// Ternterm without a real Linux machine:
 //
 //	go run ./cmd/devsshd                 # 127.0.0.1:2222, user dev / password dev
 //	go run ./cmd/devsshd -root D:\tmp    # serve another folder over SFTP
 //
 // The shell is this computer's local shell; SFTP serves -root. It listens on
-// localhost only. Its host key is kept in <UserConfigDir>/FreeXtern/devsshd_ed25519
-// so FreeXtern only asks you to trust it once. Never expose it to a network.
+// localhost only. Its host key is kept in <UserConfigDir>/Ternterm/devsshd_ed25519
+// so Ternterm only asks you to trust it once. Never expose it to a network.
 package main
 
 import (
@@ -23,15 +23,15 @@ import (
 	pty "github.com/aymanbagabas/go-pty"
 	"golang.org/x/crypto/ssh"
 
-	"freextern/internal/localshell"
-	"freextern/internal/testsshd"
+	"ternterm/internal/localshell"
+	"ternterm/internal/testsshd"
 )
 
 func main() {
 	addr := flag.String("addr", "127.0.0.1:2222", "listen address (keep it on localhost)")
 	user := flag.String("user", "dev", "user name")
 	pass := flag.String("pass", "dev", "password")
-	root := flag.String("root", filepath.Join(os.TempDir(), "freextern-devsshd"), "folder served over SFTP")
+	root := flag.String("root", filepath.Join(os.TempDir(), "ternterm-devsshd"), "folder served over SFTP")
 	flag.Parse()
 
 	if err := os.MkdirAll(*root, 0o755); err != nil {
@@ -65,7 +65,7 @@ func loadHostKey() (ssh.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := filepath.Join(dir, "FreeXtern", "devsshd_ed25519")
+	p := filepath.Join(dir, "Ternterm", "devsshd_ed25519")
 	if b, err := os.ReadFile(p); err == nil {
 		return ssh.ParsePrivateKey(b)
 	}
@@ -73,7 +73,7 @@ func loadHostKey() (ssh.Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	blk, err := ssh.MarshalPrivateKey(priv, "freextern devsshd")
+	blk, err := ssh.MarshalPrivateKey(priv, "ternterm devsshd")
 	if err != nil {
 		return nil, err
 	}

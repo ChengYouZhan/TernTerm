@@ -6,7 +6,7 @@ import (
 	"io"
 	"os"
 
-	"freextern/internal/textfile"
+	"ternterm/internal/textfile"
 )
 
 // MaxEditSize is the largest file the built-in editor opens.

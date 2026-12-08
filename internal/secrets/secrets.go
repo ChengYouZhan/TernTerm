@@ -10,7 +10,12 @@ import (
 	keyring "github.com/zalando/go-keyring"
 )
 
-const service = "FreeXtern"
+const service = "Ternterm"
+
+// legacyService is the keychain service used before the app was renamed
+// from FreeXtern. Keychains can't list a service's keys, so secrets move
+// over one at a time, the first time each one is read.
+const legacyService = "FreeXtern"
 
 // ErrNotFound is returned by Get when nothing is stored under the key.
 var ErrNotFound = errors.New("secret not found")
@@ -26,16 +31,32 @@ type Keychain struct{}
 
 func (Keychain) Get(key string) (string, error) {
 	v, err := keyring.Get(service, key)
+	if !errors.Is(err, keyring.ErrNotFound) {
+		return v, err
+	}
+	// Not saved under the new name: try the pre-rename one and copy it
+	// over (the old entry stays, so an older build still finds it).
+	v, err = keyring.Get(legacyService, key)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return "", ErrNotFound
 	}
-	return v, err
+	if err != nil {
+		return "", err
+	}
+	_ = keyring.Set(service, key, v) // best effort: next read falls back again
+	return v, nil
 }
 
 func (Keychain) Set(key, value string) error { return keyring.Set(service, key, value) }
 
+// Delete removes the key under both names, so a forgotten password can't
+// come back from the pre-rename entry.
 func (Keychain) Delete(key string) error {
 	err := keyring.Delete(service, key)
+	if err != nil && !errors.Is(err, keyring.ErrNotFound) {
+		return err
+	}
+	err = keyring.Delete(legacyService, key)
 	if errors.Is(err, keyring.ErrNotFound) {
 		return nil
 	}

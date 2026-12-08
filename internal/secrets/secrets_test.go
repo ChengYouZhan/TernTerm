@@ -7,10 +7,10 @@ import (
 
 // Touches the real OS keychain, so it only runs when asked:
 //
-//	$env:FREEXTERN_KEYCHAIN_TEST=1; go test ./internal/secrets/
+//	$env:TERNTERM_KEYCHAIN_TEST=1; go test ./internal/secrets/
 func TestKeychainRoundTrip(t *testing.T) {
-	if os.Getenv("FREEXTERN_KEYCHAIN_TEST") == "" {
-		t.Skip("set FREEXTERN_KEYCHAIN_TEST=1 to test the real OS keychain")
+	if os.Getenv("TERNTERM_KEYCHAIN_TEST") == "" {
+		t.Skip("set TERNTERM_KEYCHAIN_TEST=1 to test the real OS keychain")
 	}
 	testStore(t, Keychain{})
 }

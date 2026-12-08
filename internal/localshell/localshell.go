@@ -13,8 +13,8 @@ import (
 
 	pty "github.com/aymanbagabas/go-pty"
 
-	"freextern/internal/config"
-	"freextern/internal/terminal"
+	"ternterm/internal/config"
+	"ternterm/internal/terminal"
 )
 
 const Kind = "local"

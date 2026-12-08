@@ -15,7 +15,7 @@ type Status struct {
 
 // Auto uses the OS keychain when it works, otherwise the master-password
 // vault. The choice is made once at startup by a write/read/delete probe.
-// FREEXTERN_SECRETS=vault forces the vault (for testing on a desktop).
+// TERNTERM_SECRETS=vault forces the vault (for testing on a desktop).
 type Auto struct {
 	Store
 	vault *Vault
@@ -23,7 +23,7 @@ type Auto struct {
 
 func NewAuto(vaultPath string, keychain Store) *Auto {
 	a := &Auto{vault: NewVault(vaultPath)}
-	if os.Getenv("FREEXTERN_SECRETS") != "vault" && probe(keychain) {
+	if os.Getenv("TERNTERM_SECRETS") != "vault" && probe(keychain) {
 		a.Store = keychain
 	} else {
 		log.Printf("secrets: OS keychain not available, using master-password vault %s", vaultPath)
@@ -33,7 +33,7 @@ func NewAuto(vaultPath string, keychain Store) *Auto {
 }
 
 func probe(s Store) bool {
-	const k = "freextern:probe"
+	const k = "ternterm:probe"
 	if err := s.Set(k, "1"); err != nil {
 		return false
 	}

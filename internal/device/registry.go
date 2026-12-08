@@ -8,7 +8,7 @@ import (
 	"sort"
 	"sync"
 
-	"freextern/internal/events"
+	"ternterm/internal/events"
 )
 
 type Kind string

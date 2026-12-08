@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"freextern/internal/config"
-	"freextern/internal/terminal"
+	"ternterm/internal/config"
+	"ternterm/internal/terminal"
 )
 
 type exitWatch struct{ ch chan string }

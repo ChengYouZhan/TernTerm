@@ -7,7 +7,7 @@
       "runtimeArgs": [
         "-NoProfile",
         "-Command",
-        "$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'); $env:FREEXTERN_PLUGINS_DIR = (Resolve-Path plugins).Path; & \"$(go env GOPATH)\\bin\\wails.exe\" dev -browser=false"
+        "$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'); $env:TERNTERM_PLUGINS_DIR = (Resolve-Path plugins).Path; & \"$(go env GOPATH)\\bin\\wails.exe\" dev -browser=false"
       ],
       "port": 34115
     },

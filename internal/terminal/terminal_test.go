@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"freextern/internal/events"
+	"ternterm/internal/events"
 )
 
 // fakeBackend counts Close calls; a second Close is the bug that crashed

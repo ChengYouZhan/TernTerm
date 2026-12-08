@@ -10,7 +10,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 
-	"freextern/internal/config"
+	"ternterm/internal/config"
 )
 
 //go:embed all:frontend/dist
@@ -21,11 +21,11 @@ var assets embed.FS
 //go:embed all:plugins
 var bundledPlugins embed.FS
 
-// pluginsFS is the bundled plugin folder. FREEXTERN_PLUGINS_DIR points it at
+// pluginsFS is the bundled plugin folder. TERNTERM_PLUGINS_DIR points it at
 // a folder on disk instead, so plugin edits show up on reload during
 // development without rebuilding the exe.
 func pluginsFS() fs.FS {
-	if dir := os.Getenv("FREEXTERN_PLUGINS_DIR"); dir != "" {
+	if dir := os.Getenv("TERNTERM_PLUGINS_DIR"); dir != "" {
 		return os.DirFS(dir)
 	}
 	sub, _ := fs.Sub(bundledPlugins, "plugins")
@@ -40,7 +40,7 @@ func main() {
 	app := NewApp(store, pluginsFS())
 
 	err = wails.Run(&options.App{
-		Title:     "FreeXtern",
+		Title:     "Ternterm",
 		Width:     1200,
 		Height:    780,
 		MinWidth:  640,

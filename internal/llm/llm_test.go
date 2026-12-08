@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"freextern/internal/config"
-	"freextern/internal/secrets"
+	"ternterm/internal/config"
+	"ternterm/internal/secrets"
 )
 
 type rec struct {

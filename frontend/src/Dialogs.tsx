@@ -237,7 +237,7 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                 <form className="form" onSubmit={e => { e.preventDefault(); doUnlock() }}>
                     <div className="hint">
                         {unlock.initialized
-                            ? 'This computer has no OS keychain, so saved passwords are in an encrypted file. Enter your master password to unlock it for this run of FreeXtern.'
+                            ? 'This computer has no OS keychain, so saved passwords are in an encrypted file. Enter your master password to unlock it for this run of Ternterm.'
                             : 'This computer has no OS keychain. Saved passwords will be stored in a file encrypted with a master password. The master password itself is never stored — if you forget it, the saved passwords cannot be recovered (you just type them again).'}
                     </div>
                     <Row label="Master password"><input type="password" autoFocus value={master} onChange={e => setMaster(e.target.value)}/></Row>
@@ -320,7 +320,7 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                 )}
                 {(save || profile) && auth === 'password' && (
                     <div className="checks">
-                        <label title="Stored in the OS keychain (Windows Credential Manager / Linux Secret Service), or in a master-password encrypted file where no keychain exists — never in FreeXtern's config file">
+                        <label title="Stored in the OS keychain (Windows Credential Manager / Linux Secret Service), or in a master-password encrypted file where no keychain exists — never in Ternterm's config file">
                             <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)}/>
                             Remember password
                         </label>

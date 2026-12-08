@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"freextern/internal/device"
+	"ternterm/internal/device"
 )
 
 // Watcher keeps the registry's ADB device list current using the

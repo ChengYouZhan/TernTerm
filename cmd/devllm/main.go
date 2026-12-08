@@ -13,7 +13,7 @@
 //
 //	go run ./cmd/devllm            # listens on 127.0.0.1:11435
 //
-// then in FreeXtern: Home → Plugins → LLM settings → http://127.0.0.1:11435/v1,
+// then in Ternterm: Home → Plugins → LLM settings → http://127.0.0.1:11435/v1,
 // model "devllm".
 package main
 
