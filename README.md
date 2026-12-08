@@ -21,6 +21,7 @@ wails dev      # 開發模式（熱重載），也可用瀏覽器開 http://loca
 wails build    # 產出 build/bin/freextern(.exe)
 go test ./...  # 後端單元測試
 go run ./cmd/devsshd   # 本機測試用 SSH+SFTP 伺服器：127.0.0.1:2222，帳密 dev / dev
+go run ./cmd/devllm    # 假的 OpenAI 相容 LLM（127.0.0.1:11435，模型 devllm），測試 LLM 插件用
 ```
 
 Linux 另需：`libgtk-3-dev libwebkit2gtk-4.1-dev`（build 時加 `-tags webkit2_41`）。
@@ -94,4 +95,5 @@ docs/plugins.md           插件開發說明
 - [x] P3：ADB 檔案面板（sync 協定；資料夾走 tar、mkdir/改名/刪除走 shell v2；內建編輯器可直接改裝置上的檔案）
 - [ ] P3：Serial 拔插自動重連、Hex 檢視
 - [x] P4：Plugin API（JS 插件跑在沙箱 iframe、權限同意、本地 LLM 代理；見 docs/plugins.md）
+- [x] P4：內建插件 LLM 錄製（把終端操作寫成腳本）、LLM 助手（看日誌/錯誤、教指令、可點擊的建議問題）
 - [ ] P4：巨集、Triggers、Port forwarding

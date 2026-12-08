@@ -23,6 +23,7 @@ go test ./...              # backend tests
 go vet ./...
 cd frontend; npx tsc --noEmit   # frontend type-check
 go run ./cmd/devsshd       # local SSH+SFTP test server (see its doc comment)
+go run ./cmd/devllm        # fake OpenAI-compatible LLM on 127.0.0.1:11435 (model devllm)
 ```
 
 `build/bin/freextern-dev.exe` belongs to `wails dev` and is deleted when it
@@ -68,7 +69,11 @@ signatures if you need the types before a build.
   `internal/plugin`). New capabilities need a new permission + docs/plugins.md.
 - LLM access goes through `internal/llm` (OpenAI-compatible, streaming).
 - Bundled plugins live in `plugins/` and are embedded; `FREEXTERN_PLUGINS_DIR`
-  loads them from disk for development.
+  loads them from disk for development (the ⟳ in the dock reloads one).
+- Plugins read the screen with `fx.terminal.read` (rendered xterm buffer), not
+  by replaying raw output: shells that redraw their line garble the stream.
+- LLM output is rendered as DOM nodes, never innerHTML. Plugins never press
+  Enter for the user: "Insert" types a command, the user runs it.
 
 ## File transfer rules
 
