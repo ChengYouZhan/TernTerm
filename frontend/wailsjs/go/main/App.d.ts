@@ -129,10 +129,14 @@ export function SetLLMSettings(arg1:llm.Settings,arg2:string,arg3:boolean):Promi
 
 export function SetModuleEnabled(arg1:string,arg2:boolean):Promise<Array<module.Info>>;
 
+export function SetUISettings(arg1:config.UIConfig):Promise<void>;
+
 export function TermClose(arg1:string):Promise<void>;
 
 export function TermResize(arg1:string,arg2:number,arg3:number):Promise<void>;
 
 export function TermWrite(arg1:string,arg2:string):Promise<void>;
+
+export function UISettings():Promise<config.UIConfig>;
 
 export function UnlockSecrets(arg1:string):Promise<void>;

@@ -55,6 +55,22 @@ export namespace config {
 	        this.hasPassword = source["hasPassword"];
 	    }
 	}
+	export class UIConfig {
+	    fontSize?: number;
+	    dockWidth?: number;
+	    sidebarWidth?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new UIConfig(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.fontSize = source["fontSize"];
+	        this.dockWidth = source["dockWidth"];
+	        this.sidebarWidth = source["sidebarWidth"];
+	    }
+	}
 
 }
 

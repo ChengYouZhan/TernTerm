@@ -16,24 +16,38 @@ function b64ToBytes(b64: string): Uint8Array {
 type Props = {
     id: string
     active: boolean
+    fontSize: number
     // Echo typed characters locally (serial devices that don't echo back).
     localEcho?: boolean
     onExit: (id: string, reason: string) => void
 }
 
 // One xterm.js instance bound to a backend session (see internal/terminal).
-export default function TerminalView({id, active, localEcho, onExit}: Props) {
+export default function TerminalView({id, active, fontSize, localEcho, onExit}: Props) {
     const host = useRef<HTMLDivElement>(null)
     const fitRef = useRef<FitAddon | null>(null)
     const termRef = useRef<Terminal | null>(null)
+    const fontSizeRef = useRef(fontSize)
+    fontSizeRef.current = fontSize
 
     useEffect(() => {
         const term = new Terminal({
             cursorBlink: true,
             fontFamily: '"Cascadia Mono", "JetBrains Mono", Consolas, "DejaVu Sans Mono", monospace',
-            fontSize: 14,
+            fontSize: fontSizeRef.current,
             scrollback: 10000,
             theme: {background: '#181a1f', foreground: '#d7dae0'},
+        })
+        // Let app-level font-size and settings shortcuts pass through instead
+        // of sending control bytes (e.g. Ctrl+- -> 0x1f) to the shell.
+        term.attachCustomKeyEventHandler(ev => {
+            if ((ev.ctrlKey || ev.metaKey) && !ev.altKey) {
+                if (['=', '+', '-', '_', '0', ','].includes(ev.key) ||
+                    ['Equal', 'Minus', 'Digit0', 'NumpadAdd', 'NumpadSubtract', 'Numpad0', 'Comma'].includes(ev.code)) {
+                    return false
+                }
+            }
+            return true
         })
         const fit = new FitAddon()
         term.loadAddon(fit)
@@ -84,6 +98,15 @@ export default function TerminalView({id, active, localEcho, onExit}: Props) {
             term.dispose()
         }
     }, [id])
+
+    useEffect(() => {
+        const term = termRef.current
+        if (!term || term.options.fontSize === fontSize) return
+        term.options.fontSize = fontSize
+        if (host.current && host.current.offsetWidth > 0) {
+            requestAnimationFrame(() => fitRef.current?.fit())
+        }
+    }, [fontSize])
 
     useEffect(() => {
         if (active) {

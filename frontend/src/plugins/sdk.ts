@@ -58,9 +58,24 @@ export const SDK_SOURCE = String.raw`
     d.error ? c.reject(new Error(d.error)) : c.resolve(d.text)
   }
 
+  // Split <think>...</think> blocks from a reply so UIs can show reasoning in
+  // a collapsible section while keeping the main answer clean.
+  function splitThinking(s) {
+    const src = String(s || '')
+    const parts = []
+    let thinkingOpen = false
+    const body = src.replace(/<think>([\s\S]*?)(<\/think>|$)/g, (_, inner, close) => {
+      if (!close) thinkingOpen = true
+      const t = inner.trim()
+      if (t) parts.push(t)
+      return ''
+    }).trim()
+    return {thinking: parts.join('\n\n'), body, thinkingOpen}
+  }
+
   // Drop <think>...</think> blocks some reasoning models put in replies.
   function stripThinking(s) {
-    return String(s).replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
+    return splitThinking(s).body
   }
 
   // Pull the first JSON object/array out of a reply (models like to wrap it
@@ -132,6 +147,7 @@ export const SDK_SOURCE = String.raw`
       },
       settings: () => call('llm.settings'),
       stripThinking,
+      splitThinking,
       parseJSON,
     },
     storage: {
@@ -190,4 +206,21 @@ pre, code, textarea.code { font-family: "Cascadia Mono", "JetBrains Mono", Conso
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
 .muted { color: var(--muted); }
+details.thinking {
+  border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
+  font-size: 12px; color: var(--muted);
+}
+details.thinking > summary {
+  cursor: pointer; padding: 5px 10px; user-select: none; list-style: none;
+  display: flex; align-items: center; gap: 6px;
+}
+details.thinking > summary::-webkit-details-marker { display: none; }
+details.thinking > summary::before { content: "▸"; font-size: 11px; transition: transform .12s; }
+details.thinking[open] > summary::before { transform: rotate(90deg); }
+details.thinking > summary:hover { color: var(--fg); }
+details.thinking .thinking-body {
+  border-top: 1px solid var(--border); padding: 8px 10px;
+  white-space: pre-wrap; word-break: break-word; line-height: 1.5;
+  max-height: 260px; overflow-y: auto;
+}
 `

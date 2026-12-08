@@ -5,11 +5,10 @@ import {
 import {plugin} from '../../wailsjs/go/models'
 import {Modal, Row} from '../Dialogs'
 
-/** Plugins list for the Home pane: switch plugins on (after consent) and off. */
-export function PluginsSection({plugins, onChange, onOpenLLMSettings, onError}: {
+/** Plugins management panel inside Settings: switch plugins on (after consent) and off. */
+export function PluginsPanel({plugins, onChange, onError}: {
     plugins: plugin.Info[]
     onChange: () => void
-    onOpenLLMSettings: () => void
     onError: (e: string) => void
 }) {
     const [consent, setConsent] = useState<plugin.Info | null>(null)
@@ -24,24 +23,36 @@ export function PluginsSection({plugins, onChange, onOpenLLMSettings, onError}: 
     }
 
     return (
-        <section>
-            <h3>Plugins <span className="count">{plugins.filter(p => p.enabled).length}/{plugins.length}</span></h3>
-            {plugins.length === 0 && <div className="empty">No plugins found</div>}
-            {plugins.map(p => (
-                <label className="module" key={p.id} title={p.error || p.description}>
-                    <input type="checkbox" checked={p.enabled} disabled={!!p.error} onChange={() => toggle(p)}/>
-                    <span className="grow">{p.icon ? p.icon + ' ' : ''}{p.name}</span>
-                    {p.error && <span className="state">error</span>}
-                    {!p.error && !p.enabled && (p.missing?.length ?? 0) > 0 && p.granted.length > 0 &&
-                        <span className="state">needs OK</span>}
-                </label>
-            ))}
+        <div className="settings-section">
+            <div className="hint">
+                Plugins run inside a sandboxed iframe with no network access. Enable a plugin to grant its requested permissions.
+            </div>
+            <div className="settings-list">
+                {plugins.length === 0 && <div className="empty">No plugins found</div>}
+                {plugins.map(p => (
+                    <label className="settings-item" key={p.id} title={p.error || p.description}>
+                        <input type="checkbox" checked={p.enabled} disabled={!!p.error} onChange={() => toggle(p)}/>
+                        <div className="settings-item-body">
+                            <div className="settings-item-title">
+                                <span>{p.icon ? p.icon + ' ' : ''}{p.name}</span>
+                                <span className="muted small">v{p.version}</span>
+                                {p.error && <span className="state">error</span>}
+                                {!p.error && !p.enabled && (p.missing?.length ?? 0) > 0 && p.granted.length > 0 &&
+                                    <span className="state">needs OK</span>}
+                            </div>
+                            {p.description && <div className="settings-item-desc">{p.description}</div>}
+                            {p.error && <div className="settings-item-err">{p.error}</div>}
+                        </div>
+                    </label>
+                ))}
+            </div>
             <div className="plugin-actions">
-                <button className="link" onClick={onOpenLLMSettings}>LLM settings…</button>
-                <button className="link" onClick={() => OpenPluginFolder().catch(e => onError(String(e)))}>My plugins folder</button>
+                <button className="link" onClick={() => OpenPluginFolder().catch(e => onError(String(e)))}>
+                    Open my plugins folder…
+                </button>
             </div>
             {consent && <ConsentDialog p={consent} onClose={() => setConsent(null)} onDone={() => { setConsent(null); onChange() }}/>}
-        </section>
+        </div>
     )
 }
 
@@ -81,8 +92,8 @@ function ConsentDialog({p, onClose, onDone}: { p: plugin.Info, onClose: () => vo
     )
 }
 
-/** Where the local LLM server is and which model plugins use. */
-export function LLMSettingsDialog({onClose}: { onClose: () => void }) {
+/** Local LLM configuration form embedded inside the Settings dialog. */
+export function LLMSettingsPanel() {
     const [baseUrl, setBaseUrl] = useState('')
     const [model, setModel] = useState('')
     const [hasKey, setHasKey] = useState(false)
@@ -114,48 +125,49 @@ export function LLMSettingsDialog({onClose}: { onClose: () => void }) {
     }
 
     const save = async () => {
-        setErr('')
+        setErr(''); setStatus('')
         try {
             await SetLLMSettings({baseUrl, model, hasKey} as any, apiKey, clearKey)
-            onClose()
+            const s = await LLMSettings()
+            setHasKey(s.hasKey)
+            setApiKey('')
+            setClearKey(false)
+            setStatus('Saved.')
         } catch (e) {
             setErr(String(e))
         }
     }
 
     return (
-        <Modal title="Local LLM" onClose={onClose}>
-            <div className="form">
-                <div className="hint">
-                    Any OpenAI-compatible server: Ollama (<code>http://localhost:11434/v1</code>),
-                    LM Studio (<code>http://localhost:1234/v1</code>), llama.cpp server, vLLM…
-                </div>
-                <Row label="Server URL">
-                    <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} spellCheck={false}
-                           placeholder="http://localhost:11434/v1"/>
-                </Row>
-                <Row label="Model">
-                    <input value={model} onChange={e => setModel(e.target.value)} list="llm-models" spellCheck={false}
-                           placeholder="click Test to list models"/>
-                    <datalist id="llm-models">{models.map(m => <option key={m} value={m}/>)}</datalist>
-                </Row>
-                <Row label="API key">
-                    <input type="password" value={apiKey} onChange={e => { setApiKey(e.target.value); setClearKey(false) }}
-                           placeholder={hasKey && !clearKey ? 'Saved — leave blank to keep it' : 'Usually not needed for local servers'}/>
-                </Row>
-                {hasKey && (
-                    <label className="check">
-                        <input type="checkbox" checked={clearKey} onChange={e => setClearKey(e.target.checked)}/> Remove the saved key
-                    </label>
-                )}
-                {status && <div className="hint ok">{status}</div>}
-                {err && <div className="form-error">{err}</div>}
-                <div className="buttons">
-                    <button onClick={test} disabled={busy}>{busy ? 'Testing…' : 'Test'}</button>
-                    <button onClick={onClose}>Cancel</button>
-                    <button className="primary" onClick={save} disabled={!model.trim()}>Save</button>
-                </div>
+        <div className="form settings-form">
+            <div className="hint">
+                Any OpenAI-compatible server: Ollama (<code>http://localhost:11434/v1</code>),
+                LM Studio (<code>http://localhost:1234/v1</code>), llama.cpp server, vLLM…
             </div>
-        </Modal>
+            <Row label="Server URL">
+                <input value={baseUrl} onChange={e => setBaseUrl(e.target.value)} spellCheck={false}
+                       placeholder="http://localhost:11434/v1"/>
+            </Row>
+            <Row label="Model">
+                <input value={model} onChange={e => setModel(e.target.value)} list="llm-models" spellCheck={false}
+                       placeholder="click Test to list models"/>
+                <datalist id="llm-models">{models.map(m => <option key={m} value={m}/>)}</datalist>
+            </Row>
+            <Row label="API key">
+                <input type="password" value={apiKey} onChange={e => { setApiKey(e.target.value); setClearKey(false) }}
+                       placeholder={hasKey && !clearKey ? 'Saved — leave blank to keep it' : 'Usually not needed for local servers'}/>
+            </Row>
+            {hasKey && (
+                <label className="check">
+                    <input type="checkbox" checked={clearKey} onChange={e => setClearKey(e.target.checked)}/> Remove the saved key
+                </label>
+            )}
+            {status && <div className="hint ok">{status}</div>}
+            {err && <div className="form-error">{err}</div>}
+            <div className="buttons">
+                <button onClick={test} disabled={busy}>{busy ? 'Testing…' : 'Test'}</button>
+                <button className="primary" onClick={save} disabled={!model.trim()}>Save</button>
+            </div>
+        </div>
     )
 }

@@ -49,6 +49,10 @@ document.body.innerHTML = `
     <button id="clear" title="Forget the recording" disabled>Clear</button>
   </div>
   <div id="error" class="error" hidden></div>
+  <details id="thinking" class="thinking" hidden>
+    <summary id="thinking-sum">Thought</summary>
+    <div id="thinking-body" class="thinking-body"></div>
+  </details>
   <div id="result" class="result" hidden>
     <div class="result-head">
       <span id="result-lang" class="muted"></span>
@@ -66,6 +70,7 @@ const el = {
   target: $('target'), rec: $('rec'), status: $('status'), cmds: $('cmds'), lang: $('lang'),
   vars: $('vars'), strict: $('strict'), inspect: $('inspect'), goal: $('goal'),
   gen: $('gen'), stop: $('stop'), clear: $('clear'), error: $('error'),
+  thinking: $('thinking'), thinkingSum: $('thinking-sum'), thinkingBody: $('thinking-body'),
   result: $('result'), resultLang: $('result-lang'), script: $('script'), notes: $('notes'),
   copy: $('copy'), save: $('save'),
 }
@@ -76,7 +81,7 @@ let activeId = null
 let follow = true          // target follows the active terminal until the user picks one
 let rec = null             // current or last recording
 let recording = false
-let lastScript = {code: '', lang: '', notes: ''}
+let lastScript = {code: '', lang: '', notes: '', thinking: '', thinkingOpen: false}
 let abort = null
 
 // ---------------- terminals ----------------
@@ -292,7 +297,8 @@ el.rec.addEventListener('click', () => recording ? stopRecording() : startRecord
 
 el.clear.addEventListener('click', () => {
   rec = null
-  lastScript = {code: '', lang: '', notes: ''}
+  lastScript = {code: '', lang: '', notes: '', thinking: '', thinkingOpen: false}
+  el.thinking.open = false
   el.status.textContent = 'Pick a terminal and press Record.'
   renderCommands(); renderResult(); refreshButtons(); persist()
 })
@@ -371,14 +377,20 @@ function buildMessages() {
 // ---------------- generate ----------------
 
 function parseReply(text) {
-  text = fx.llm.stripThinking(text)
-  const m = text.match(/```([\w+-]*)[^\n]*\n([\s\S]*?)(```|$)/)
-  if (!m) return {code: text.trim(), lang: '', notes: ''}
-  const notes = (text.slice(0, m.index) + text.slice(m.index + m[0].length)).trim()
-  return {code: m[2].replace(/\s+$/, '') + '\n', lang: m[1].toLowerCase(), notes}
+  const {thinking, body, thinkingOpen} = fx.llm.splitThinking(text)
+  const m = body.match(/```([\w+-]*)[^\n]*\n([\s\S]*?)(```|$)/)
+  if (!m) return {code: body.trim(), lang: '', notes: '', thinking, thinkingOpen}
+  const notes = (body.slice(0, m.index) + body.slice(m.index + m[0].length)).trim()
+  return {code: m[2].replace(/\s+$/, '') + '\n', lang: m[1].toLowerCase(), notes, thinking, thinkingOpen}
 }
 
 function renderResult(streaming) {
+  const hasThinking = !!(lastScript.thinking || (lastScript.thinkingOpen && streaming))
+  el.thinking.hidden = !hasThinking
+  if (hasThinking) {
+    el.thinkingSum.textContent = lastScript.thinkingOpen && streaming ? 'Thinking…' : 'Thought'
+    el.thinkingBody.textContent = lastScript.thinking || '…'
+  }
   const has = !!lastScript.code
   el.result.hidden = !has
   if (!has) return
@@ -412,7 +424,8 @@ async function generate() {
   if (!settings.model) return showError('No LLM model selected yet.')
   abort = new AbortController()
   refreshButtons()
-  lastScript = {code: '', lang: '', notes: ''}
+  lastScript = {code: '', lang: '', notes: '', thinking: '', thinkingOpen: false}
+  el.thinking.open = false
   try {
     const text = await fx.llm.chat(buildMessages(), {
       temperature: 0.2,

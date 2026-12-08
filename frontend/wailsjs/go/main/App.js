@@ -230,6 +230,10 @@ export function SetModuleEnabled(arg1, arg2) {
   return window['go']['main']['App']['SetModuleEnabled'](arg1, arg2);
 }
 
+export function SetUISettings(arg1) {
+  return window['go']['main']['App']['SetUISettings'](arg1);
+}
+
 export function TermClose(arg1) {
   return window['go']['main']['App']['TermClose'](arg1);
 }
@@ -240,6 +244,10 @@ export function TermResize(arg1, arg2, arg3) {
 
 export function TermWrite(arg1, arg2) {
   return window['go']['main']['App']['TermWrite'](arg1, arg2);
+}
+
+export function UISettings() {
+  return window['go']['main']['App']['UISettings']();
 }
 
 export function UnlockSecrets(arg1) {

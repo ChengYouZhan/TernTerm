@@ -26,7 +26,25 @@ type Config struct {
 	Plugins map[string]PluginState `json:"plugins,omitempty"`
 	// LLM is the local language model server used by plugins.
 	LLM LLMConfig `json:"llm"`
+	// UI holds appearance and layout preferences (font size, panel widths).
+	UI UIConfig `json:"ui,omitempty"`
 }
+
+// UIConfig stores user-adjustable UI preferences. Zero values fall back to
+// built-in defaults in Store.UI().
+type UIConfig struct {
+	FontSize     int `json:"fontSize,omitempty"`
+	DockWidth    int `json:"dockWidth,omitempty"`
+	SidebarWidth int `json:"sidebarWidth,omitempty"`
+}
+
+const (
+	DefaultFontSize     = 14
+	MinFontSize         = 8
+	MaxFontSize         = 32
+	DefaultDockWidth    = 380
+	DefaultSidebarWidth = 280
+)
 
 type PluginState struct {
 	Enabled bool     `json:"enabled"`
@@ -176,6 +194,40 @@ func (s *Store) SetLLM(c LLMConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cfg.LLM = c
+	return s.saveLocked()
+}
+
+func clampInt(v, min, max, def int) int {
+	if v == 0 {
+		return def
+	}
+	if v < min {
+		return min
+	}
+	if v > max {
+		return max
+	}
+	return v
+}
+
+func (s *Store) UI() UIConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return UIConfig{
+		FontSize:     clampInt(s.cfg.UI.FontSize, MinFontSize, MaxFontSize, DefaultFontSize),
+		DockWidth:    clampInt(s.cfg.UI.DockWidth, 240, 1200, DefaultDockWidth),
+		SidebarWidth: clampInt(s.cfg.UI.SidebarWidth, 180, 640, DefaultSidebarWidth),
+	}
+}
+
+func (s *Store) SetUI(c UIConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.UI = UIConfig{
+		FontSize:     clampInt(c.FontSize, MinFontSize, MaxFontSize, DefaultFontSize),
+		DockWidth:    clampInt(c.DockWidth, 240, 1200, DefaultDockWidth),
+		SidebarWidth: clampInt(c.SidebarWidth, 180, 640, DefaultSidebarWidth),
+	}
 	return s.saveLocked()
 }
 

@@ -26,8 +26,13 @@ type Props = {
     sessions: Session[]             // terminal tabs
     activeId: string | null         // active terminal tab (null if none)
     visible: boolean
+    width: number
+    onResize: (width: number) => void
+    onResizeEnd: (width: number) => void
+    onResetWidth: () => void
     onHide: () => void
     onOpenLLMSettings: () => void
+    onOpenPluginSettings: () => void
     notify: (text: string) => void
 }
 
@@ -72,7 +77,10 @@ function buildDoc(b: plugin.Bundle): string {
 </head><body><script>${inlineScript(b.script)}</script></body></html>`
 }
 
-export default function PluginDock({plugins, sessions, activeId, visible, onHide, onOpenLLMSettings, notify}: Props) {
+export default function PluginDock({
+    plugins, sessions, activeId, visible, width, onResize, onResizeEnd, onResetWidth,
+    onHide, onOpenLLMSettings, onOpenPluginSettings, notify,
+}: Props) {
     const [bundles, setBundles] = useState<Record<string, plugin.Bundle | string>>({}) // id -> bundle or error
     const [shown, setShown] = useState<string | null>(null)
     const [generation, setGeneration] = useState<Record<string, number>>({}) // bump to reload an iframe
@@ -291,8 +299,31 @@ export default function PluginDock({plugins, sessions, activeId, visible, onHide
     const docs = useMemo(() => Object.fromEntries(
         Object.entries(bundles).map(([id, b]) => [id, typeof b === 'string' ? null : buildDoc(b)])), [bundles])
 
+    const startResize = (e: React.MouseEvent) => {
+        e.preventDefault()
+        const startX = e.clientX
+        const startW = width
+        let latest = startW
+        document.body.classList.add('resizing')
+        const onMove = (ev: MouseEvent) => {
+            const maxW = Math.max(320, Math.min(1200, window.innerWidth - 320))
+            latest = Math.max(240, Math.min(maxW, Math.round(startW + (startX - ev.clientX))))
+            onResize(latest)
+        }
+        const onUp = () => {
+            document.body.classList.remove('resizing')
+            window.removeEventListener('mousemove', onMove)
+            window.removeEventListener('mouseup', onUp)
+            onResizeEnd(latest)
+        }
+        window.addEventListener('mousemove', onMove)
+        window.addEventListener('mouseup', onUp)
+    }
+
     return (
-        <aside className="dock" style={{display: visible ? 'flex' : 'none'}}>
+        <aside className="dock" style={{display: visible ? 'flex' : 'none', width}}>
+            <div className="resize-handle left" title="Drag to resize (double-click to reset)"
+                 onMouseDown={startResize} onDoubleClick={onResetWidth}/>
             <div className="dock-tabs">
                 {plugins.map(p => (
                     <button key={p.id} className={'dock-tab' + (p.id === shown ? ' on' : '')} title={p.description}
@@ -305,7 +336,10 @@ export default function PluginDock({plugins, sessions, activeId, visible, onHide
                 <button className="dock-tool" title="Hide" onClick={onHide}>×</button>
             </div>
             {plugins.length === 0 && (
-                <div className="dock-empty">No plugins enabled. Turn them on under <b>Plugins</b> on the Home tab.</div>
+                <div className="dock-empty">
+                    No plugins enabled. Turn them on in{' '}
+                    <button className="link" onClick={onOpenPluginSettings}>Settings → Plugins</button>.
+                </div>
             )}
             {plugins.map(p => {
                 const b = bundles[p.id]

@@ -230,9 +230,10 @@ function refreshButtons() {
   for (const b of document.querySelectorAll('.chip')) b.disabled = !!busy
 }
 
-// Split an answer into the text to show and its follow-up questions.
+// Split an answer into its thinking block, the text to show and follow-ups.
 function cleanAnswer(text) {
-  let body = fx.llm.stripThinking(text)
+  const {thinking, body: rawBody, thinkingOpen} = fx.llm.splitThinking(text)
+  let body = rawBody
   let ups = []
   const m = body.match(FOLLOW_RE)
   if (m) {
@@ -242,7 +243,7 @@ function cleanAnswer(text) {
     // While streaming, hide a follow-up line that has only partly arrived.
     body = body.replace(/\n[ \t>*_-]*(?:f|fo|fol|foll|follo|follow|follow-?u|follow-?up)\s*$/i, '').trim()
   }
-  return {body, follow: ups}
+  return {thinking, thinkingOpen, body, follow: ups}
 }
 
 // ---------------- rendering ----------------
@@ -283,12 +284,25 @@ function renderMessage(m, isLast) {
     }
     return box
   }
-  const {body, follow} = cleanAnswer(m.text)
+  const {thinking, thinkingOpen, body, follow} = cleanAnswer(m.text)
+  if (thinking || (thinkingOpen && isLast && busy)) {
+    const det = document.createElement('details')
+    det.className = 'thinking'
+    det.open = !!m.thinkOpen
+    det.addEventListener('toggle', () => { m.thinkOpen = det.open })
+    const sum = document.createElement('summary')
+    sum.textContent = thinkingOpen && isLast && busy ? 'Thinking…' : 'Thought'
+    const tb = document.createElement('div')
+    tb.className = 'thinking-body'
+    tb.textContent = thinking || '…'
+    det.append(sum, tb)
+    box.append(det)
+  }
   const content = document.createElement('div')
   content.className = 'md'
   if (body) renderMarkdown(body, content)
-  else if (!m.error) content.innerHTML = '<span class="typing muted">thinking…</span>'
-  box.append(content)
+  else if (!m.error && !thinking && !thinkingOpen) content.innerHTML = '<span class="typing muted">thinking…</span>'
+  if (content.childNodes.length) box.append(content)
   if (m.error) {
     const err = document.createElement('div')
     err.className = 'error'

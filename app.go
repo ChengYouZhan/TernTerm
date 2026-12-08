@@ -305,3 +305,9 @@ func (a *App) SetModuleEnabled(id string, on bool) ([]module.Info, error) {
 	}
 	return a.modules.List(), nil
 }
+
+// --- ui preferences ---
+
+func (a *App) UISettings() config.UIConfig { return a.store.UI() }
+
+func (a *App) SetUISettings(c config.UIConfig) error { return a.store.SetUI(c) }

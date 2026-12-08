@@ -276,6 +276,14 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 	defer resp.Body.Close()
 
 	var text strings.Builder
+	emitDelta := func(d string) {
+		if d == "" {
+			return
+		}
+		text.WriteString(d)
+		c.emit.Emit(EventChunk, Chunk{ID: id, Delta: d})
+	}
+	inReasoning := false
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64*1024), 4<<20)
 	for sc.Scan() {
@@ -291,7 +299,9 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 		var ev struct {
 			Choices []struct {
 				Delta struct {
-					Content string `json:"content"`
+					Content          string `json:"content"`
+					ReasoningContent string `json:"reasoning_content"`
+					Reasoning        string `json:"reasoning"`
 				} `json:"delta"`
 			} `json:"choices"`
 			Error *struct {
@@ -304,11 +314,33 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 		if ev.Error != nil {
 			return text.String(), fmt.Errorf("LLM server: %s", ev.Error.Message)
 		}
-		if len(ev.Choices) > 0 && ev.Choices[0].Delta.Content != "" {
-			d := ev.Choices[0].Delta.Content
-			text.WriteString(d)
-			c.emit.Emit(EventChunk, Chunk{ID: id, Delta: d})
+		if len(ev.Choices) > 0 {
+			delta := ev.Choices[0].Delta
+			// Servers like vLLM, llama.cpp, LM Studio and Ollama send reasoning
+			// tokens in reasoning_content / reasoning rather than inline <think>
+			// tags. Normalize them to <think>...</think> so plugins handle both.
+			reasoning := delta.ReasoningContent
+			if reasoning == "" {
+				reasoning = delta.Reasoning
+			}
+			if reasoning != "" {
+				if !inReasoning {
+					emitDelta("<think>")
+					inReasoning = true
+				}
+				emitDelta(reasoning)
+			}
+			if delta.Content != "" {
+				if inReasoning {
+					emitDelta("</think>")
+					inReasoning = false
+				}
+				emitDelta(delta.Content)
+			}
 		}
+	}
+	if inReasoning {
+		emitDelta("</think>")
 	}
 	if err := sc.Err(); err != nil {
 		return text.String(), err

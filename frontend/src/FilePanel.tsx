@@ -4,6 +4,7 @@ import {EventsOn} from '../wailsjs/runtime/runtime'
 import {sftpfs} from '../wailsjs/go/models'
 import {fmtBytes, Transfer, TransferList} from './Transfers'
 import {apiFor, Entry} from './fileApi'
+import {FileIcon} from './fileIcons'
 
 type Props = {
     fsId: string // SSH tab ID (SFTP) or "adb:<serial>"
@@ -215,7 +216,7 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
                              if (!selected.has(e.path)) setSelected(new Set([e.path]))
                              setMenu({x: ev.clientX, y: ev.clientY, entry: e})
                          }}>
-                        <span className={'icon ' + (e.isDir ? 'dir' : 'file')}>{e.isDir ? '▸' : '·'}</span>
+                        <span className="icon"><FileIcon name={e.name} isDir={e.isDir}/></span>
                         <span className="name">{e.name}{e.isLink && <span className="link">↪</span>}</span>
                         <span className="size">{e.isDir ? '' : fmtSize(e.size)}</span>
                     </div>

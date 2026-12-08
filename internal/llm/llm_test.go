@@ -152,3 +152,20 @@ func TestModelsAndBaseURL(t *testing.T) {
 		t.Error("ftp URL accepted")
 	}
 }
+
+func TestChatStreamsReasoning(t *testing.T) {
+	c, r, _ := newClient(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"step 1\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\" and 2\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Final answer\"}}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	if err := c.Chat(context.Background(), "r2", ChatRequest{Messages: []Message{{"user", "think"}}}); err != nil {
+		t.Fatal(err)
+	}
+	d := waitDone(t, r)
+	if d.Error != "" || d.Text != "<think>step 1 and 2</think>Final answer" {
+		t.Fatalf("done = %+v", d)
+	}
+}
