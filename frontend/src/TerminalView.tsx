@@ -4,6 +4,7 @@ import {FitAddon} from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import {TermClose, TermResize, TermWrite} from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
+import {emitTerminalInput, registerFocus} from './plugins/bus'
 
 function b64ToBytes(b64: string): Uint8Array {
     const bin = atob(b64)
@@ -48,7 +49,9 @@ export default function TerminalView({id, active, localEcho, onExit}: Props) {
         const input = term.onData(d => {
             if (localEcho) term.write(d.replace(/\r/g, '\r\n'))
             TermWrite(id, d).catch(() => {})
+            emitTerminalInput(id, d)
         })
+        const offFocus = registerFocus(id, () => term.focus())
         const resize = term.onResize(({cols, rows}) => { TermResize(id, cols, rows).catch(() => {}) })
 
         const ro = new ResizeObserver(() => {
@@ -62,6 +65,7 @@ export default function TerminalView({id, active, localEcho, onExit}: Props) {
             resize.dispose()
             offData()
             offExit()
+            offFocus()
             term.dispose()
         }
     }, [id])

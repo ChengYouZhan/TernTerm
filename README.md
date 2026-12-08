@@ -45,6 +45,8 @@ internal/
   serialconsole/          模組：Serial Console（baud/parity/stop bits/Enter 換行）
   adb/                    模組：ADB（adb server 協定：track-devices、shell v2、sync 檔案傳輸）
   textfile/               內建編輯器共用的文字處理（換行、BOM、衝突錯誤）
+  plugin/                 模組：插件探索（內建 + 使用者資料夾）、權限、插件資料
+  llm/                    本地 LLM 客戶端（OpenAI 相容 API，串流回覆）
   fakesh/                 測試用：模擬遠端 shell 指令（tar/rm/mkdir/mv/du）
   device/                 設備註冊表 + Serial 埠枚舉（每 2 秒輪詢，有變化才推送）
 frontend/src/
@@ -53,6 +55,9 @@ frontend/src/
   FilePanel.tsx           檔案側欄（SFTP 與 ADB 共用；瀏覽、拖放上傳、右鍵選單、傳輸進度）
   fileApi.ts              檔案面板 API：依 fsId 選 SFTP 或 ADB 後端
   Transfers.tsx           傳輸清單（引擎、進度、備註）
+  plugins/                插件宿主：PluginDock（沙箱 iframe + 權限橋接）、sdk.ts（插件內的 fx API）、設定
+plugins/                  內建插件（嵌入 exe）
+docs/plugins.md           插件開發說明
   EditorTab.tsx           內建 CodeMirror 編輯器分頁（Ctrl+S 存回遠端、衝突提示）
   TerminalView.tsx        xterm.js ↔ 後端 session
 ```
@@ -65,6 +70,7 @@ frontend/src/
 | `term:exit:<id>` | 結束原因 |
 | `devices:changed` | 完整設備清單（僅在變化時送出） |
 | `transfer:update` | 單一傳輸的快照（進度每 150ms 最多一次） |
+| `llm:chunk` / `llm:done` | LLM 串流回覆片段 / 完成（依 request id） |
 | `edit:update` | 外部編輯的狀態（watching / uploading / synced / conflict / error / stopped） |
 
 ### 新增一個模組
@@ -87,4 +93,5 @@ frontend/src/
 - [ ] 之後：rsync over SSH（暫緩）
 - [x] P3：ADB 檔案面板（sync 協定；資料夾走 tar、mkdir/改名/刪除走 shell v2；內建編輯器可直接改裝置上的檔案）
 - [ ] P3：Serial 拔插自動重連、Hex 檢視
-- [ ] P4：Plugin API（wazero WASM / go-plugin）、巨集、Triggers、Port forwarding
+- [x] P4：Plugin API（JS 插件跑在沙箱 iframe、權限同意、本地 LLM 代理；見 docs/plugins.md）
+- [ ] P4：巨集、Triggers、Port forwarding

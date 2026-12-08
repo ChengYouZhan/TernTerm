@@ -21,6 +21,23 @@ type Config struct {
 	Shell string `json:"shell,omitempty"`
 	// SSH holds saved SSH connections. Passwords are never stored here.
 	SSH []SSHProfile `json:"ssh,omitempty"`
+	// Plugins holds each plugin's on/off state and the permissions the user
+	// granted it. Plugins missing from the map are off.
+	Plugins map[string]PluginState `json:"plugins,omitempty"`
+	// LLM is the local language model server used by plugins.
+	LLM LLMConfig `json:"llm"`
+}
+
+type PluginState struct {
+	Enabled bool     `json:"enabled"`
+	Granted []string `json:"granted,omitempty"`
+}
+
+// LLMConfig points at an OpenAI-compatible server (Ollama, LM Studio,
+// llama.cpp, vLLM...). An API key, if any, lives in the secret store.
+type LLMConfig struct {
+	BaseURL string `json:"baseUrl"`
+	Model   string `json:"model"`
 }
 
 type SSHProfile struct {
@@ -130,6 +147,35 @@ func (s *Store) DeleteSSHProfile(id string) error {
 		}
 	}
 	s.cfg.SSH = out
+	return s.saveLocked()
+}
+
+func (s *Store) Plugin(id string) PluginState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Plugins[id]
+}
+
+func (s *Store) SetPlugin(id string, st PluginState) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.Plugins == nil {
+		s.cfg.Plugins = map[string]PluginState{}
+	}
+	s.cfg.Plugins[id] = st
+	return s.saveLocked()
+}
+
+func (s *Store) LLM() LLMConfig {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.LLM
+}
+
+func (s *Store) SetLLM(c LLMConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.LLM = c
 	return s.saveLocked()
 }
 

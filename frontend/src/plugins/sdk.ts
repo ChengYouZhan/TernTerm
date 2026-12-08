@@ -1,0 +1,173 @@
+// The script every plugin iframe gets before its own code: it defines the
+// global `fx` object (the plugin API) on top of postMessage. The iframe is
+// sandboxed (scripts only, opaque origin, no network by CSP), so `fx` is the
+// plugin's only way to reach the app. API reference: docs/plugins.md.
+//
+// Kept as a string: it runs inside the iframe, not in the app.
+
+export const SDK_SOURCE = String.raw`
+(() => {
+  'use strict'
+  const pending = new Map()      // call id -> {resolve, reject}
+  const listeners = new Map()    // event name -> Set<fn>
+  const chats = new Map()        // chat key -> {resolve, reject, onDelta, text}
+  let seq = 0
+
+  window.addEventListener('message', ev => {
+    if (ev.source !== window.parent) return
+    const m = ev.data
+    if (!m || typeof m !== 'object') return
+    if (m.fx === 'reply') {
+      const p = pending.get(m.id)
+      if (!p) return
+      pending.delete(m.id)
+      m.ok ? p.resolve(m.value) : p.reject(new Error(m.error))
+    } else if (m.fx === 'event') {
+      if (m.name === 'llm.chunk' || m.name === 'llm.done') return chatEvent(m.name, m.data)
+      for (const fn of listeners.get(m.name) || []) {
+        try { fn(m.data) } catch (e) { console.error(e) }
+      }
+    }
+  })
+
+  function call(method, ...args) {
+    return new Promise((resolve, reject) => {
+      const id = ++seq
+      pending.set(id, {resolve, reject})
+      window.parent.postMessage({fx: 'call', id, method, args}, '*')
+    })
+  }
+
+  function on(name, fn) {
+    if (!listeners.has(name)) listeners.set(name, new Set())
+    listeners.get(name).add(fn)
+    return () => listeners.get(name).delete(fn)
+  }
+
+  function chatEvent(name, d) {
+    const c = chats.get(d.key)
+    if (!c) return
+    if (name === 'llm.chunk') {
+      c.text += d.delta
+      if (c.onDelta) try { c.onDelta(d.delta, c.text) } catch (e) { console.error(e) }
+      return
+    }
+    chats.delete(d.key)
+    d.error ? c.reject(new Error(d.error)) : c.resolve(d.text)
+  }
+
+  // Drop <think>...</think> blocks some reasoning models put in replies.
+  function stripThinking(s) {
+    return String(s).replace(/<think>[\s\S]*?(<\/think>|$)/g, '').trim()
+  }
+
+  // Pull the first JSON object/array out of a reply (models like to wrap it
+  // in prose or code fences).
+  function parseJSON(s) {
+    s = stripThinking(s)
+    const fence = s.match(/` + "```" + String.raw`(?:json)?\s*([\s\S]*?)` + "```" + String.raw`/)
+    if (fence) s = fence[1]
+    const start = s.search(/[\[{]/)
+    if (start < 0) throw new Error('no JSON in reply')
+    const open = s[start], close = open === '{' ? '}' : ']'
+    let depth = 0, inStr = false, esc = false
+    for (let i = start; i < s.length; i++) {
+      const ch = s[i]
+      if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue }
+      if (ch === '"') inStr = true
+      else if (ch === open) depth++
+      else if (ch === close && --depth === 0) return JSON.parse(s.slice(start, i + 1))
+    }
+    throw new Error('incomplete JSON in reply')
+  }
+
+  // Remove ANSI escape sequences (colors, cursor moves) from terminal output.
+  function stripAnsi(s) {
+    return String(s)
+      .replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, '')
+      .replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '')
+      .replace(/\x1b[()][0-9A-Za-z]/g, '')
+      .replace(/\x1b[=>78DEHM]/g, '')
+  }
+
+  const fx = {
+    plugin: window.__FX_PLUGIN__,
+    terminal: {
+      list: () => call('terminal.list'),
+      active: () => call('terminal.active'),
+      write: (id, text) => call('terminal.write', id, text),
+      onOutput: fn => on('terminal.output', fn),   // {id, data}
+      onInput: fn => on('terminal.input', fn),     // {id, data}
+      onActive: fn => on('terminal.active', fn),   // session or null
+      onSessions: fn => on('terminal.sessions', fn),
+    },
+    llm: {
+      // chat(messages, {onDelta, json, temperature, maxTokens, signal}) -> Promise<string>
+      chat(messages, opts = {}) {
+        const key = 'c' + (++seq)
+        const p = new Promise((resolve, reject) => {
+          chats.set(key, {resolve, reject, onDelta: opts.onDelta, text: ''})
+        })
+        call('llm.chat', key, {
+          messages, json: !!opts.json, temperature: opts.temperature, maxTokens: opts.maxTokens,
+        }).catch(e => chatEvent('llm.done', {key, error: e.message}))
+        if (opts.signal) opts.signal.addEventListener('abort', () => call('llm.cancel', key))
+        return p
+      },
+      settings: () => call('llm.settings'),
+      stripThinking,
+      parseJSON,
+    },
+    storage: {
+      get: async key => (await call('storage.all'))[key],
+      all: () => call('storage.all'),
+      set: (key, value) => call('storage.set', key, value),
+    },
+    clipboard: { write: text => call('clipboard.write', text) },
+    files: { save: (name, content) => call('files.save', name, content) },
+    ui: {
+      notify: text => call('ui.notify', text),
+      openLLMSettings: () => call('ui.openLLMSettings'),
+      focusTerminal: () => call('ui.focusTerminal'),
+    },
+    text: { stripAnsi },
+    on,
+  }
+  Object.freeze(fx.terminal); Object.freeze(fx.llm); Object.freeze(fx.ui)
+  window.fx = fx
+  window.addEventListener('error', e => console.error('[plugin]', e.message))
+})()
+`
+
+// Base styles so plugins look like the app without extra work.
+export const BASE_CSS = `
+:root {
+  --bg: #181a1f; --panel: #1f2228; --border: #2e323a; --hover: #2a2e36;
+  --fg: #d7dae0; --muted: #8a909c; --accent: #5fb3f9; --danger: #ff8a8a; --ok: #4ec98a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--panel); color: var(--fg);
+  font: 13px/1.45 system-ui, -apple-system, "Segoe UI", "Noto Sans TC", sans-serif;
+}
+button {
+  background: var(--hover); color: var(--fg); border: 1px solid var(--border);
+  border-radius: 5px; padding: 4px 10px; font: inherit; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: #2f6fb0; border-color: #2f6fb0; color: #fff; }
+button.primary:hover:not(:disabled) { background: #3a7fc4; color: #fff; }
+button.danger { background: #8a2c2c; border-color: #8a2c2c; color: #fff; }
+input, select, textarea {
+  background: var(--bg); color: var(--fg); border: 1px solid var(--border);
+  border-radius: 5px; padding: 5px 8px; font: inherit;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+pre, code, textarea.code { font-family: "Cascadia Mono", "JetBrains Mono", Consolas, monospace; font-size: 12px; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 5px; }
+.muted { color: var(--muted); }
+`

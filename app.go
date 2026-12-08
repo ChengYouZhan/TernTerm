@@ -2,15 +2,20 @@ package main
 
 import (
 	"context"
+	"encoding/json"
+	"io/fs"
+	"os"
 	"path/filepath"
 
 	"freextern/internal/adb"
 	"freextern/internal/config"
 	"freextern/internal/device"
 	"freextern/internal/events"
+	"freextern/internal/llm"
 	"freextern/internal/localshell"
 	"freextern/internal/module"
 	"freextern/internal/osutil"
+	"freextern/internal/plugin"
 	"freextern/internal/secrets"
 	"freextern/internal/serialconsole"
 	"freextern/internal/sftpfs"
@@ -37,9 +42,11 @@ type App struct {
 	ssh     *sshterm.Module
 	sftp    *sftpfs.Module
 	secrets *secrets.Auto
+	plugins *plugin.Module
+	llm     *llm.Client
 }
 
-func NewApp(store *config.Store) *App {
+func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	emit := &events.Wails{}
 	terms := terminal.NewManager(emit)
 	devices := device.NewRegistry(emit)
@@ -57,8 +64,11 @@ func NewApp(store *config.Store) *App {
 	a.ssh = sshterm.New(terms, store, a.secrets)
 	a.sftp = sftpfs.New(a.ssh, emit)
 	a.sftp.SetOpener(osutil.OpenDefault)
+	a.llm = llm.New(store, a.secrets, emit)
+	a.plugins = plugin.New(bundledPlugins, filepath.Join(store.Dir(), "plugins"), filepath.Join(store.Dir(), "plugin-data"), store)
+	a.plugins.OnStop(a.llm.CancelAll)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sftp, a.serial, a.adb)
+	a.modules.Register(a.local, a.ssh, a.sftp, a.serial, a.adb, a.plugins)
 	return a
 }
 
@@ -218,6 +228,68 @@ func (a *App) SFTPClearFinished()               { a.sftp.ClearFinished() }
 
 // RevealPath shows a downloaded file in the OS file manager.
 func (a *App) RevealPath(p string) error { return osutil.Reveal(p) }
+
+// --- plugins (the UI's plugin host checks permissions before calling these) ---
+
+func (a *App) ListPlugins() []plugin.Info                  { return a.plugins.List() }
+func (a *App) PluginPermissions() map[string]string        { return plugin.Permissions }
+func (a *App) LoadPlugin(id string) (plugin.Bundle, error) { return a.plugins.Load(id) }
+func (a *App) DisablePlugin(id string) error               { return a.plugins.Disable(id) }
+
+// EnablePlugin turns a plugin on with the permissions the user approved.
+func (a *App) EnablePlugin(id string, grant []string) (plugin.Info, error) {
+	return a.plugins.Enable(id, grant)
+}
+
+// OpenPluginFolder opens the folder for the user's own plugins.
+func (a *App) OpenPluginFolder() error {
+	if err := os.MkdirAll(a.plugins.UserDir(), 0o755); err != nil {
+		return err
+	}
+	return osutil.OpenDefault(a.plugins.UserDir())
+}
+
+// PluginStorageGet returns a plugin's saved values as JSON text by key.
+func (a *App) PluginStorageGet(id string) (map[string]json.RawMessage, error) {
+	return a.plugins.StorageGet(id)
+}
+
+// PluginStorageSet saves one JSON value ("null" deletes it).
+func (a *App) PluginStorageSet(id, key, valueJSON string) error {
+	return a.plugins.StorageSet(id, key, json.RawMessage(valueJSON))
+}
+
+// PluginSaveFile lets the user save text a plugin produced (e.g. a script).
+func (a *App) PluginSaveFile(id, name, content string) (string, error) {
+	if err := a.plugins.CheckSave(id); err != nil {
+		return "", err
+	}
+	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: "Save file", DefaultFilename: name})
+	if err != nil || p == "" {
+		return "", err
+	}
+	return p, os.WriteFile(p, []byte(content), 0o644)
+}
+
+// --- local LLM ---
+
+func (a *App) LLMSettings() llm.Settings { return a.llm.Settings() }
+
+func (a *App) SetLLMSettings(s llm.Settings, apiKey string, clearKey bool) error {
+	return a.llm.SetSettings(s, apiKey, clearKey)
+}
+
+func (a *App) LLMModels() ([]string, error) { return a.llm.Models(a.ctx) }
+
+// LLMChat streams a reply as llm:chunk / llm:done events tagged reqID.
+func (a *App) LLMChat(pluginID, reqID string, r llm.ChatRequest) error {
+	if err := a.plugins.CheckLLM(pluginID); err != nil {
+		return err
+	}
+	return a.llm.Chat(a.ctx, reqID, r)
+}
+
+func (a *App) LLMCancel(reqID string) { a.llm.Cancel(reqID) }
 
 // --- devices ---
 

@@ -58,6 +58,30 @@ export function DeleteSSHProfile(arg1) {
   return window['go']['main']['App']['DeleteSSHProfile'](arg1);
 }
 
+export function DisablePlugin(arg1) {
+  return window['go']['main']['App']['DisablePlugin'](arg1);
+}
+
+export function EnablePlugin(arg1, arg2) {
+  return window['go']['main']['App']['EnablePlugin'](arg1, arg2);
+}
+
+export function LLMCancel(arg1) {
+  return window['go']['main']['App']['LLMCancel'](arg1);
+}
+
+export function LLMChat(arg1, arg2, arg3) {
+  return window['go']['main']['App']['LLMChat'](arg1, arg2, arg3);
+}
+
+export function LLMModels() {
+  return window['go']['main']['App']['LLMModels']();
+}
+
+export function LLMSettings() {
+  return window['go']['main']['App']['LLMSettings']();
+}
+
 export function ListDevices() {
   return window['go']['main']['App']['ListDevices']();
 }
@@ -66,8 +90,16 @@ export function ListModules() {
   return window['go']['main']['App']['ListModules']();
 }
 
+export function ListPlugins() {
+  return window['go']['main']['App']['ListPlugins']();
+}
+
 export function ListSSHProfiles() {
   return window['go']['main']['App']['ListSSHProfiles']();
+}
+
+export function LoadPlugin(arg1) {
+  return window['go']['main']['App']['LoadPlugin'](arg1);
 }
 
 export function OpenADBShell(arg1, arg2, arg3) {
@@ -78,8 +110,28 @@ export function OpenLocalShell(arg1, arg2) {
   return window['go']['main']['App']['OpenLocalShell'](arg1, arg2);
 }
 
+export function OpenPluginFolder() {
+  return window['go']['main']['App']['OpenPluginFolder']();
+}
+
 export function OpenSerial(arg1) {
   return window['go']['main']['App']['OpenSerial'](arg1);
+}
+
+export function PluginPermissions() {
+  return window['go']['main']['App']['PluginPermissions']();
+}
+
+export function PluginSaveFile(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PluginSaveFile'](arg1, arg2, arg3);
+}
+
+export function PluginStorageGet(arg1) {
+  return window['go']['main']['App']['PluginStorageGet'](arg1);
+}
+
+export function PluginStorageSet(arg1, arg2, arg3) {
+  return window['go']['main']['App']['PluginStorageSet'](arg1, arg2, arg3);
 }
 
 export function RevealPath(arg1) {
@@ -168,6 +220,10 @@ export function SecretsStatus() {
 
 export function SerialDefaults(arg1) {
   return window['go']['main']['App']['SerialDefaults'](arg1);
+}
+
+export function SetLLMSettings(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SetLLMSettings'](arg1, arg2, arg3);
 }
 
 export function SetModuleEnabled(arg1, arg2) {

@@ -83,6 +83,78 @@ export namespace device {
 
 }
 
+export namespace llm {
+	
+	export class Message {
+	    role: string;
+	    content: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Message(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.role = source["role"];
+	        this.content = source["content"];
+	    }
+	}
+	export class ChatRequest {
+	    messages: Message[];
+	    temperature?: number;
+	    maxTokens?: number;
+	    json?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ChatRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.messages = this.convertValues(source["messages"], Message);
+	        this.temperature = source["temperature"];
+	        this.maxTokens = source["maxTokens"];
+	        this.json = source["json"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	export class Settings {
+	    baseUrl: string;
+	    model: string;
+	    hasKey: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Settings(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.baseUrl = source["baseUrl"];
+	        this.model = source["model"];
+	        this.hasKey = source["hasKey"];
+	    }
+	}
+
+}
+
 export namespace module {
 	
 	export class Info {
@@ -102,6 +174,87 @@ export namespace module {
 	        this.name = source["name"];
 	        this.enabled = source["enabled"];
 	        this.running = source["running"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+
+export namespace plugin {
+	
+	export class Bundle {
+	    id: string;
+	    name: string;
+	    version: string;
+	    description: string;
+	    main: string;
+	    style?: string;
+	    permissions: string[];
+	    icon?: string;
+	    source: string;
+	    enabled: boolean;
+	    granted: string[];
+	    missing?: string[];
+	    error?: string;
+	    script: string;
+	    css: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Bundle(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.version = source["version"];
+	        this.description = source["description"];
+	        this.main = source["main"];
+	        this.style = source["style"];
+	        this.permissions = source["permissions"];
+	        this.icon = source["icon"];
+	        this.source = source["source"];
+	        this.enabled = source["enabled"];
+	        this.granted = source["granted"];
+	        this.missing = source["missing"];
+	        this.error = source["error"];
+	        this.script = source["script"];
+	        this.css = source["css"];
+	    }
+	}
+	export class Info {
+	    id: string;
+	    name: string;
+	    version: string;
+	    description: string;
+	    main: string;
+	    style?: string;
+	    permissions: string[];
+	    icon?: string;
+	    source: string;
+	    enabled: boolean;
+	    granted: string[];
+	    missing?: string[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Info(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.version = source["version"];
+	        this.description = source["description"];
+	        this.main = source["main"];
+	        this.style = source["style"];
+	        this.permissions = source["permissions"];
+	        this.icon = source["icon"];
+	        this.source = source["source"];
+	        this.enabled = source["enabled"];
+	        this.granted = source["granted"];
+	        this.missing = source["missing"];
 	        this.error = source["error"];
 	    }
 	}

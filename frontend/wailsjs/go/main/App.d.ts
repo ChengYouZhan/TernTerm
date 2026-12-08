@@ -3,11 +3,14 @@
 import {adb} from '../models';
 import {textfile} from '../models';
 import {xfer} from '../models';
+import {plugin} from '../models';
+import {llm} from '../models';
 import {device} from '../models';
 import {module} from '../models';
 import {config} from '../models';
 import {terminal} from '../models';
 import {serialconsole} from '../models';
+import {jsontext} from '../models';
 import {sftpfs} from '../models';
 import {sshterm} from '../models';
 import {secrets} from '../models';
@@ -40,17 +43,43 @@ export function ADBWriteText(arg1:string,arg2:textfile.TextFile,arg3:boolean):Pr
 
 export function DeleteSSHProfile(arg1:string):Promise<void>;
 
+export function DisablePlugin(arg1:string):Promise<void>;
+
+export function EnablePlugin(arg1:string,arg2:Array<string>):Promise<plugin.Info>;
+
+export function LLMCancel(arg1:string):Promise<void>;
+
+export function LLMChat(arg1:string,arg2:string,arg3:llm.ChatRequest):Promise<void>;
+
+export function LLMModels():Promise<Array<string>>;
+
+export function LLMSettings():Promise<llm.Settings>;
+
 export function ListDevices():Promise<Array<device.Device>>;
 
 export function ListModules():Promise<Array<module.Info>>;
 
+export function ListPlugins():Promise<Array<plugin.Info>>;
+
 export function ListSSHProfiles():Promise<Array<config.SSHProfile>>;
+
+export function LoadPlugin(arg1:string):Promise<plugin.Bundle>;
 
 export function OpenADBShell(arg1:string,arg2:number,arg3:number):Promise<terminal.Info>;
 
 export function OpenLocalShell(arg1:number,arg2:number):Promise<terminal.Info>;
 
+export function OpenPluginFolder():Promise<void>;
+
 export function OpenSerial(arg1:serialconsole.Options):Promise<terminal.Info>;
+
+export function PluginPermissions():Promise<Record<string, string>>;
+
+export function PluginSaveFile(arg1:string,arg2:string,arg3:string):Promise<string>;
+
+export function PluginStorageGet(arg1:string):Promise<Record<string, jsontext.Value>>;
+
+export function PluginStorageSet(arg1:string,arg2:string,arg3:string):Promise<void>;
 
 export function RevealPath(arg1:string):Promise<void>;
 
@@ -95,6 +124,8 @@ export function SaveSSHProfile(arg1:config.SSHProfile,arg2:string,arg3:boolean):
 export function SecretsStatus():Promise<secrets.Status>;
 
 export function SerialDefaults(arg1:string):Promise<serialconsole.Options>;
+
+export function SetLLMSettings(arg1:llm.Settings,arg2:string,arg3:boolean):Promise<void>;
 
 export function SetModuleEnabled(arg1:string,arg2:boolean):Promise<Array<module.Info>>;
 

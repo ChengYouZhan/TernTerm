@@ -57,6 +57,19 @@ signatures if you need the types before a build.
   default app with auto-upload on save (`sftpfs/external.go`). Both detect
   server-side changes (size + mtime) and ask before overwriting.
 
+## Plugins
+
+- Plugins are JS only (no WASM/Go plugins): a folder with plugin.json +
+  script, run by the UI in `<iframe sandbox="allow-scripts">` (opaque origin)
+  with a CSP that blocks all network. Never add `allow-same-origin`, never
+  relax the CSP, never give plugins a raw passthrough to Wails bindings.
+- Every `fx` call is checked against granted permissions in
+  `frontend/src/plugins/PluginDock.tsx` (and disk-touching calls again in
+  `internal/plugin`). New capabilities need a new permission + docs/plugins.md.
+- LLM access goes through `internal/llm` (OpenAI-compatible, streaming).
+- Bundled plugins live in `plugins/` and are embedded; `FREEXTERN_PLUGINS_DIR`
+  loads them from disk for development.
+
 ## File transfer rules
 
 - SFTP must use pkg/sftp's concurrent reads/writes (plain sequential SFTP is slow).

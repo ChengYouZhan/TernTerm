@@ -1,0 +1,337 @@
+// Package llm talks to a local language model server through the
+// OpenAI-compatible HTTP API (/v1/models, /v1/chat/completions), which
+// Ollama, LM Studio, llama.cpp's server and vLLM all provide.
+//
+// Plugins never reach the network themselves (their iframe has no network
+// access); they ask the host, which calls Chat here. Replies stream back to
+// the UI as "llm:chunk" events and end with one "llm:done" event.
+package llm
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+
+	"freextern/internal/config"
+	"freextern/internal/events"
+	"freextern/internal/secrets"
+)
+
+const (
+	EventChunk = "llm:chunk" // Chunk
+	EventDone  = "llm:done"  // Done
+
+	DefaultBaseURL = "http://localhost:11434/v1" // Ollama
+	secretKey      = "llm:apikey"
+)
+
+type Message struct {
+	Role    string `json:"role"` // system | user | assistant
+	Content string `json:"content"`
+}
+
+type ChatRequest struct {
+	Messages    []Message `json:"messages"`
+	Temperature *float64  `json:"temperature,omitempty"`
+	MaxTokens   int       `json:"maxTokens,omitempty"`
+	// JSON asks the server for a JSON object reply (ignored by servers that
+	// don't support it; prompts should ask for JSON as well).
+	JSON bool `json:"json,omitempty"`
+}
+
+type Chunk struct {
+	ID    string `json:"id"`
+	Delta string `json:"delta"`
+}
+
+type Done struct {
+	ID    string `json:"id"`
+	Text  string `json:"text"`
+	Error string `json:"error,omitempty"`
+}
+
+// Settings is what the UI shows and edits. The API key itself never leaves
+// the backend; HasKey says whether one is stored.
+type Settings struct {
+	BaseURL string `json:"baseUrl"`
+	Model   string `json:"model"`
+	HasKey  bool   `json:"hasKey"`
+}
+
+type Client struct {
+	store   *config.Store
+	secrets secrets.Store
+	emit    events.Emitter
+	http    *http.Client
+
+	mu   sync.Mutex
+	reqs map[string]context.CancelFunc
+}
+
+func New(store *config.Store, sec secrets.Store, emit events.Emitter) *Client {
+	return &Client{store: store, secrets: sec, emit: emit, http: &http.Client{}, reqs: map[string]context.CancelFunc{}}
+}
+
+func (c *Client) Settings() Settings {
+	cfg := c.store.LLM()
+	s := Settings{BaseURL: cfg.BaseURL, Model: cfg.Model}
+	if s.BaseURL == "" {
+		s.BaseURL = DefaultBaseURL
+	}
+	if k, err := c.secrets.Get(secretKey); err == nil && k != "" {
+		s.HasKey = true
+	}
+	return s
+}
+
+// SetSettings saves the server and model. apiKey replaces the stored key
+// when non-empty; clearKey removes it.
+func (c *Client) SetSettings(s Settings, apiKey string, clearKey bool) error {
+	base, err := normalizeBase(s.BaseURL)
+	if err != nil {
+		return err
+	}
+	switch {
+	case clearKey:
+		if err := c.secrets.Delete(secretKey); err != nil && !errors.Is(err, secrets.ErrNotFound) {
+			return err
+		}
+	case apiKey != "":
+		if err := c.secrets.Set(secretKey, apiKey); err != nil {
+			return err
+		}
+	}
+	return c.store.SetLLM(config.LLMConfig{BaseURL: base, Model: strings.TrimSpace(s.Model)})
+}
+
+// normalizeBase accepts "localhost:11434", "http://host:1234" or a full
+// ".../v1" URL and returns the API root ending in /v1 (or the given path).
+func normalizeBase(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return DefaultBaseURL, nil
+	}
+	if !strings.Contains(raw, "://") {
+		raw = "http://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", fmt.Errorf("invalid server URL %q", raw)
+	}
+	u.Path = strings.TrimRight(u.Path, "/")
+	if u.Path == "" {
+		u.Path = "/v1"
+	}
+	u.RawQuery, u.Fragment = "", ""
+	return u.String(), nil
+}
+
+func (c *Client) newRequest(ctx context.Context, method, path string, body any) (*http.Request, error) {
+	s := c.Settings()
+	var r io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+		r = bytes.NewReader(b)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, s.BaseURL+path, r)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if k, err := c.secrets.Get(secretKey); err == nil && k != "" {
+		req.Header.Set("Authorization", "Bearer "+k)
+	}
+	return req, nil
+}
+
+func httpError(resp *http.Response) error {
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
+	var e struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	msg := strings.TrimSpace(string(b))
+	if json.Unmarshal(b, &e) == nil && e.Error.Message != "" {
+		msg = e.Error.Message
+	}
+	return fmt.Errorf("LLM server: %s: %s", resp.Status, msg)
+}
+
+// Models lists the models the server offers.
+func (c *Client) Models(ctx context.Context) ([]string, error) {
+	req, err := c.newRequest(ctx, http.MethodGet, "/models", nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("cannot reach the LLM server at %s (is it running?): %w", c.Settings().BaseURL, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, httpError(resp)
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(out.Data))
+	for _, m := range out.Data {
+		ids = append(ids, m.ID)
+	}
+	return ids, nil
+}
+
+// Chat starts a streamed completion and returns at once; the reply arrives as
+// events tagged with id. A second Chat with the same id cancels the first.
+func (c *Client) Chat(parent context.Context, id string, r ChatRequest) error {
+	if id == "" {
+		return errors.New("missing request id")
+	}
+	if c.Settings().Model == "" {
+		return errors.New("no LLM model selected: open LLM settings and pick one")
+	}
+	ctx, cancel := context.WithCancel(parent)
+	c.mu.Lock()
+	if old := c.reqs[id]; old != nil {
+		old()
+	}
+	c.reqs[id] = cancel
+	c.mu.Unlock()
+	go func() {
+		text, err := c.stream(ctx, id, r)
+		c.mu.Lock()
+		delete(c.reqs, id)
+		c.mu.Unlock()
+		cancel()
+		d := Done{ID: id, Text: text}
+		if err != nil {
+			d.Error = err.Error()
+			if errors.Is(err, context.Canceled) {
+				d.Error = "canceled"
+			}
+		}
+		c.emit.Emit(EventDone, d)
+	}()
+	return nil
+}
+
+func (c *Client) Cancel(id string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if cancel := c.reqs[id]; cancel != nil {
+		cancel()
+	}
+}
+
+// CancelAll stops every running request (plugins module switched off).
+func (c *Client) CancelAll() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, cancel := range c.reqs {
+		cancel()
+	}
+}
+
+func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, error) {
+	body := map[string]any{
+		"model":    c.Settings().Model,
+		"messages": r.Messages,
+		"stream":   true,
+	}
+	if r.Temperature != nil {
+		body["temperature"] = *r.Temperature
+	}
+	if r.MaxTokens > 0 {
+		body["max_tokens"] = r.MaxTokens
+	}
+	if r.JSON {
+		body["response_format"] = map[string]string{"type": "json_object"}
+	}
+	resp, err := c.post(ctx, body)
+	if err != nil && r.JSON && strings.Contains(err.Error(), "response_format") {
+		// Some servers only know json_schema: retry without the hint.
+		delete(body, "response_format")
+		resp, err = c.post(ctx, body)
+	}
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	var text strings.Builder
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 64*1024), 4<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		data, ok := strings.CutPrefix(line, "data:")
+		if !ok {
+			continue
+		}
+		data = strings.TrimSpace(data)
+		if data == "[DONE]" {
+			break
+		}
+		var ev struct {
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+			} `json:"choices"`
+			Error *struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			continue
+		}
+		if ev.Error != nil {
+			return text.String(), fmt.Errorf("LLM server: %s", ev.Error.Message)
+		}
+		if len(ev.Choices) > 0 && ev.Choices[0].Delta.Content != "" {
+			d := ev.Choices[0].Delta.Content
+			text.WriteString(d)
+			c.emit.Emit(EventChunk, Chunk{ID: id, Delta: d})
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return text.String(), err
+	}
+	return text.String(), ctx.Err()
+}
+
+func (c *Client) post(ctx context.Context, body map[string]any) (*http.Response, error) {
+	req, err := c.newRequest(ctx, http.MethodPost, "/chat/completions", body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("cannot reach the LLM server at %s (is it running?): %w", c.Settings().BaseURL, err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		defer resp.Body.Close()
+		return nil, httpError(resp)
+	}
+	return resp, nil
+}

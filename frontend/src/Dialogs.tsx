@@ -8,7 +8,7 @@ import {adbFsId} from './fileApi'
 // fsId: the file panel that goes with the session (SSH: the tab itself, ADB: the device).
 export type Opened = { info: terminal.Info, localEcho?: boolean, fsId?: string }
 
-function Modal({title, onClose, children}: { title: string, onClose: () => void, children: ReactNode }) {
+export function Modal({title, onClose, children}: { title: string, onClose: () => void, children: ReactNode }) {
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
         window.addEventListener('keydown', onKey)
@@ -27,7 +27,7 @@ function Modal({title, onClose, children}: { title: string, onClose: () => void,
     )
 }
 
-function Row({label, children}: { label: string, children: ReactNode }) {
+export function Row({label, children}: { label: string, children: ReactNode }) {
     return <label className="row"><span>{label}</span>{children}</label>
 }
 

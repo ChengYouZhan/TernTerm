@@ -5,11 +5,13 @@ import EditorTab from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import {apiFor} from './fileApi'
+import PluginDock from './plugins/PluginDock'
+import {LLMSettingsDialog, PluginsSection} from './plugins/PluginSettings'
 import {
-    DeleteSSHProfile, ListDevices, ListModules, ListSSHProfiles, OpenLocalShell, SetModuleEnabled,
+    DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, OpenLocalShell, SetModuleEnabled,
 } from '../wailsjs/go/main/App'
 import {EventsOn, OnFileDrop, OnFileDropOff} from '../wailsjs/runtime/runtime'
-import {config, device, module} from '../wailsjs/go/models'
+import {config, device, module, plugin} from '../wailsjs/go/models'
 
 // A tab is either a terminal session (local/ssh/serial/adb) or an editor for a
 // remote file; editors belong to the file panel (fsId, in sessionId) they
@@ -30,6 +32,7 @@ type DialogState =
     | { type: 'serial', dev: device.Device }
     | { type: 'adb', dev: device.Device }
     | { type: 'ssh', profile?: config.SSHProfile }
+    | { type: 'llm' }
     | null
 
 let editorSeq = 0
@@ -42,16 +45,30 @@ export default function App() {
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
     const [dialog, setDialog] = useState<DialogState>(null)
     const [error, setError] = useState<string>('')
+    const [plugins, setPlugins] = useState<plugin.Info[]>([])
+    const [dockOpen, setDockOpen] = useState(false)
+    const [toast, setToast] = useState('')
+    // The terminal plugins treat as "current": the active tab if it is a
+    // terminal, else the last terminal that was active.
+    const [lastTerm, setLastTerm] = useState<string | null>(null)
 
     const loadProfiles = useCallback(() => { ListSSHProfiles().then(p => setProfiles(p ?? [])) }, [])
+    const loadPlugins = useCallback(() => { ListPlugins().then(p => setPlugins(p ?? [])) }, [])
 
     useEffect(() => {
         ListDevices().then(d => setDevices(d ?? []))
         ListModules().then(setModules)
         loadProfiles()
+        loadPlugins()
         // Pushed by the Go device registry whenever a device appears/disappears.
         return EventsOn('devices:changed', (list: device.Device[]) => setDevices(list ?? []))
-    }, [loadProfiles])
+    }, [loadProfiles, loadPlugins])
+
+    useEffect(() => {
+        if (!toast) return
+        const t = setTimeout(() => setToast(''), 5000)
+        return () => clearTimeout(t)
+    }, [toast])
 
     // Files dragged from the OS onto a file panel are uploaded to the folder
     // it shows. The panel element carries its fsId and folder as data-*.
@@ -116,6 +133,7 @@ export default function App() {
     const toggleModule = async (m: module.Info) => {
         try {
             setModules(await SetModuleEnabled(m.id, !m.enabled))
+            loadPlugins()
         } catch (e) {
             setError(String(e))
         }
@@ -131,6 +149,13 @@ export default function App() {
     const adb = devices.filter(d => d.kind === 'adb')
     const enabled = (id: string) => modules.find(m => m.id === id)?.enabled ?? false
     const activeTab = tabs.find(t => t.id === active)
+    useEffect(() => {
+        if (activeTab && activeTab.kind !== 'editor') setLastTerm(activeTab.id)
+    }, [activeTab])
+    const termTabs = tabs.filter(t => t.kind !== 'editor')
+    const currentTerm = termTabs.some(t => t.id === lastTerm) ? lastTerm : null
+    const pluginsOn = enabled('plugins')
+    const activePlugins = pluginsOn ? plugins.filter(p => p.enabled) : []
     // One file panel per SSH tab (needs the SFTP module) and per ADB device
     // with an open shell (needs the ADB module).
     const panels = new Map<string, string>() // fsId -> title
@@ -208,6 +233,11 @@ export default function App() {
                         </section>
                     )}
 
+                    {pluginsOn && (
+                        <PluginsSection plugins={plugins} onChange={loadPlugins} onError={setError}
+                                        onOpenLLMSettings={() => setDialog({type: 'llm'})}/>
+                    )}
+
                     <section className="modules">
                         <h3>Modules</h3>
                         {modules.map(m => (
@@ -236,6 +266,13 @@ export default function App() {
                             <button className="close" onClick={e => { e.stopPropagation(); closeTab(t.id) }}>×</button>
                         </div>
                     ))}
+                    <span className="tabs-spacer"/>
+                    {pluginsOn && (
+                        <button className={'tab-tool' + (dockOpen ? ' on' : '')} title="Show or hide the plugin panel"
+                                onClick={() => setDockOpen(o => !o)}>
+                            🧩 Plugins{activePlugins.length ? ` (${activePlugins.length})` : ''}
+                        </button>
+                    )}
                 </div>
                 {error && <div className="error" onClick={() => setError('')}>{error}</div>}
                 <div className="terms">
@@ -254,10 +291,20 @@ export default function App() {
                         : <TerminalView key={t.id} id={t.id} active={t.id === active} localEcho={t.localEcho} onExit={onExit}/>
                     )}
                 </div>
+                {toast && <div className="toast" onClick={() => setToast('')}>{toast}</div>}
             </main>
+
+            {pluginsOn && (
+                <PluginDock plugins={activePlugins} visible={dockOpen} onHide={() => setDockOpen(false)}
+                            sessions={termTabs.map(t => ({id: t.id, kind: t.kind, title: t.title, exited: t.exited}))}
+                            activeId={currentTerm}
+                            onOpenLLMSettings={() => setDialog({type: 'llm'})}
+                            notify={setToast}/>
+            )}
 
             {dialog?.type === 'serial' && <SerialDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'adb' && <ADBDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
+            {dialog?.type === 'llm' && <LLMSettingsDialog onClose={() => setDialog(null)}/>}
             {dialog?.type === 'ssh' && <SSHDialog profile={dialog.profile} onOpen={addTab} onSaved={loadProfiles} onClose={() => setDialog(null)}/>}
         </div>
     )

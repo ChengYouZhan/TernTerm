@@ -2,7 +2,9 @@ package main
 
 import (
 	"embed"
+	"io/fs"
 	"log"
+	"os"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -14,12 +16,28 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+// The plugins shipped with the app (see internal/plugin).
+//
+//go:embed all:plugins
+var bundledPlugins embed.FS
+
+// pluginsFS is the bundled plugin folder. FREEXTERN_PLUGINS_DIR points it at
+// a folder on disk instead, so plugin edits show up on reload during
+// development without rebuilding the exe.
+func pluginsFS() fs.FS {
+	if dir := os.Getenv("FREEXTERN_PLUGINS_DIR"); dir != "" {
+		return os.DirFS(dir)
+	}
+	sub, _ := fs.Sub(bundledPlugins, "plugins")
+	return sub
+}
+
 func main() {
 	store, err := config.Open()
 	if err != nil {
 		log.Fatalf("config: %v", err)
 	}
-	app := NewApp(store)
+	app := NewApp(store, pluginsFS())
 
 	err = wails.Run(&options.App{
 		Title:     "FreeXtern",
