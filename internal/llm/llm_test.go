@@ -188,3 +188,18 @@ func TestChatThinkOption(t *testing.T) {
 		t.Fatalf("request body = %v", got)
 	}
 }
+
+func TestChatTruncatedInThinking(t *testing.T) {
+	c, r, _ := newClient(t, func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning_content\":\"still thinking...\"},\"finish_reason\":\"length\"}]}\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	if err := c.Chat(context.Background(), "t2", ChatRequest{Messages: []Message{{"user", "hi"}}}); err != nil {
+		t.Fatal(err)
+	}
+	d := waitDone(t, r)
+	if !strings.Contains(d.Error, "token limit") {
+		t.Fatalf("expected token limit error, got %+v", d)
+	}
+}

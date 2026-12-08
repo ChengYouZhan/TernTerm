@@ -18,6 +18,7 @@ import {EventsOn} from '../../wailsjs/runtime/runtime'
 import {plugin} from '../../wailsjs/go/models'
 import {BASE_CSS, SDK_SOURCE} from './sdk'
 import {focusTerminal, onTerminalInput, readTerminal} from './bus'
+import {useI18n} from '../i18n'
 
 export type Session = { id: string, kind: string, title: string, exited: boolean }
 
@@ -84,6 +85,7 @@ export default function PluginDock({
     plugins, sessions, activeId, visible, fontSize, width, onResize, onResizeEnd, onResetWidth,
     onWheelZoom, onHide, onOpenLLMSettings, onOpenPluginSettings, notify,
 }: Props) {
+    const {t} = useI18n()
     const [bundles, setBundles] = useState<Record<string, plugin.Bundle | string>>({}) // id -> bundle or error
     const [shown, setShown] = useState<string | null>(null)
     const [generation, setGeneration] = useState<Record<string, number>>({}) // bump to reload an iframe
@@ -344,13 +346,13 @@ export default function PluginDock({
                     </button>
                 ))}
                 <span className="tabs-spacer"/>
-                {shown && <button className="dock-tool" title="Reload plugin" onClick={() => reload(shown)}>⟳</button>}
-                <button className="dock-tool" title="Hide" onClick={onHide}>×</button>
+                {shown && <button className="dock-tool" title={t('plugins.reload')} onClick={() => reload(shown)}>⟳</button>}
+                <button className="dock-tool" title={t('plugins.hide')} onClick={onHide}>×</button>
             </div>
             {plugins.length === 0 && (
                 <div className="dock-empty">
-                    No plugins enabled. Turn them on in{' '}
-                    <button className="link" onClick={onOpenPluginSettings}>Settings → Plugins</button>.
+                    {t('plugins.dockEmpty')}{' '}
+                    <button className="link" onClick={onOpenPluginSettings}>{t('plugins.dockEmptyLink')}</button>.
                 </div>
             )}
             {plugins.map(p => {

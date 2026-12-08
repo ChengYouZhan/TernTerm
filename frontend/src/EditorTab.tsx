@@ -25,6 +25,7 @@ import {toml} from '@codemirror/legacy-modes/mode/toml'
 import {dockerFile} from '@codemirror/legacy-modes/mode/dockerfile'
 import {lua} from '@codemirror/legacy-modes/mode/lua'
 import {apiFor, TextFile} from './fileApi'
+import {useI18n} from './i18n'
 
 // Picks syntax highlighting from the file name.
 function languageFor(path: string): Extension {
@@ -74,6 +75,7 @@ type Props = {
 // Built-in editor for a remote text file. Ctrl+S saves straight to the server;
 // if someone changed the server copy meanwhile, it asks before overwriting.
 export default function EditorTab({tabId, sessionId, path, visible, focused, style, onFocus, onRegisterActions, onDirty}: Props) {
+    const {t} = useI18n()
     const host = useRef<HTMLDivElement>(null)
     const view = useRef<EditorView | null>(null)
     const wrapComp = useRef(new Compartment())
@@ -235,30 +237,30 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, sty
     return (
         <div className="editor" onMouseDown={onFocus} style={{...style, display: visible ? 'flex' : 'none'}}>
             <div className="editor-toolbar">
-                <button onClick={() => save()} disabled={!dirty} title="Save (Ctrl+S)">Save</button>
+                <button onClick={() => save()} disabled={!dirty} title="Ctrl+S">{t('ed.save')}</button>
                 <span className="sep"/>
-                <button onClick={() => runCmd(undo)} title="Undo (Ctrl+Z)">Undo</button>
-                <button onClick={() => runCmd(redo)} title="Redo (Ctrl+Y)">Redo</button>
+                <button onClick={() => runCmd(undo)} title="Ctrl+Z">{t('ed.undo')}</button>
+                <button onClick={() => runCmd(redo)} title="Ctrl+Y">{t('ed.redo')}</button>
                 <span className="sep"/>
-                <button onClick={cutSel} title="Cut (Ctrl+X)">Cut</button>
-                <button onClick={copySel} title="Copy (Ctrl+C)">Copy</button>
-                <button onClick={pasteClip} title="Paste (Ctrl+V)">Paste</button>
-                <button onClick={() => runCmd(selectAll)} title="Select All (Ctrl+A)">Select All</button>
+                <button onClick={cutSel} title="Ctrl+X">{t('ed.cut')}</button>
+                <button onClick={copySel} title="Ctrl+C">{t('ed.copy')}</button>
+                <button onClick={pasteClip} title="Ctrl+V">{t('ed.paste')}</button>
+                <button onClick={() => runCmd(selectAll)} title="Ctrl+A">{t('ed.selectAll')}</button>
                 <span className="sep"/>
-                <button onClick={() => runCmd(openSearchPanel)} title="Find & Replace (Ctrl+F)">Find / Replace</button>
-                <button onClick={() => runCmd(gotoLine)} title="Go to Line (Alt+G)">Go to Line</button>
+                <button onClick={() => runCmd(openSearchPanel)} title="Ctrl+F">{t('ed.findReplace')}</button>
+                <button onClick={() => runCmd(gotoLine)} title="Alt+G">{t('ed.gotoLine')}</button>
                 <span className="sep"/>
-                <button onClick={() => runCmd(toggleComment)} title="Toggle Comment (Ctrl+/)">Comment</button>
-                <button onClick={() => runCmd(indentLess)} title="Outdent (Shift+Tab)">Outdent</button>
-                <button onClick={() => runCmd(indentMore)} title="Indent (Tab)">Indent</button>
-                <button className={wrap ? 'on' : ''} onClick={toggleWrap} title="Toggle Word Wrap">Word Wrap</button>
+                <button onClick={() => runCmd(toggleComment)} title="Ctrl+/">{t('ed.comment')}</button>
+                <button onClick={() => runCmd(indentLess)} title="Shift+Tab">{t('ed.outdent')}</button>
+                <button onClick={() => runCmd(indentMore)} title="Tab">{t('ed.indent')}</button>
+                <button className={wrap ? 'on' : ''} onClick={toggleWrap}>{t('ed.wordWrap')}</button>
             </div>
             {conflict && (
                 <div className="editor-bar warn">
-                    The file changed on the server since you opened it.
-                    <button onClick={() => save(true)}>Overwrite server copy</button>
-                    <button onClick={reload}>Load server copy</button>
-                    <button onClick={() => setConflict(false)}>Cancel</button>
+                    {t('ed.conflict')}
+                    <button onClick={() => save(true)}>{t('ed.overwrite')}</button>
+                    <button onClick={reload}>{t('ed.loadServer')}</button>
+                    <button onClick={() => setConflict(false)}>{t('llm.cancel')}</button>
                 </div>
             )}
             {error && (
@@ -270,11 +272,11 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, sty
             <div className="editor-host" ref={host}/>
             <div className="editor-status">
                 <span className="path" title={path}>{path}</span>
-                <span>{status || (dirty ? 'Modified — Ctrl+S to save' : 'No changes')}</span>
+                <span>{status || (dirty ? t('ed.modified') : t('ed.noChanges'))}</span>
                 {info && <span>{info.crlf ? 'CRLF' : 'LF'}</span>}
                 {info && <span>UTF-8{info.bom ? ' BOM' : ''}</span>}
-                <button onClick={reload} title="Reload from server">⟳</button>
-                <button onClick={() => save()} disabled={!dirty}>Save</button>
+                <button onClick={reload} title={t('ed.reloadTip')}>⟳</button>
+                <button onClick={() => save()} disabled={!dirty}>{t('ed.save')}</button>
             </div>
         </div>
     )

@@ -5,6 +5,7 @@ import {sftpfs} from '../wailsjs/go/models'
 import {fmtBytes, Transfer, TransferList} from './Transfers'
 import {apiFor, Entry} from './fileApi'
 import {FileIcon} from './fileIcons'
+import {useI18n} from './i18n'
 
 type Props = {
     fsId: string // SSH tab ID (SFTP) or "adb:<serial>"
@@ -52,6 +53,7 @@ function fmtTime(sec: number): string {
 // the OS onto it are uploaded to the current folder (see App's OnFileDrop
 // handler, which reads data-fs-id / data-fs-cwd).
 export default function FilePanel({fsId, title, visible, onEdit}: Props) {
+    const {t} = useI18n()
     const api = useMemo(() => apiFor(fsId), [fsId])
     const sessionId = fsId
     const [cwd, setCwd] = useState('')
@@ -164,12 +166,12 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
     const selectedPaths = () => selected.size ? [...selected] : []
 
     const mkdir = () => {
-        const name = prompt('New folder name')
+        const name = prompt(t('file.newFolderPrompt'))
         if (name) run(async () => { await api.mkdir(join(cwd, name)); await load(cwd) })
     }
 
     const rename = (e: Entry) => {
-        const name = prompt('Rename to', e.name)
+        const name = prompt(t('file.renamePrompt'), e.name)
         if (name && name !== e.name) run(async () => { await api.rename(e.path, join(parent(e.path), name)); await load(cwd) })
     }
 
@@ -189,14 +191,14 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
              data-fs-id={fsId} data-fs-cwd={cwd}>
             <div className="sftp-title" title={title}>{title}</div>
             <div className="sftp-toolbar">
-                <button title="Up" onClick={() => load(parent(cwd))}>↑</button>
-                <button title="Home" onClick={() => api.home().then(load)}>⌂</button>
-                <button title="Refresh" onClick={() => load(cwd)}>⟳</button>
-                <button title="New folder" onClick={mkdir}>+📁</button>
-                <button title="Upload files" onClick={() => run(() => api.uploadPick(cwd))}>⇧</button>
-                <button title="Download selected" disabled={!selected.size}
+                <button title={t('file.up')} onClick={() => load(parent(cwd))}>↑</button>
+                <button title={t('file.home')} onClick={() => api.home().then(load)}>⌂</button>
+                <button title={t('file.refresh')} onClick={() => load(cwd)}>⟳</button>
+                <button title={t('file.newFolder')} onClick={mkdir}>+📁</button>
+                <button title={t('file.upload')} onClick={() => run(() => api.uploadPick(cwd))}>⇧</button>
+                <button title={t('file.download')} disabled={!selected.size}
                         onClick={() => run(() => api.downloadPick(selectedPaths()))}>⇩</button>
-                <button title="Delete selected" disabled={!selected.size} onClick={() => remove(selectedPaths())}>🗑</button>
+                <button title={t('file.delete')} disabled={!selected.size} onClick={() => remove(selectedPaths())}>🗑</button>
             </div>
             <form onSubmit={e => { e.preventDefault(); load(pathInput.trim() || '/') }}>
                 <input className="sftp-path" value={pathInput} onChange={e => setPathInput(e.target.value)} spellCheck={false}/>
@@ -204,7 +206,7 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
             {error && <div className="sftp-error" onClick={() => setError('')}>{error}</div>}
             <div className={'sftp-list' + (loading ? ' loading' : '')}
                  onContextMenu={e => e.preventDefault()}>
-                {entries.length === 0 && !loading && !error && <div className="empty">Empty folder</div>}
+                {entries.length === 0 && !loading && !error && <div className="empty">{t('file.empty')}</div>}
                 {entries.map(e => (
                     <div key={e.path}
                          className={'sftp-row' + (selected.has(e.path) ? ' selected' : '')}
@@ -222,11 +224,11 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
                     </div>
                 ))}
             </div>
-            <div className="sftp-hint">Drop files here to upload</div>
+            <div className="sftp-hint">{t('file.dropHint')}</div>
 
             {edits.length > 0 && (
                 <div className="xfers">
-                    <div className="xfers-head"><span>Editing in external app</span></div>
+                    <div className="xfers-head"><span>{t('file.externalHead')}</span></div>
                     {edits.map(e => (
                         <div key={e.id} className={'xfer edit-' + e.state} title={e.error || e.localPath}>
                             <div className="xfer-line">
@@ -255,14 +257,14 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
 
             {menu && (
                 <div className="menu" style={{left: menu.x, top: menu.y}}>
-                    {menu.entry.isDir && <div onClick={() => load(menu.entry.path)}>Open</div>}
-                    {!menu.entry.isDir && <div onClick={() => onEdit(sessionId, menu.entry.path)}>Edit</div>}
-                    {!menu.entry.isDir && api.editExternal && <div onClick={() => editExternal(menu.entry.path)}>Edit in external app</div>}
+                    {menu.entry.isDir && <div onClick={() => load(menu.entry.path)}>{t('file.open')}</div>}
+                    {!menu.entry.isDir && <div onClick={() => onEdit(sessionId, menu.entry.path)}>{t('file.edit')}</div>}
+                    {!menu.entry.isDir && api.editExternal && <div onClick={() => editExternal(menu.entry.path)}>{t('file.editExternal')}</div>}
                     {!menu.entry.isDir && <div className="sep"/>}
-                    <div onClick={() => run(() => api.downloadPick(selectedPaths().length ? selectedPaths() : [menu.entry.path]))}>Download…</div>
-                    <div onClick={() => rename(menu.entry)}>Rename…</div>
-                    <div onClick={() => navigator.clipboard.writeText(menu.entry.path)}>Copy path</div>
-                    <div className="danger" onClick={() => remove(selectedPaths().length ? selectedPaths() : [menu.entry.path])}>Delete…</div>
+                    <div onClick={() => run(() => api.downloadPick(selectedPaths().length ? selectedPaths() : [menu.entry.path]))}>{t('file.downloadMenu')}</div>
+                    <div onClick={() => rename(menu.entry)}>{t('file.renameMenu')}</div>
+                    <div onClick={() => navigator.clipboard.writeText(menu.entry.path)}>{t('file.copyPath')}</div>
+                    <div className="danger" onClick={() => remove(selectedPaths().length ? selectedPaths() : [menu.entry.path])}>{t('file.deleteMenu')}</div>
                 </div>
             )}
         </div>

@@ -33,9 +33,10 @@ type Config struct {
 // UIConfig stores user-adjustable UI preferences. Zero values fall back to
 // built-in defaults in Store.UI().
 type UIConfig struct {
-	FontSize     int `json:"fontSize,omitempty"`
-	DockWidth    int `json:"dockWidth,omitempty"`
-	SidebarWidth int `json:"sidebarWidth,omitempty"`
+	FontSize     int    `json:"fontSize,omitempty"`
+	DockWidth    int    `json:"dockWidth,omitempty"`
+	SidebarWidth int    `json:"sidebarWidth,omitempty"`
+	Language     string `json:"language,omitempty"`
 }
 
 const (
@@ -219,6 +220,7 @@ func (s *Store) UI() UIConfig {
 		FontSize:     clampInt(s.cfg.UI.FontSize, MinFontSize, MaxFontSize, DefaultFontSize),
 		DockWidth:    clampInt(s.cfg.UI.DockWidth, 240, 1200, DefaultDockWidth),
 		SidebarWidth: clampInt(s.cfg.UI.SidebarWidth, 180, 640, DefaultSidebarWidth),
+		Language:     s.cfg.UI.Language,
 	}
 }
 
@@ -229,6 +231,7 @@ func (s *Store) SetUI(c UIConfig) error {
 		FontSize:     clampInt(c.FontSize, MinFontSize, MaxFontSize, DefaultFontSize),
 		DockWidth:    clampInt(c.DockWidth, 240, 1200, DefaultDockWidth),
 		SidebarWidth: clampInt(c.SidebarWidth, 180, 640, DefaultSidebarWidth),
+		Language:     c.Language,
 	}
 	return s.saveLocked()
 }

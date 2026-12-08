@@ -359,6 +359,15 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 		flush(false)
 	}
 	inReasoning := false
+	finishReason := ""
+	var graceTimer *time.Timer
+	stopGrace := func() {
+		if graceTimer != nil {
+			graceTimer.Stop()
+		}
+	}
+	defer stopGrace()
+
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64*1024), 4<<20)
 	for sc.Scan() {
@@ -381,6 +390,7 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 					ReasoningContent string `json:"reasoning_content"`
 					Reasoning        string `json:"reasoning"`
 				} `json:"delta"`
+				FinishReason string `json:"finish_reason"`
 			} `json:"choices"`
 			Error *struct {
 				Message string `json:"message"`
@@ -394,7 +404,8 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 			return text.String(), fmt.Errorf("LLM server: %s", ev.Error.Message)
 		}
 		if len(ev.Choices) > 0 {
-			delta := ev.Choices[0].Delta
+			ch := ev.Choices[0]
+			delta := ch.Delta
 			// Servers like vLLM, llama.cpp, LM Studio and Ollama send reasoning
 			// tokens in reasoning_content / reasoning rather than inline <think>
 			// tags. Normalize them to <think>...</think> so plugins handle both.
@@ -416,8 +427,18 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 				}
 				emitDelta(delta.Content)
 			}
+			if ch.FinishReason != "" {
+				finishReason = ch.FinishReason
+				// Some local servers emit finish_reason without closing the
+				// HTTP stream or sending data: [DONE]. Close after a short
+				// grace period so the UI never hangs after thinking finishes.
+				if graceTimer == nil {
+					graceTimer = time.AfterFunc(2*time.Second, func() { resp.Body.Close() })
+				}
+			}
 		}
 	}
+	wasTruncatedInThink := inReasoning && finishReason == "length"
 	if inReasoning && ctx.Err() == nil {
 		emitDelta("</think>")
 	}
@@ -425,7 +446,11 @@ func (c *Client) stream(ctx context.Context, id string, r ChatRequest) (string, 
 	if ctx.Err() != nil {
 		return text.String(), ctx.Err()
 	}
-	if err := sc.Err(); err != nil {
+	if wasTruncatedInThink {
+		return text.String(), errors.New("model hit its token limit while thinking — try setting Thinking to Low or Off")
+	}
+	// If graceTimer closed resp.Body after finish_reason, treat it as normal EOF.
+	if err := sc.Err(); err != nil && finishReason == "" {
 		return text.String(), err
 	}
 	return text.String(), nil

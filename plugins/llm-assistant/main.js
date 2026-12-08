@@ -322,6 +322,7 @@ function renderMessage(m, isLast) {
   content.className = 'md'
   if (body) renderMarkdown(body, content)
   else if (!m.error && !thinking && !thinkingOpen) content.innerHTML = '<span class="typing muted">thinking…</span>'
+  else if (!m.error && thinking && (!isLast || !busy)) content.innerHTML = '<span class="muted">(No final answer after thinking — try setting Thinking to Low or Off.)</span>'
   if (content.childNodes.length) box.append(content)
   if (m.error) {
     const err = document.createElement('div')

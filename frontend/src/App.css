@@ -9,26 +9,81 @@
 .menubar {
     display: flex;
     align-items: center;
-    height: 28px;
+    height: 32px;
     flex-shrink: 0;
     background: var(--panel);
     border-bottom: 1px solid var(--border);
-    padding: 0 8px;
+    padding: 0 0 0 10px;
     gap: 2px;
     font-size: 12px;
     z-index: 25;
+    --wails-draggable: drag;
 }
 
 .menubar-brand {
     font-weight: 700;
     color: var(--accent);
-    padding: 0 10px 0 4px;
+    padding: 0 10px 0 2px;
     margin-right: 4px;
     border-right: 1px solid var(--border);
     letter-spacing: .02em;
+    --wails-draggable: drag;
 }
 
-.menubar-item { position: relative; }
+.menubar-item { position: relative; --wails-draggable: no-drag; }
+
+.menubar-drag {
+    flex: 1;
+    height: 100%;
+    --wails-draggable: drag;
+}
+
+.menubar-right {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    --wails-draggable: no-drag;
+}
+
+.menubar-plugin-btn {
+    background: none;
+    border: none;
+    border-left: 1px solid var(--border);
+    color: var(--muted);
+    padding: 0 12px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.menubar-plugin-btn:hover { background: var(--hover); color: var(--fg); }
+.menubar-plugin-btn.on { color: var(--accent); background: var(--bg); }
+
+.win-controls {
+    display: flex;
+    align-items: stretch;
+    height: 100%;
+    border-left: 1px solid var(--border);
+}
+
+.win-btn {
+    width: 42px;
+    height: 100%;
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.win-btn:hover { background: var(--hover); color: var(--fg); }
+.win-btn.close { font-size: 16px; }
+.win-btn.close:hover { background: #c42b1c; color: #fff; }
 
 .menubar-btn {
     background: none;
@@ -749,4 +804,15 @@ button.link:hover { text-decoration: underline; }
 .font-control button:hover:not(:disabled), .settings-btn:hover { border-color: var(--accent); color: var(--accent); }
 .font-control button:disabled { opacity: .4; cursor: not-allowed; }
 .font-value { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; font-size: 13px; }
+.settings-select {
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 5px 10px;
+    font: inherit;
+    font-size: 13px;
+    min-width: 180px;
+}
+.settings-select:focus { outline: none; border-color: var(--accent); }
 .check { display: flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }

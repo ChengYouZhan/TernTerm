@@ -59,6 +59,7 @@ export namespace config {
 	    fontSize?: number;
 	    dockWidth?: number;
 	    sidebarWidth?: number;
+	    language?: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new UIConfig(source);
@@ -69,6 +70,7 @@ export namespace config {
 	        this.fontSize = source["fontSize"];
 	        this.dockWidth = source["dockWidth"];
 	        this.sidebarWidth = source["sidebarWidth"];
+	        this.language = source["language"];
 	    }
 	}
 

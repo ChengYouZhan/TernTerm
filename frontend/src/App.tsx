@@ -1,4 +1,4 @@
-import {CSSProperties, useCallback, useEffect, useRef, useState} from 'react'
+import {CSSProperties, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import './App.css'
 import TerminalView, {closeSession} from './TerminalView'
 import EditorTab, {EditorAction} from './EditorTab'
@@ -8,6 +8,7 @@ import {apiFor} from './fileApi'
 import PluginDock from './plugins/PluginDock'
 import MenuBar from './MenuBar'
 import SettingsDialog, {DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, SettingsTab} from './SettingsDialog'
+import {createTranslator, detectLang, I18nContext, Lang} from './i18n'
 import {
     DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, OpenLocalShell,
     SetModuleEnabled, SetUISettings, UISettings,
@@ -73,14 +74,16 @@ export default function App() {
     const [wheelZoom, setWheelZoom] = useState(() => localStorage.getItem('fx:wheelZoom') !== 'false')
     const [dockWidth, setDockWidth] = useState(DEFAULT_DOCK_WIDTH)
     const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH)
+    const [lang, setLang] = useState<Lang>(() => detectLang())
+    const t = useMemo(() => createTranslator(lang), [lang])
     // The terminal plugins treat as "current": the focused pane's active tab
     // if it is a terminal, else the last terminal that was focused.
     const [lastTerm, setLastTerm] = useState<string | null>(null)
 
     const mainRef = useRef<HTMLElement>(null)
     const editorActions = useRef(new Map<string, (a: EditorAction) => void>())
-    const uiRef = useRef({fontSize, dockWidth, sidebarWidth, wheelZoom})
-    uiRef.current = {fontSize, dockWidth, sidebarWidth, wheelZoom}
+    const uiRef = useRef({fontSize, dockWidth, sidebarWidth, wheelZoom, language: lang})
+    uiRef.current = {fontSize, dockWidth, sidebarWidth, wheelZoom, language: lang}
 
     const registerEditorActions = useCallback((tabId: string, handler: ((a: EditorAction) => void) | null) => {
         if (handler) editorActions.current.set(tabId, handler)
@@ -92,9 +95,14 @@ export default function App() {
         localStorage.setItem('fx:wheelZoom', String(on))
     }, [])
 
-    const persistUI = useCallback((next: { fontSize: number, dockWidth: number, sidebarWidth: number }) => {
+    const persistUI = useCallback((next: { fontSize: number, dockWidth: number, sidebarWidth: number, language?: string }) => {
         SetUISettings(next as config.UIConfig).catch(() => {})
     }, [])
+
+    const applyLang = useCallback((nextLang: Lang) => {
+        setLang(nextLang)
+        persistUI({...uiRef.current, language: nextLang})
+    }, [persistUI])
 
     const applyFontSize = useCallback((nextSize: number) => {
         const clamped = clampFont(nextSize)
@@ -121,6 +129,7 @@ export default function App() {
             if (u?.fontSize) setFontSize(clampFont(u.fontSize))
             if (u?.dockWidth) setDockWidth(u.dockWidth)
             if (u?.sidebarWidth) setSidebarWidth(u.sidebarWidth)
+            if (u?.language) setLang(detectLang(u.language))
         }).catch(() => {})
         // Pushed by the Go device registry whenever a device appears/disappears.
         return EventsOn('devices:changed', (list: device.Device[]) => setDevices(list ?? []))
@@ -255,7 +264,7 @@ export default function App() {
         // Closing the last session of a file panel also closes its editors.
         const lastOfPanel = tab.fsId && !tabs.some(x => x.id !== id && x.fsId === tab.fsId && !x.exited)
         const closing = tabs.filter(x => x.id === id || (lastOfPanel && x.kind === 'editor' && x.sessionId === tab.fsId))
-        if (closing.some(x => x.dirty) && !confirm('Close and discard unsaved changes?')) return
+        if (closing.some(x => x.dirty) && !confirm(t('tab.discardConfirm'))) return
         if (tab.kind !== 'editor') closeSession(id)
         const rest = tabs.filter(x => !closing.includes(x))
         setTabs(rest)
@@ -296,7 +305,7 @@ export default function App() {
     }
 
     const deleteProfile = async (p: config.SSHProfile) => {
-        if (!confirm(`Remove saved session "${p.name}"?`)) return
+        if (!confirm(t('ssh.removeConfirm', {name: p.name}))) return
         await DeleteSSHProfile(p.id)
         loadProfiles()
     }
@@ -395,63 +404,57 @@ export default function App() {
                 {pane === 0 && (
                     <div className={'tab home' + (activeId === null ? ' active' : '')}
                          onClick={() => activateTab(null, 0)}
-                         title="Back to the session list">
-                        ⌂ Home
+                         title={t('home.tabTip')}>
+                        ⌂ {t('home.tab')}
                     </div>
                 )}
-                {list.map(t => (
-                    <div key={t.id}
+                {list.map(tab => (
+                    <div key={tab.id}
                          draggable
-                         className={'tab' + (t.id === activeId ? ' active' : '') + (t.exited ? ' exited' : '') +
-                             (dragOverTab === t.id ? ' drag-over' : '')}
-                         onClick={() => activateTab(t.id, pane)}
+                         className={'tab' + (tab.id === activeId ? ' active' : '') + (tab.exited ? ' exited' : '') +
+                             (dragOverTab === tab.id ? ' drag-over' : '')}
+                         onClick={() => activateTab(tab.id, pane)}
                          onContextMenu={e => {
                              e.preventDefault()
-                             setTabMenu({x: e.clientX, y: e.clientY, tabId: t.id})
+                             setTabMenu({x: e.clientX, y: e.clientY, tabId: tab.id})
                          }}
                          onDragStart={e => {
-                             setDragTab(t.id)
+                             setDragTab(tab.id)
                              e.dataTransfer.effectAllowed = 'move'
-                             e.dataTransfer.setData('text/plain', t.id)
+                             e.dataTransfer.setData('text/plain', tab.id)
                          }}
                          onDragOver={e => {
-                             if (!dragTab || dragTab === t.id) return
+                             if (!dragTab || dragTab === tab.id) return
                              e.preventDefault()
                              e.stopPropagation()
-                             setDragOverTab(t.id)
+                             setDragOverTab(tab.id)
                          }}
-                         onDragLeave={() => { if (dragOverTab === t.id) setDragOverTab(null) }}
+                         onDragLeave={() => { if (dragOverTab === tab.id) setDragOverTab(null) }}
                          onDrop={e => {
                              e.preventDefault()
                              e.stopPropagation()
-                             if (dragTab && dragTab !== t.id) moveTab(dragTab, pane, t.id)
+                             if (dragTab && dragTab !== tab.id) moveTab(dragTab, pane, tab.id)
                              setDragTab(null); setDragOverTab(null); setDragOverSplit(false)
                          }}
                          onDragEnd={() => { setDragTab(null); setDragOverTab(null); setDragOverSplit(false) }}
-                         title={t.path ?? t.title}>
-                        <span className={'kind kind-' + t.kind}>{t.kind === 'editor' ? 'edit' : t.kind}</span>
-                        {t.title}
-                        {t.dirty && <span className="dirty" title="Unsaved changes">●</span>}
-                        <button className="close" onClick={e => { e.stopPropagation(); closeTab(t.id) }}>×</button>
+                         title={tab.path ?? tab.title}>
+                        <span className={'kind kind-' + tab.kind}>{tab.kind === 'editor' ? 'edit' : tab.kind}</span>
+                        {tab.title}
+                        {tab.dirty && <span className="dirty" title={t('tab.unsaved')}>●</span>}
+                        <button className="close" onClick={e => { e.stopPropagation(); closeTab(tab.id) }}>×</button>
                     </div>
                 ))}
                 <span className="tabs-spacer"/>
                 {pane === 0 && activeId !== null && (
-                    <button className="tab-tool" title="Move active tab to right split pane"
+                    <button className="tab-tool" title={t('tab.splitRight')}
                             onClick={e => { e.stopPropagation(); moveTab(activeId, 1) }}>
                         ◫
                     </button>
                 )}
                 {pane === 1 && activeId !== null && (
-                    <button className="tab-tool" title="Move active tab back to left pane"
+                    <button className="tab-tool" title={t('tab.splitLeft')}
                             onClick={e => { e.stopPropagation(); moveTab(activeId, 0) }}>
                         ◧
-                    </button>
-                )}
-                {((!isSplit && pane === 0) || (isSplit && pane === 1)) && pluginsOn && (
-                    <button className={'tab-tool' + (dockOpen ? ' on' : '')} title="Show or hide the plugin panel"
-                            onClick={e => { e.stopPropagation(); setDockOpen(o => !o) }}>
-                        🧩 Plugins{activePlugins.length ? ` (${activePlugins.length})` : ''}
                     </button>
                 )}
             </div>
@@ -461,6 +464,7 @@ export default function App() {
     const menuTab = tabMenu ? tabs.find(t => t.id === tabMenu.tabId) ?? null : null
 
     return (
+        <I18nContext.Provider value={{lang, setLang: applyLang, t}}>
         <div className="app-shell">
             <MenuBar
                 canLocal={enabled('localshell')}
@@ -469,6 +473,7 @@ export default function App() {
                 canSplit={focusedTab !== null}
                 editorFocused={focusedTab?.kind === 'editor'}
                 pluginsEnabled={pluginsOn}
+                activePluginCount={activePlugins.length}
                 dockOpen={dockOpen}
                 fontSize={fontSize}
                 wheelZoom={wheelZoom}
@@ -494,20 +499,20 @@ export default function App() {
 
                     <div className="home-pane" style={{display: shownPanel ? 'none' : 'flex'}}>
                         <section>
-                            <h3>Sessions</h3>
-                            <button className="action" disabled={!enabled('localshell')} onClick={openLocal}>+ Local shell</button>
-                            <button className="action" disabled={!enabled('ssh')} onClick={() => setDialog({type: 'ssh'})}>+ SSH…</button>
+                            <h3>{t('home.sessions')}</h3>
+                            <button className="action" disabled={!enabled('localshell')} onClick={openLocal}>{t('home.localShell')}</button>
+                            <button className="action" disabled={!enabled('ssh')} onClick={() => setDialog({type: 'ssh'})}>{t('home.ssh')}</button>
                         </section>
 
                         {enabled('ssh') && profiles.length > 0 && (
                             <section>
-                                <h3>Saved SSH <span className="count">{profiles.length}</span></h3>
+                                <h3>{t('home.savedSSH')} <span className="count">{profiles.length}</span></h3>
                                 {profiles.map(p => (
                                     <div className="device clickable" key={p.id} title={`${p.user}@${p.host}:${p.port}`}
                                          onClick={() => setDialog({type: 'ssh', profile: p})}>
                                         <span className="dot ssh"/>
                                         <span className="grow">{p.name}</span>
-                                        <button className="close small" title="Remove"
+                                        <button className="close small" title={t('home.remove')}
                                                 onClick={e => { e.stopPropagation(); deleteProfile(p) }}>×</button>
                                     </div>
                                 ))}
@@ -516,10 +521,10 @@ export default function App() {
 
                         {enabled('serial') && (
                             <section>
-                                <h3>Serial <span className="count">{serial.length}</span></h3>
-                                {serial.length === 0 && <div className="empty">No serial ports</div>}
+                                <h3>{t('home.serial')} <span className="count">{serial.length}</span></h3>
+                                {serial.length === 0 && <div className="empty">{t('home.noSerial')}</div>}
                                 {serial.map(d => (
-                                    <div className="device clickable" key={d.id} title="Click to connect"
+                                    <div className="device clickable" key={d.id} title={t('home.clickConnect')}
                                          onClick={() => setDialog({type: 'serial', dev: d})}>
                                         <span className="dot ok"/><span className="grow">{d.name}</span>
                                     </div>
@@ -529,10 +534,10 @@ export default function App() {
 
                         {enabled('adb') && (
                             <section>
-                                <h3>ADB <span className="count">{adb.length}</span></h3>
-                                {adb.length === 0 && <div className="empty">No devices (is adb server running?)</div>}
+                                <h3>{t('home.adb')} <span className="count">{adb.length}</span></h3>
+                                {adb.length === 0 && <div className="empty">{t('home.noADB')}</div>}
                                 {adb.map(d => (
-                                    <div className="device clickable" key={d.id} title="Click for options"
+                                    <div className="device clickable" key={d.id} title={t('home.clickOptions')}
                                          onClick={() => setDialog({type: 'adb', dev: d})}>
                                         <span className={'dot ' + (d.state === 'device' ? 'ok' : 'warn')}/>
                                         <span className="grow">{d.name}</span>
@@ -543,7 +548,7 @@ export default function App() {
                         )}
                     </div>
 
-                    <div className="resize-handle right" title="Drag to resize (double-click to reset)"
+                    <div className="resize-handle right" title={t('resize.tip')}
                          onMouseDown={startSidebarResize}
                          onDoubleClick={() => {
                              setSidebarWidth(DEFAULT_SIDEBAR_WIDTH)
@@ -561,10 +566,10 @@ export default function App() {
                     <div className="terms">
                         {activePane[0] === null && (
                             <div className="welcome" style={paneStyleFor(0)} onMouseDown={() => setFocusedPane(0)}>
-                                <p>Open a session, or click a device on the left.</p>
+                                <p>{t('home.welcome')}</p>
                                 <div className="welcome-actions">
-                                    <button className="action" disabled={!enabled('localshell')} onClick={openLocal}>+ Local shell</button>
-                                    <button className="action" disabled={!enabled('ssh')} onClick={() => setDialog({type: 'ssh'})}>+ SSH…</button>
+                                    <button className="action" disabled={!enabled('localshell')} onClick={openLocal}>{t('home.localShell')}</button>
+                                    <button className="action" disabled={!enabled('ssh')} onClick={() => setDialog({type: 'ssh'})}>{t('home.ssh')}</button>
                                 </div>
                             </div>
                         )}
@@ -587,7 +592,7 @@ export default function App() {
                         })}
                         {isSplit && (
                             <div className="split-divider" style={{left: `calc(${splitPct}% - 2px)`}}
-                                 title="Drag to resize split (double-click to reset 50/50)"
+                                 title={t('split.tip')}
                                  onMouseDown={startSplitResize}
                                  onDoubleClick={() => setSplitPct(50)}/>
                         )}
@@ -600,7 +605,7 @@ export default function App() {
                                      if (dragTab) moveTab(dragTab, 1)
                                      setDragTab(null); setDragOverTab(null); setDragOverSplit(false)
                                  }}>
-                                Drop here to split right
+                                {t('tab.dropSplit')}
                             </div>
                         )}
                     </div>
@@ -628,10 +633,10 @@ export default function App() {
             {menuTab && tabMenu && (
                 <div className="menu" style={{left: tabMenu.x, top: tabMenu.y}}>
                     <div onClick={() => moveTab(menuTab.id, menuTab.pane === 0 ? 1 : 0)}>
-                        {menuTab.pane === 0 ? 'Move to Right Pane' : 'Move to Left Pane'}
+                        {menuTab.pane === 0 ? t('tab.moveRight') : t('tab.moveLeft')}
                     </div>
                     <div className="sep"/>
-                    <div className="danger" onClick={() => closeTab(menuTab.id)}>Close Tab</div>
+                    <div className="danger" onClick={() => closeTab(menuTab.id)}>{t('tab.close')}</div>
                 </div>
             )}
 
@@ -658,5 +663,6 @@ export default function App() {
                 />
             )}
         </div>
+        </I18nContext.Provider>
     )
 }

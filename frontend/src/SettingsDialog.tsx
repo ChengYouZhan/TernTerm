@@ -1,6 +1,7 @@
 import {useEffect, useState} from 'react'
 import {module, plugin} from '../wailsjs/go/models'
 import {LLMSettingsPanel, PluginsPanel} from './plugins/PluginSettings'
+import {Lang, LANG_LABELS, useI18n} from './i18n'
 
 export type SettingsTab = 'appearance' | 'modules' | 'plugins' | 'llm'
 
@@ -26,18 +27,12 @@ type Props = {
     onClose: () => void
 }
 
-const TABS: { id: SettingsTab, label: string }[] = [
-    {id: 'appearance', label: 'Appearance'},
-    {id: 'modules', label: 'Modules'},
-    {id: 'plugins', label: 'Plugins'},
-    {id: 'llm', label: 'Local LLM'},
-]
-
 export default function SettingsDialog({
     initialTab, fontSize, wheelZoom, sidebarWidth, dockWidth,
     modules, plugins, pluginsEnabled,
     onFontSizeChange, onWheelZoomChange, onResetLayout, onToggleModule, onPluginsChange, onError, onClose,
 }: Props) {
+    const {lang, setLang, t} = useI18n()
     const [tab, setTab] = useState<SettingsTab>(initialTab)
 
     useEffect(() => { setTab(initialTab) }, [initialTab])
@@ -48,26 +43,43 @@ export default function SettingsDialog({
         return () => window.removeEventListener('keydown', onKey)
     }, [onClose])
 
+    const tabs: { id: SettingsTab, label: string }[] = [
+        {id: 'appearance', label: t('settings.tab.appearance')},
+        {id: 'modules', label: t('settings.tab.modules')},
+        {id: 'plugins', label: t('settings.tab.plugins')},
+        {id: 'llm', label: t('settings.tab.llm')},
+    ]
+
     return (
         <div className="backdrop" onMouseDown={onClose}>
             <div className="modal modal-settings" onMouseDown={e => e.stopPropagation()}>
                 <div className="modal-head">
-                    <span>Settings</span>
+                    <span>{t('settings.title')}</span>
                     <button className="close" onClick={onClose}>×</button>
                 </div>
                 <div className="settings-body">
                     <nav className="settings-nav">
-                        {TABS.map(t => (
-                            <button key={t.id} className={'settings-nav-btn' + (tab === t.id ? ' active' : '')}
-                                    onClick={() => setTab(t.id)}>
-                                {t.label}
+                        {tabs.map(x => (
+                            <button key={x.id} className={'settings-nav-btn' + (tab === x.id ? ' active' : '')}
+                                    onClick={() => setTab(x.id)}>
+                                {x.label}
                             </button>
                         ))}
                     </nav>
                     <div className="settings-pane">
                         {tab === 'appearance' && (
                             <div className="settings-section">
-                                <h4>Terminal &amp; Editor Font Size</h4>
+                                <h4>{t('settings.language')}</h4>
+                                <div className="font-control">
+                                    <select className="settings-select" value={lang}
+                                            onChange={e => setLang(e.target.value as Lang)}>
+                                        {(Object.entries(LANG_LABELS) as [Lang, string][]).map(([k, label]) => (
+                                            <option key={k} value={k}>{label}</option>
+                                        ))}
+                                    </select>
+                                </div>
+
+                                <h4 style={{marginTop: 8}}>{t('settings.fontSize')}</h4>
                                 <div className="font-control">
                                     <button onClick={() => onFontSizeChange(fontSize - 1)}
                                             disabled={fontSize <= MIN_FONT_SIZE}>−
@@ -79,32 +91,28 @@ export default function SettingsDialog({
                                     </button>
                                     <span className="font-value">{fontSize} px</span>
                                     <button onClick={() => onFontSizeChange(DEFAULT_FONT_SIZE)}
-                                            disabled={fontSize === DEFAULT_FONT_SIZE}>Reset
+                                            disabled={fontSize === DEFAULT_FONT_SIZE}>{t('settings.reset')}
                                     </button>
                                 </div>
-                                <div className="hint">
-                                    Applies to terminals, editor, file list and plugins. Shortcuts: <code>Ctrl +</code> / <code>Ctrl -</code> to resize, <code>Ctrl 0</code> to reset.
-                                </div>
+                                <div className="hint">{t('settings.fontHint')}</div>
                                 <label className="check">
                                     <input type="checkbox" checked={wheelZoom} onChange={e => onWheelZoomChange(e.target.checked)}/>
-                                    Allow <code>Ctrl + Mouse Wheel</code> to adjust font size
+                                    {t('settings.wheelZoom')}
                                 </label>
 
-                                <h4 style={{marginTop: 12}}>Panel Widths</h4>
+                                <h4 style={{marginTop: 8}}>{t('settings.panelWidths')}</h4>
                                 <div className="hint">
-                                    Sidebar: {sidebarWidth}px · Plugin panel: {dockWidth}px. Drag the divider edges to resize, or double-click a divider to reset.
+                                    {t('settings.panelWidthsHint', {sidebar: sidebarWidth, dock: dockWidth})}
                                 </div>
                                 <div>
-                                    <button className="settings-btn" onClick={onResetLayout}>Reset panel widths</button>
+                                    <button className="settings-btn" onClick={onResetLayout}>{t('settings.resetWidths')}</button>
                                 </div>
                             </div>
                         )}
 
                         {tab === 'modules' && (
                             <div className="settings-section">
-                                <div className="hint">
-                                    Disabled modules do not run in the background. Switching a module off closes its open sessions.
-                                </div>
+                                <div className="hint">{t('settings.modulesHint')}</div>
                                 <div className="settings-list">
                                     {modules.map(m => (
                                         <label className="settings-item" key={m.id} title={m.error || ''}>
@@ -128,11 +136,9 @@ export default function SettingsDialog({
                                 <PluginsPanel plugins={plugins} onChange={onPluginsChange} onError={onError}/>
                             ) : (
                                 <div className="settings-section">
-                                    <div className="hint">
-                                        The <b>Plugins</b> module is currently turned off. Enable it in the <b>Modules</b> tab to manage plugins.
-                                    </div>
+                                    <div className="hint">{t('settings.pluginsOff')}</div>
                                     <div>
-                                        <button className="settings-btn" onClick={() => setTab('modules')}>Open Modules</button>
+                                        <button className="settings-btn" onClick={() => setTab('modules')}>{t('settings.openModules')}</button>
                                     </div>
                                 </div>
                             )
