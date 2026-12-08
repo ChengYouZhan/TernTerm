@@ -4,6 +4,7 @@ import {
 } from '../wailsjs/go/main/App'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
 import {adbFsId} from './fileApi'
+import {useI18n} from './i18n'
 
 // fsId: the file panel that goes with the session (SSH: the tab itself, ADB: the device).
 export type Opened = { info: terminal.Info, localEcho?: boolean, fsId?: string }
@@ -151,9 +152,16 @@ export function ADBDialog({dev, onOpen, onClose}: {
 
 // ---------------- SSH ----------------
 
+const CLOUDFLARE_PROXY_CMD = 'cloudflared access ssh --hostname %h'
+
 export function SSHDialog({profile, onOpen, onSaved, onClose}: {
     profile?: config.SSHProfile, onOpen: (o: Opened) => void, onSaved: () => void, onClose: () => void
 }) {
+    const {t} = useI18n()
+    const initProxy = profile?.proxyCommand ?? ''
+    const initMode: 'none' | 'cloudflare' | 'custom' =
+        !initProxy ? 'none' : initProxy === CLOUDFLARE_PROXY_CMD ? 'cloudflare' : 'custom'
+
     const [host, setHost] = useState(profile?.host ?? '')
     const [port, setPort] = useState(profile?.port || 22)
     const [user, setUser] = useState(profile?.user ?? '')
@@ -161,6 +169,8 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
     const [password, setPassword] = useState('')
     const [keyPath, setKeyPath] = useState(profile?.keyPath ?? '')
     const [passphrase, setPassphrase] = useState('')
+    const [proxyMode, setProxyMode] = useState<'none' | 'cloudflare' | 'custom'>(initMode)
+    const [proxyCmd, setProxyCmd] = useState(initMode === 'custom' ? initProxy : '')
     const [save, setSave] = useState(!profile)
     // Remember the password in the OS keychain (on by default; keeps an existing one).
     const [remember, setRemember] = useState(profile ? !!profile.hasPassword : true)
@@ -186,9 +196,15 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                     return
                 }
             }
+            const displayName = name.trim() || host.trim()
+            const effectiveProxy =
+                proxyMode === 'cloudflare' ? CLOUDFLARE_PROXY_CMD :
+                proxyMode === 'custom' ? proxyCmd.trim() : ''
             const res = await SSHConnect({
                 profileId: hasSaved && remember ? profile!.id : '',
+                name: displayName,
                 host: host.trim(), port, user: user.trim(), auth, password, keyPath: keyPath.trim(), passphrase,
+                proxyCommand: effectiveProxy,
                 acceptHostKey, replaceHostKey, cols: 80, rows: 24,
             } as sshterm.Options)
             if (res.hostKey) {
@@ -197,8 +213,9 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
             }
             if (save || profile) {
                 await SaveSSHProfile({
-                    id: profile?.id ?? '', name: name.trim() || `${user.trim()}@${host.trim()}`,
+                    id: profile?.id ?? '', name: displayName,
                     host: host.trim(), port, user: user.trim(), auth, keyPath: keyPath.trim(),
+                    proxyCommand: effectiveProxy,
                 } as config.SSHProfile, auth === 'password' ? password : '', auth === 'password' && remember)
                 onSaved()
             }
@@ -293,6 +310,7 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
     return (
         <Modal title={profile ? `SSH — ${profile.name}` : 'New SSH session'} onClose={onClose}>
             <form className="form" onSubmit={e => { e.preventDefault(); connect() }}>
+                <Row label="Name"><input value={name} onChange={e => setName(e.target.value)} placeholder={host.trim() || 'optional (defaults to host)'}/></Row>
                 <Row label="Host"><input autoFocus={!profile} value={host} onChange={e => setHost(e.target.value)} placeholder="192.168.1.10"/></Row>
                 <Row label="Port"><input type="number" value={port} onChange={e => setPort(+e.target.value)}/></Row>
                 <Row label="User"><input value={user} onChange={e => setUser(e.target.value)} placeholder="root"/></Row>
@@ -312,10 +330,24 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                     <Row label="Key file"><input value={keyPath} onChange={e => setKeyPath(e.target.value)} placeholder="default: ~/.ssh/id_ed25519, id_rsa"/></Row>
                     <Row label="Passphrase"><input type="password" value={passphrase} onChange={e => setPassphrase(e.target.value)} placeholder="if the key has one"/></Row>
                 </>)}
+                <Row label={t('ssh.proxy')}>
+                    <select value={proxyMode} onChange={e => setProxyMode(e.target.value as 'none' | 'cloudflare' | 'custom')}>
+                        <option value="none">{t('ssh.proxyNone')}</option>
+                        <option value="cloudflare">{t('ssh.proxyCloudflare')}</option>
+                        <option value="custom">{t('ssh.proxyCustom')}</option>
+                    </select>
+                </Row>
+                {proxyMode === 'cloudflare' && <div className="hint">{t('ssh.proxyCFHint')}</div>}
+                {proxyMode === 'custom' && (<>
+                    <Row label={t('ssh.proxyCmd')}>
+                        <input value={proxyCmd} onChange={e => setProxyCmd(e.target.value)} spellCheck={false}
+                               placeholder="cloudflared access ssh --hostname %h"/>
+                    </Row>
+                    <div className="hint">{t('ssh.proxyCustomHint')}</div>
+                </>)}
                 {!profile && (
                     <div className="checks">
                         <label><input type="checkbox" checked={save} onChange={e => setSave(e.target.checked)}/> Save to sidebar</label>
-                        {save && <input className="inline" value={name} onChange={e => setName(e.target.value)} placeholder="name (optional)"/>}
                     </div>
                 )}
                 {(save || profile) && auth === 'password' && (

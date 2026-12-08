@@ -31,6 +31,8 @@ type Options struct {
 	// ProfileID, when set and Password is empty, uses the password saved in
 	// the OS keychain for that profile.
 	ProfileID  string `json:"profileId"`
+	// Name is the optional display title for the tab and file panel; empty defaults to Host.
+	Name       string `json:"name,omitempty"`
 	Host       string `json:"host"`
 	Port       int    `json:"port"`
 	User       string `json:"user"`
@@ -38,6 +40,9 @@ type Options struct {
 	Password   string `json:"password"`
 	KeyPath    string `json:"keyPath"` // empty = try ~/.ssh/id_ed25519, id_ecdsa, id_rsa
 	Passphrase string `json:"passphrase"`
+	// ProxyCommand, when non-empty, launches a local command whose stdin/stdout
+	// carry the SSH connection (e.g. "cloudflared access ssh --hostname %h").
+	ProxyCommand string `json:"proxyCommand,omitempty"`
 	// AcceptHostKey is the SHA256 fingerprint the user agreed to trust after
 	// a HostKeyPrompt. It is only used when the host is not yet known.
 	AcceptHostKey string `json:"acceptHostKey"`
@@ -157,12 +162,22 @@ func (m *Module) Connect(o Options) (ConnectResult, error) {
 		Timeout:         10 * time.Second,
 	}
 
-	var d net.Dialer
-	dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	raw, err := d.DialContext(dctx, "tcp", addr)
-	cancel()
-	if err != nil {
-		return ConnectResult{}, err
+	var raw net.Conn
+	var proxy *proxyConn
+	if pc := strings.TrimSpace(o.ProxyCommand); pc != "" {
+		proxy, err = dialProxyCommand(ctx, pc, o.Host, o.Port)
+		if err != nil {
+			return ConnectResult{}, err
+		}
+		raw = proxy
+	} else {
+		var d net.Dialer
+		dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		raw, err = d.DialContext(dctx, "tcp", addr)
+		cancel()
+		if err != nil {
+			return ConnectResult{}, err
+		}
 	}
 	sc, chans, reqs, err := ssh.NewClientConn(raw, addr, cfg)
 	if err != nil {
@@ -170,6 +185,11 @@ func (m *Module) Connect(o Options) (ConnectResult, error) {
 		var hk *hostKeyError
 		if errors.As(err, &hk) {
 			return ConnectResult{HostKey: &hk.prompt}, nil
+		}
+		if proxy != nil {
+			if msg := proxy.Stderr(); msg != "" {
+				return ConnectResult{}, fmt.Errorf("%w (proxy stderr: %s)", err, msg)
+			}
 		}
 		return ConnectResult{}, err
 	}
@@ -180,7 +200,11 @@ func (m *Module) Connect(o Options) (ConnectResult, error) {
 		client.Close()
 		return ConnectResult{}, err
 	}
-	info := m.terms.Attach(Kind, o.User+"@"+o.Host, be)
+	title := strings.TrimSpace(o.Name)
+	if title == "" {
+		title = o.Host
+	}
+	info := m.terms.Attach(Kind, title, be)
 	m.mu.Lock()
 	m.clients[info.ID] = client
 	m.mu.Unlock()

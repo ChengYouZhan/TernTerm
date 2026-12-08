@@ -37,6 +37,7 @@ export namespace config {
 	    user: string;
 	    auth: string;
 	    keyPath?: string;
+	    proxyCommand?: string;
 	    hasPassword?: boolean;
 	
 	    static createFrom(source: any = {}) {
@@ -52,6 +53,7 @@ export namespace config {
 	        this.user = source["user"];
 	        this.auth = source["auth"];
 	        this.keyPath = source["keyPath"];
+	        this.proxyCommand = source["proxyCommand"];
 	        this.hasPassword = source["hasPassword"];
 	    }
 	}
@@ -449,6 +451,7 @@ export namespace sshterm {
 	
 	export class Options {
 	    profileId: string;
+	    name?: string;
 	    host: string;
 	    port: number;
 	    user: string;
@@ -456,6 +459,7 @@ export namespace sshterm {
 	    password: string;
 	    keyPath: string;
 	    passphrase: string;
+	    proxyCommand?: string;
 	    acceptHostKey: string;
 	    replaceHostKey: string;
 	    cols: number;
@@ -468,6 +472,7 @@ export namespace sshterm {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.profileId = source["profileId"];
+	        this.name = source["name"];
 	        this.host = source["host"];
 	        this.port = source["port"];
 	        this.user = source["user"];
@@ -475,6 +480,7 @@ export namespace sshterm {
 	        this.password = source["password"];
 	        this.keyPath = source["keyPath"];
 	        this.passphrase = source["passphrase"];
+	        this.proxyCommand = source["proxyCommand"];
 	        this.acceptHostKey = source["acceptHostKey"];
 	        this.replaceHostKey = source["replaceHostKey"];
 	        this.cols = source["cols"];

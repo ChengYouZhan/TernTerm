@@ -70,6 +70,9 @@ type SSHProfile struct {
 	User    string `json:"user"`
 	Auth    string `json:"auth"` // password | key
 	KeyPath string `json:"keyPath,omitempty"`
+	// ProxyCommand, when non-empty, runs a local command whose stdin/stdout
+	// carry the SSH stream (e.g. "cloudflared access ssh --hostname %h").
+	ProxyCommand string `json:"proxyCommand,omitempty"`
 	// HasPassword says a password for this profile is in the OS keychain.
 	HasPassword bool `json:"hasPassword,omitempty"`
 }
