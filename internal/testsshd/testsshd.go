@@ -30,7 +30,13 @@ type Config struct {
 	Shell ShellFunc
 	// HostKey is the server's key; nil = a new random key.
 	HostKey ssh.Signer
+	// Exec handles "exec" requests and returns the exit status; nil = every
+	// command fails with 127 ("not found").
+	Exec ExecFunc
 }
+
+// ExecFunc runs one command for an "exec" request.
+type ExecFunc func(cmd string, stdin io.Reader, stdout, stderr io.Writer) int
 
 type Server struct {
 	ln      net.Listener
@@ -163,10 +169,18 @@ func serveSession(ch ssh.Channel, reqs <-chan *ssh.Request, cfg Config) {
 				}
 			}()
 		case "exec":
-			// Lets callers probe for tools (e.g. "command -v rsync"): always "not found".
+			var p struct{ Cmd string }
+			ssh.Unmarshal(r.Payload, &p)
 			r.Reply(true, nil)
-			ch.SendRequest("exit-status", false, ssh.Marshal(struct{ C uint32 }{127}))
-			ch.Close()
+			go func() {
+				code := 127
+				if cfg.Exec != nil {
+					code = cfg.Exec(p.Cmd, ch, ch, ch.Stderr())
+				}
+				ch.CloseWrite()
+				ch.SendRequest("exit-status", false, ssh.Marshal(struct{ C uint32 }{uint32(code)}))
+				ch.Close()
+			}()
 		default:
 			r.Reply(false, nil)
 		}

@@ -1,11 +1,12 @@
 import {useCallback, useEffect, useRef, useState} from 'react'
 import {
-    RevealPath, SFTPCancelTransfer, SFTPClearFinished, SFTPDownloadPick, SFTPEditExternal, SFTPExternalEdits,
+    SFTPCancelTransfer, SFTPClearFinished, SFTPDownloadPick, SFTPEditExternal, SFTPExternalEdits,
     SFTPHome, SFTPList, SFTPMkdir, SFTPRemove, SFTPRename, SFTPResolveExternal, SFTPStopExternal, SFTPTransfers,
     SFTPUploadPick,
 } from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {sftpfs} from '../wailsjs/go/models'
+import {fmtBytes, Transfer, TransferList} from './Transfers'
 
 type Props = {
     sessionId: string
@@ -41,13 +42,7 @@ function join(dir: string, name: string): string {
     return dir.endsWith('/') ? dir + name : dir + '/' + name
 }
 
-export function fmtSize(n: number): string {
-    if (n < 1024) return n + ' B'
-    const u = ['KB', 'MB', 'GB', 'TB']
-    let v = n / 1024, i = 0
-    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++ }
-    return v.toFixed(v < 10 ? 1 : 0) + ' ' + u[i]
-}
+export const fmtSize = fmtBytes
 
 function fmtTime(sec: number): string {
     const d = new Date(sec * 1000)
@@ -66,7 +61,7 @@ export default function SFTPPanel({sessionId, title, visible, onEdit}: Props) {
     const [loading, setLoading] = useState(false)
     const [error, setError] = useState('')
     const [menu, setMenu] = useState<Menu>(null)
-    const [transfers, setTransfers] = useState<sftpfs.Transfer[]>([])
+    const [transfers, setTransfers] = useState<Transfer[]>([])
     const [edits, setEdits] = useState<sftpfs.ExternalEdit[]>([])
     const lastClick = useRef<string | null>(null)
 
@@ -96,8 +91,8 @@ export default function SFTPPanel({sessionId, title, visible, onEdit}: Props) {
     const cwdRef = useRef(cwd)
     cwdRef.current = cwd
     useEffect(() => {
-        SFTPTransfers().then(list => setTransfers((list ?? []).filter(t => t.sessionId === sessionId)))
-        return EventsOn('transfer:update', (t: sftpfs.Transfer) => {
+        SFTPTransfers().then(list => setTransfers(((list ?? []) as unknown as Transfer[]).filter(t => t.sessionId === sessionId)))
+        return EventsOn('transfer:update', (t: Transfer) => {
             if (t.sessionId !== sessionId) return
             setTransfers(prev => {
                 const i = prev.findIndex(x => x.id === t.id)
@@ -187,8 +182,6 @@ export default function SFTPPanel({sessionId, title, visible, onEdit}: Props) {
         })
     }
 
-    const active = transfers.filter(t => t.state === 'queued' || t.state === 'running')
-    const finished = transfers.filter(t => !(t.state === 'queued' || t.state === 'running'))
 
     return (
         <div className="sftp" style={{display: visible ? 'flex' : 'none'}}
@@ -254,35 +247,10 @@ export default function SFTPPanel({sessionId, title, visible, onEdit}: Props) {
                 </div>
             )}
 
-            {(active.length > 0 || finished.length > 0) && (
-                <div className="xfers">
-                    <div className="xfers-head">
-                        <span>Transfers</span>
-                        {finished.length > 0 && <button onClick={() => {
-                            SFTPClearFinished()
-                            setTransfers(active)
-                        }}>Clear done</button>}
-                    </div>
-                    {transfers.slice(-8).map(t => {
-                        const pct = t.total > 0 ? Math.min(100, Math.round(t.bytes * 100 / t.total)) : (t.state === 'done' ? 100 : 0)
-                        return (
-                            <div key={t.id} className={'xfer ' + t.state} title={t.error || `${t.src} → ${t.dst}`}>
-                                <div className="xfer-line">
-                                    <span className="dir">{t.direction === 'upload' ? '⇧' : '⇩'}</span>
-                                    <span className="name">{t.name}</span>
-                                    <span className="engine">{t.engine}</span>
-                                    <span className="pct">{t.state === 'running' || t.state === 'queued' ? pct + '%' : t.state}</span>
-                                    {(t.state === 'running' || t.state === 'queued') &&
-                                        <button className="close" title="Cancel" onClick={() => SFTPCancelTransfer(t.id)}>×</button>}
-                                    {t.state === 'done' && t.direction === 'download' &&
-                                        <button className="close" title="Show in folder" onClick={() => RevealPath(t.dst)}>↗</button>}
-                                </div>
-                                <div className="bar"><div style={{width: pct + '%'}}/></div>
-                            </div>
-                        )
-                    })}
-                </div>
-            )}
+            <TransferList transfers={transfers} onCancel={SFTPCancelTransfer} onClear={() => {
+                SFTPClearFinished()
+                setTransfers(prev => prev.filter(t => t.state === 'queued' || t.state === 'running'))
+            }}/>
 
             {menu && (
                 <div className="menu" style={{left: menu.x, top: menu.y}}>

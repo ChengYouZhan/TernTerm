@@ -36,7 +36,8 @@ internal/
   terminal/               終端 session 管理；Backend 介面（PTY/SSH/Serial/ADB 共用）
   localshell/             模組：本機 Shell（Windows ConPTY / Unix PTY）
   sshterm/                模組：SSH（密碼/金鑰、known_hosts 首次確認指紋、已存連線）
-  sftpfs/                 模組：SFTP 檔案面板 + 傳輸佇列（共用 SSH 連線、並行讀寫）
+  xfer/                   共用傳輸佇列 + tar 打包/解包（SFTP、ADB 面板共用）
+  sftpfs/                 模組：SFTP 檔案面板（共用 SSH 連線、並行讀寫；資料夾走 tar over SSH）
                           + 遠端編輯（edit.go 內建編輯器讀寫、external.go 外部程式存檔自動上傳）
   secrets/                OS Keychain；無 Keychain 時回退主密碼加密檔 vault.json
   osutil/                 用系統預設程式開檔、在檔案總管中顯示
@@ -78,6 +79,7 @@ frontend/src/
 - [x] P2：Host key 變更時提示（使用者明確確認才替換）
 - [x] P2：遠端檔案直接編輯（內建 CodeMirror 編輯器 + 外部程式存檔自動上傳）
 - [x] P2：Home 分頁、SSH 分頁時側欄切換為 SFTP
-- [ ] P2：rsync over SSH 傳輸引擎（遠端無 rsync 時回退 SFTP）
+- [x] P2：資料夾傳輸打包成單一 tar 串流、刪除資料夾用 `rm -rf`（遠端沒有 tar/rm 時自動回退逐檔 SFTP）
+- [ ] 之後：rsync over SSH（暫緩）
 - [ ] P3：ADB 檔案面板（sync 協定）、Serial 拔插自動重連、Hex 檢視
 - [ ] P4：Plugin API（wazero WASM / go-plugin）、巨集、Triggers、Port forwarding

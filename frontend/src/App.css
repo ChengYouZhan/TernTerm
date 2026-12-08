@@ -334,6 +334,9 @@
 .bar > div { height: 100%; background: var(--accent); transition: width .15s; }
 .xfer.done .bar > div { background: #4ec98a; }
 .xfer.error .bar > div { background: #ff8a8a; }
+/* Unknown total: a sliding stripe instead of a percentage. */
+.bar.indeterminate > div { width: 30% !important; animation: bar-slide 1.2s ease-in-out infinite; }
+@keyframes bar-slide { from { margin-left: -30%; } to { margin-left: 100%; } }
 
 .menu {
     position: fixed;

@@ -6,6 +6,7 @@ import {config} from '../models';
 import {terminal} from '../models';
 import {serialconsole} from '../models';
 import {sftpfs} from '../models';
+import {xfer} from '../models';
 import {sshterm} from '../models';
 import {secrets} from '../models';
 
@@ -51,7 +52,7 @@ export function SFTPResolveExternal(arg1:string,arg2:string):Promise<void>;
 
 export function SFTPStopExternal(arg1:string):Promise<void>;
 
-export function SFTPTransfers():Promise<Array<sftpfs.Transfer>>;
+export function SFTPTransfers():Promise<Array<xfer.Transfer>>;
 
 export function SFTPUpload(arg1:string,arg2:Array<string>,arg3:string):Promise<Array<string>>;
 

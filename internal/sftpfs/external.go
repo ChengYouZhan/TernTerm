@@ -2,10 +2,10 @@ package sftpfs
 
 import (
 	"bytes"
-	"context"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +15,9 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+	"github.com/pkg/sftp"
+
+	"freextern/internal/xfer"
 )
 
 // External editing: download the file to a private temp folder, open it with
@@ -93,8 +96,7 @@ func (m *Module) EditExternal(sessionID, remote string) (ExternalEdit, error) {
 		return ExternalEdit{}, err
 	}
 	local := filepath.Join(dir, safeLocalName(path.Base(remote)))
-	cnt := counter{ctx: context.Background(), j: &job{}, ts: &transfers{emit: nopEmit{}}}
-	if err := downloadFile(c, cnt, remote, local); err != nil {
+	if err := fetchFile(c, remote, local); err != nil {
 		os.RemoveAll(dir)
 		return ExternalEdit{}, err
 	}
@@ -256,8 +258,7 @@ func (m *Module) ResolveExternal(id, action string) error {
 		if err != nil {
 			return err
 		}
-		cnt := counter{ctx: context.Background(), j: &job{}, ts: &transfers{emit: nopEmit{}}}
-		if err := downloadFile(c, cnt, ed.e.RemotePath, ed.e.LocalPath); err != nil {
+		if err := fetchFile(c, ed.e.RemotePath, ed.e.LocalPath); err != nil {
 			return err
 		}
 		data, _ := os.ReadFile(ed.e.LocalPath)
@@ -341,6 +342,16 @@ func safeLocalName(n string) string {
 	return n
 }
 
-type nopEmit struct{}
 
-func (nopEmit) Emit(string, ...any) {}
+// fetchFile downloads one file outside the transfer queue (no progress).
+func fetchFile(c *sftp.Client, remote, local string) error {
+	rf, err := c.Open(remote)
+	if err != nil {
+		return fmt.Errorf("%s: %w", remote, err)
+	}
+	defer rf.Close()
+	return xfer.DownloadFile(local, func(w io.Writer) error {
+		_, err := rf.WriteTo(w)
+		return err
+	})
+}

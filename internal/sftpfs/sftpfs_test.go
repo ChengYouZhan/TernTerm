@@ -39,8 +39,14 @@ func (d done) Emit(name string, data ...any) {
 
 func setup(t *testing.T) (*Module, done, string) {
 	t.Helper()
+	return setupExec(t, nil)
+}
+
+// setupExec starts a server whose "exec" requests go to exec (nil = none).
+func setupExec(t *testing.T, exec testsshd.ExecFunc) (*Module, done, string) {
+	t.Helper()
 	root := t.TempDir()
-	srv, err := testsshd.Start(testsshd.Config{User: "u", Password: "pw", SFTPRoot: root})
+	srv, err := testsshd.Start(testsshd.Config{User: "u", Password: "pw", SFTPRoot: root, Exec: exec})
 	if err != nil {
 		t.Fatal(err)
 	}

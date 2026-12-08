@@ -205,42 +205,6 @@ export namespace sftpfs {
 	        this.modTime = source["modTime"];
 	    }
 	}
-	export class Transfer {
-	    id: string;
-	    sessionId: string;
-	    direction: string;
-	    name: string;
-	    src: string;
-	    dst: string;
-	    bytes: number;
-	    total: number;
-	    state: string;
-	    error?: string;
-	    engine: string;
-	    started: number;
-	    finished?: number;
-	
-	    static createFrom(source: any = {}) {
-	        return new Transfer(source);
-	    }
-	
-	    constructor(source: any = {}) {
-	        if ('string' === typeof source) source = JSON.parse(source);
-	        this.id = source["id"];
-	        this.sessionId = source["sessionId"];
-	        this.direction = source["direction"];
-	        this.name = source["name"];
-	        this.src = source["src"];
-	        this.dst = source["dst"];
-	        this.bytes = source["bytes"];
-	        this.total = source["total"];
-	        this.state = source["state"];
-	        this.error = source["error"];
-	        this.engine = source["engine"];
-	        this.started = source["started"];
-	        this.finished = source["finished"];
-	    }
-	}
 
 }
 
@@ -352,6 +316,49 @@ export namespace terminal {
 	        this.id = source["id"];
 	        this.title = source["title"];
 	        this.kind = source["kind"];
+	    }
+	}
+
+}
+
+export namespace xfer {
+	
+	export class Transfer {
+	    id: string;
+	    sessionId: string;
+	    direction: string;
+	    name: string;
+	    src: string;
+	    dst: string;
+	    bytes: number;
+	    total: number;
+	    state: string;
+	    error?: string;
+	    note?: string;
+	    engine: string;
+	    started: number;
+	    finished?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Transfer(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.sessionId = source["sessionId"];
+	        this.direction = source["direction"];
+	        this.name = source["name"];
+	        this.src = source["src"];
+	        this.dst = source["dst"];
+	        this.bytes = source["bytes"];
+	        this.total = source["total"];
+	        this.state = source["state"];
+	        this.error = source["error"];
+	        this.note = source["note"];
+	        this.engine = source["engine"];
+	        this.started = source["started"];
+	        this.finished = source["finished"];
 	    }
 	}
 

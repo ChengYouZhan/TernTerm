@@ -23,6 +23,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"freextern/internal/events"
+	"freextern/internal/xfer"
 )
 
 // ClientSource gives the live SSH connection of a terminal session
@@ -44,6 +45,9 @@ type Entry struct {
 type conn struct {
 	ssh  *ssh.Client
 	sftp *sftp.Client
+
+	toolsOnce sync.Once
+	toolSet   map[string]bool // see tools()
 }
 
 type Module struct {
@@ -54,13 +58,13 @@ type Module struct {
 	ctx   context.Context
 	conns map[string]*conn // by terminal session ID
 
-	xfers *transfers
+	xfers *xfer.Queue
 	ext   *externals
 }
 
 func New(src ClientSource, emit events.Emitter) *Module {
 	m := &Module{src: src, emit: emit, conns: map[string]*conn{}}
-	m.xfers = newTransfers(emit)
+	m.xfers = xfer.NewQueue("s", emit, maxParallel)
 	m.ext = &externals{
 		edits: map[string]*extEdit{},
 		open:  func(string) error { return errors.New("no program to open files") },
@@ -87,7 +91,7 @@ func (m *Module) Stop() error {
 	conns := m.conns
 	m.conns = map[string]*conn{}
 	m.mu.Unlock()
-	m.xfers.cancelAll()
+	m.xfers.CancelAll()
 	m.stopAllExternal()
 	for _, c := range conns {
 		c.sftp.Close()
@@ -95,9 +99,21 @@ func (m *Module) Stop() error {
 	return nil
 }
 
-// client returns a cached SFTP client for the session, (re)opening it when
-// the SSH connection changed or went away.
+// maxParallel is how many transfers run at once (each file already has many
+// SFTP requests in flight).
+const maxParallel = 3
+
 func (m *Module) client(sessionID string) (*sftp.Client, error) {
+	c, err := m.conn(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return c.sftp, nil
+}
+
+// conn returns the cached SFTP connection for the session, (re)opening it
+// when the SSH connection changed or went away.
+func (m *Module) conn(sessionID string) (*conn, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.ctx == nil {
@@ -113,7 +129,7 @@ func (m *Module) client(sessionID string) (*sftp.Client, error) {
 	}
 	if c, ok := m.conns[sessionID]; ok {
 		if c.ssh == sc {
-			return c.sftp, nil
+			return c, nil
 		}
 		c.sftp.Close()
 	}
@@ -125,8 +141,9 @@ func (m *Module) client(sessionID string) (*sftp.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("start SFTP (does the server allow the sftp subsystem?): %w", err)
 	}
-	m.conns[sessionID] = &conn{ssh: sc, sftp: fc}
-	return fc, nil
+	c := &conn{ssh: sc, sftp: fc}
+	m.conns[sessionID] = c
+	return c, nil
 }
 
 func (m *Module) appCtx() context.Context {
@@ -209,55 +226,66 @@ func (m *Module) Rename(sessionID, from, to string) error {
 	return c.Rename(from, to)
 }
 
-// Remove deletes a file, or a directory with everything in it.
+// Remove deletes a file, or a directory with everything in it. Directories
+// are removed with one `rm -rf` on the server when possible (SFTP would need
+// a round trip per entry); otherwise, or if that fails, entry by entry.
 func (m *Module) Remove(sessionID, p string) error {
+	p = path.Clean(p)
 	if p == "" || p == "/" || p == "." {
 		return fmt.Errorf("refusing to delete %q", p)
 	}
-	c, err := m.client(sessionID)
+	c, err := m.conn(sessionID)
 	if err != nil {
 		return err
 	}
-	return c.RemoveAll(p)
+	st, err := c.sftp.Lstat(p)
+	if err != nil {
+		return err
+	}
+	if st.IsDir() && path.IsAbs(p) && c.tools()["rm"] {
+		if runRemote(m.appCtx(), c.ssh, "rm -rf "+xfer.ShQuote(p), nil, nil) == nil {
+			return nil
+		}
+	}
+	return c.sftp.RemoveAll(p)
 }
 
 // Upload queues local files/folders for upload into remoteDir.
 func (m *Module) Upload(sessionID string, localPaths []string, remoteDir string) ([]string, error) {
-	c, err := m.client(sessionID)
+	c, err := m.conn(sessionID)
 	if err != nil {
 		return nil, err
 	}
 	var ids []string
 	for _, lp := range localPaths {
-		ids = append(ids, m.xfers.start(m.appCtx(), sessionID, Upload, lp, path.Join(remoteDir, baseName(lp)), c))
+		lp, dst := lp, path.Join(remoteDir, xfer.BaseName(lp))
+		t := xfer.Transfer{SessionID: sessionID, Direction: xfer.Upload, Name: xfer.BaseName(lp), Src: lp, Dst: dst, Engine: engineSFTP}
+		ids = append(ids, m.xfers.Start(m.appCtx(), t, func(ctx context.Context, p *xfer.Progress) error {
+			return m.upload(ctx, p, c, lp, dst)
+		}))
 	}
 	return ids, nil
 }
 
 // Download queues remote files/folders for download into localDir.
 func (m *Module) Download(sessionID string, remotePaths []string, localDir string) ([]string, error) {
-	c, err := m.client(sessionID)
+	c, err := m.conn(sessionID)
 	if err != nil {
 		return nil, err
 	}
 	var ids []string
 	for _, rp := range remotePaths {
-		ids = append(ids, m.xfers.start(m.appCtx(), sessionID, Download, rp, localDir, c))
+		rp := rp
+		t := xfer.Transfer{SessionID: sessionID, Direction: xfer.Download, Name: path.Base(rp), Src: rp, Dst: localDir, Engine: engineSFTP}
+		ids = append(ids, m.xfers.Start(m.appCtx(), t, func(ctx context.Context, p *xfer.Progress) error {
+			return m.download(ctx, p, c, rp, localDir)
+		}))
 	}
 	return ids, nil
 }
 
-func (m *Module) CancelTransfer(id string) { m.xfers.cancel(id) }
+func (m *Module) CancelTransfer(id string) { m.xfers.Cancel(id) }
 
-func (m *Module) Transfers() []Transfer { return m.xfers.list() }
+func (m *Module) Transfers() []Transfer { return m.xfers.List() }
 
-func (m *Module) ClearFinished() { m.xfers.clearFinished() }
-
-// baseName works for both Windows and POSIX local paths.
-func baseName(p string) string {
-	p = strings.TrimRight(p, `/\`)
-	if i := strings.LastIndexAny(p, `/\`); i >= 0 {
-		return p[i+1:]
-	}
-	return p
-}
+func (m *Module) ClearFinished() { m.xfers.ClearFinished() }

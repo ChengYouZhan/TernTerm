@@ -60,8 +60,11 @@ signatures if you need the types before a build.
 ## File transfer rules
 
 - SFTP must use pkg/sftp's concurrent reads/writes (plain sequential SFTP is slow).
-- Planned: rsync over the existing SSH connection when the remote has rsync,
-  falling back to SFTP automatically. UI shows which engine is used.
+- Folders move as one tar stream over an SSH exec channel (`tar -cf -` /
+  `tar -xf -`) and folder deletes use `rm -rf`, when the remote shell has
+  them (probed once per connection); otherwise fall back to per-file SFTP.
+  The UI shows the engine. Tar extraction must never write outside the
+  target folder (`xfer.ExtractTar`). rsync is postponed.
 
 ## Conventions
 
