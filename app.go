@@ -229,6 +229,20 @@ func (a *App) SaveSSHProfile(p config.SSHProfile, password string, remember bool
 
 func (a *App) DeleteSSHProfile(id string) error { return a.ssh.DeleteProfile(id) }
 
+// SSHDraft returns the unfinished "new SSH session" form, or nil.
+func (a *App) SSHDraft() *config.SSHProfile {
+	p, ok := a.store.SSHDraft()
+	if !ok {
+		return nil
+	}
+	return &p
+}
+
+// SaveSSHDraft keeps an unfinished "new SSH session" form (no password).
+func (a *App) SaveSSHDraft(p config.SSHProfile) error { return a.store.SetSSHDraft(p) }
+
+func (a *App) ClearSSHDraft() error { return a.store.ClearSSHDraft() }
+
 // --- ssh port forwarding ---
 
 func (a *App) SSHForwardAdd(sessionID string, rule config.ForwardRule) (sshfwd.TunnelStatus, error) {

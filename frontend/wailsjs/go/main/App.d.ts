@@ -52,6 +52,8 @@ export function AppVersion():Promise<version.Info>;
 
 export function CheckSerialPort(arg1:string):Promise<serialconsole.PortStatus>;
 
+export function ClearSSHDraft():Promise<void>;
+
 export function DeleteSSHProfile(arg1:string):Promise<void>;
 
 export function DisablePlugin(arg1:string):Promise<void>;
@@ -148,11 +150,15 @@ export function SFTPWriteTextSudo(arg1:string,arg2:textfile.TextFile,arg3:boolea
 
 export function SSHConnect(arg1:sshterm.Options):Promise<sshterm.ConnectResult>;
 
+export function SSHDraft():Promise<config.SSHProfile>;
+
 export function SSHForwardAdd(arg1:string,arg2:config.ForwardRule):Promise<sshfwd.TunnelStatus>;
 
 export function SSHForwardList(arg1:string):Promise<Array<sshfwd.TunnelStatus>>;
 
 export function SSHForwardRemove(arg1:string):Promise<void>;
+
+export function SaveSSHDraft(arg1:config.SSHProfile):Promise<void>;
 
 export function SaveSSHProfile(arg1:config.SSHProfile,arg2:string,arg3:boolean):Promise<config.SSHProfile>;
 

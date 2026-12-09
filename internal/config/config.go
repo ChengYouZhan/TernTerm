@@ -21,6 +21,10 @@ type Config struct {
 	Shell string `json:"shell,omitempty"`
 	// SSH holds saved SSH connections. Passwords are never stored here.
 	SSH []SSHProfile `json:"ssh,omitempty"`
+	// SSHDraft is the "new SSH session" form the user closed before
+	// finishing it, restored the next time the form opens. Like profiles,
+	// it never holds a password or key passphrase.
+	SSHDraft *SSHProfile `json:"sshDraft,omitempty"`
 	// Serial holds remembered serial port settings keyed by device ID (or "_last").
 	Serial map[string]SerialPreset `json:"serial,omitempty"`
 	// Plugins holds each plugin's on/off state and the permissions the user
@@ -187,6 +191,38 @@ func (s *Store) SaveSSHProfile(p SSHProfile) (SSHProfile, error) {
 		s.cfg.SSH = append(s.cfg.SSH, p)
 	}
 	return p, s.saveLocked()
+}
+
+// SSHDraft returns the unfinished "new SSH session" form, if one was kept.
+func (s *Store) SSHDraft() (SSHProfile, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.SSHDraft == nil {
+		return SSHProfile{}, false
+	}
+	return *s.cfg.SSHDraft, true
+}
+
+// SetSSHDraft keeps an unfinished "new SSH session" form. A draft is not a
+// profile yet, so its ID and HasPassword are cleared.
+func (s *Store) SetSSHDraft(p SSHProfile) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p.ID = ""
+	p.HasPassword = false
+	s.cfg.SSHDraft = &p
+	return s.saveLocked()
+}
+
+// ClearSSHDraft forgets the kept form (no-op without one).
+func (s *Store) ClearSSHDraft() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.SSHDraft == nil {
+		return nil
+	}
+	s.cfg.SSHDraft = nil
+	return s.saveLocked()
 }
 
 func (s *Store) DeleteSSHProfile(id string) error {
