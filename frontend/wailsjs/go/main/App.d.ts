@@ -14,6 +14,7 @@ import {serialconsole} from '../models';
 import {jsontext} from '../models';
 import {sftpfs} from '../models';
 import {sshterm} from '../models';
+import {sshfwd} from '../models';
 import {secrets} from '../models';
 
 export function ADBCancelTransfer(arg1:string):Promise<void>;
@@ -139,6 +140,12 @@ export function SFTPWriteText(arg1:string,arg2:textfile.TextFile,arg3:boolean):P
 export function SFTPWriteTextSudo(arg1:string,arg2:textfile.TextFile,arg3:boolean,arg4:string):Promise<textfile.TextFile>;
 
 export function SSHConnect(arg1:sshterm.Options):Promise<sshterm.ConnectResult>;
+
+export function SSHForwardAdd(arg1:string,arg2:config.ForwardRule):Promise<sshfwd.TunnelStatus>;
+
+export function SSHForwardList(arg1:string):Promise<Array<sshfwd.TunnelStatus>>;
+
+export function SSHForwardRemove(arg1:string):Promise<void>;
 
 export function SaveSSHProfile(arg1:config.SSHProfile,arg2:string,arg3:boolean):Promise<config.SSHProfile>;
 

@@ -62,6 +62,17 @@ type LLMConfig struct {
 	Think string `json:"think,omitempty"`
 }
 
+type ForwardRule struct {
+	ID         string `json:"id"`
+	Name       string `json:"name,omitempty"`
+	Kind       string `json:"kind"` // local | remote | dynamic
+	BindHost   string `json:"bindHost,omitempty"`
+	BindPort   int    `json:"bindPort"`
+	TargetHost string `json:"targetHost,omitempty"`
+	TargetPort int    `json:"targetPort,omitempty"`
+	AutoStart  bool   `json:"autoStart,omitempty"`
+}
+
 type SSHProfile struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -75,6 +86,8 @@ type SSHProfile struct {
 	ProxyCommand string `json:"proxyCommand,omitempty"`
 	// HasPassword says a password for this profile is in the OS keychain.
 	HasPassword bool `json:"hasPassword,omitempty"`
+	// Forwards holds saved port-forwarding rules for this SSH profile.
+	Forwards []ForwardRule `json:"forwards,omitempty"`
 }
 
 type Store struct {

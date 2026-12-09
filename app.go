@@ -21,6 +21,7 @@ import (
 	"ternterm/internal/secrets"
 	"ternterm/internal/serialconsole"
 	"ternterm/internal/sftpfs"
+	"ternterm/internal/sshfwd"
 	"ternterm/internal/sshterm"
 	"ternterm/internal/terminal"
 	"ternterm/internal/textfile"
@@ -42,6 +43,7 @@ type App struct {
 	serial  *serialconsole.Module
 	adb     *adb.Module
 	ssh     *sshterm.Module
+	sshfwd  *sshfwd.Module
 	sftp    *sftpfs.Module
 	secrets *secrets.Auto
 	plugins *plugin.Module
@@ -65,6 +67,8 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	// OS keychain when available, else the master-password vault.
 	a.secrets = secrets.NewAuto(filepath.Join(store.Dir(), "vault.json"), secrets.Keychain{})
 	a.ssh = sshterm.New(terms, store, a.secrets)
+	a.sshfwd = sshfwd.New(a.ssh, emit)
+	a.ssh.OnSessionClose(a.sshfwd.CloseSession)
 	a.sftp = sftpfs.New(a.ssh, emit)
 	a.sftp.SetOpener(osutil.OpenDefault)
 	a.llm = llm.New(store, a.secrets, emit)
@@ -72,7 +76,7 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.plugins.OnStop(a.llm.CancelAll)
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sftp, a.serial, a.adb, a.history, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sftp, a.serial, a.adb, a.history, a.plugins)
 	return a
 }
 
@@ -183,6 +187,14 @@ func (a *App) SaveSSHProfile(p config.SSHProfile, password string, remember bool
 }
 
 func (a *App) DeleteSSHProfile(id string) error { return a.ssh.DeleteProfile(id) }
+
+// --- ssh port forwarding ---
+
+func (a *App) SSHForwardAdd(sessionID string, rule config.ForwardRule) (sshfwd.TunnelStatus, error) {
+	return a.sshfwd.Add(sessionID, rule)
+}
+func (a *App) SSHForwardRemove(id string) error              { return a.sshfwd.Remove(id) }
+func (a *App) SSHForwardList(sessionID string) []sshfwd.TunnelStatus { return a.sshfwd.List(sessionID) }
 
 // --- secrets ---
 

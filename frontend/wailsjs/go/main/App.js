@@ -250,6 +250,18 @@ export function SSHConnect(arg1) {
   return window['go']['main']['App']['SSHConnect'](arg1);
 }
 
+export function SSHForwardAdd(arg1, arg2) {
+  return window['go']['main']['App']['SSHForwardAdd'](arg1, arg2);
+}
+
+export function SSHForwardList(arg1) {
+  return window['go']['main']['App']['SSHForwardList'](arg1);
+}
+
+export function SSHForwardRemove(arg1) {
+  return window['go']['main']['App']['SSHForwardRemove'](arg1);
+}
+
 export function SaveSSHProfile(arg1, arg2, arg3) {
   return window['go']['main']['App']['SaveSSHProfile'](arg1, arg2, arg3);
 }

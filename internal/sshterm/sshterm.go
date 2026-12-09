@@ -79,7 +79,16 @@ type Module struct {
 	mu      sync.Mutex
 	ctx     context.Context
 	clients map[string]*ssh.Client // terminal session ID -> its SSH connection
+	onClose []func(sessionID string)
 	khMu    sync.Mutex             // serializes known_hosts writes
+}
+
+// OnSessionClose registers a callback fired whenever an SSH session closes.
+// Other modules (like sshfwd) use it to tear down resources bound to that client.
+func (m *Module) OnSessionClose(fn func(sessionID string)) {
+	m.mu.Lock()
+	m.onClose = append(m.onClose, fn)
+	m.mu.Unlock()
 }
 
 func New(terms *terminal.Manager, store *config.Store, sec secrets.Store) *Module {
@@ -212,7 +221,11 @@ func (m *Module) Connect(o Options) (ConnectResult, error) {
 	be.setOnClose(func() {
 		m.mu.Lock()
 		delete(m.clients, info.ID)
+		cbs := append([]func(string){}, m.onClose...)
 		m.mu.Unlock()
+		for _, cb := range cbs {
+			cb(info.ID)
+		}
 	})
 	return ConnectResult{Session: &info}, nil
 }

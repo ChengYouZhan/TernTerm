@@ -1159,3 +1159,195 @@ button.link:hover { text-decoration: underline; }
     padding: 0 6px;
     font-weight: 600;
 }
+
+/* ---------- SSH Port Forwarding ---------- */
+
+.sidebar-mode-tabs {
+    display: flex;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+    flex-shrink: 0;
+}
+.sidebar-mode-tabs button {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 7px 8px;
+    background: none;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.857rem;
+    cursor: pointer;
+}
+.sidebar-mode-tabs button:hover { color: var(--fg); background: var(--hover); }
+.sidebar-mode-tabs button.active {
+    color: var(--fg);
+    border-bottom-color: var(--accent);
+    font-weight: 600;
+}
+
+.tunnel-panel {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+}
+.tunnel-form {
+    padding: 10px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tunnel-kind-row {
+    display: flex;
+    gap: 4px;
+}
+.tunnel-kind-btn {
+    flex: 1;
+    padding: 4px 6px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.786rem;
+    cursor: pointer;
+}
+.tunnel-kind-btn.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    font-weight: 600;
+}
+.tunnel-pair {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.tunnel-input {
+    width: 100%;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 4px 7px;
+    font: inherit;
+    font-size: 0.857rem;
+    user-select: text;
+}
+.tunnel-input:focus { outline: none; border-color: var(--accent); }
+.tunnel-input.host { flex: 1; min-width: 0; }
+.tunnel-input.port { width: 84px; flex-shrink: 0; }
+.tunnel-colon { color: var(--muted); }
+
+.tunnel-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.tunnel-item {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+.tunnel-item.is-error { border-color: var(--warn-dot); }
+.tunnel-item-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+.tunnel-badge {
+    font-size: 0.714rem;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--border);
+    color: var(--fg);
+    flex-shrink: 0;
+}
+.tunnel-badge.local { color: var(--accent); }
+.tunnel-badge.remote { color: var(--adb-fg); }
+.tunnel-badge.dynamic { color: var(--ok-fg); }
+.tunnel-title { font-weight: 600; font-size: 0.857rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tunnel-route {
+    font-size: 0.786rem;
+    color: var(--muted);
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.tunnel-route:hover { color: var(--accent); }
+.tunnel-stats {
+    display: flex;
+    gap: 8px;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+.tunnel-err { font-size: 0.786rem; color: var(--warn-dot); }
+
+/* SSHDialog inline forwards editor */
+.fwd-section {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 8px;
+    background: var(--bg);
+}
+.fwd-toggle {
+    background: none;
+    border: none;
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.857rem;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 0;
+    width: 100%;
+    text-align: left;
+}
+.fwd-editor {
+    margin-top: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.fwd-rule-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.82rem;
+}
+.fwd-auto {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-size: 0.78rem;
+    color: var(--muted);
+}
+.fwd-add-row {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+}
+.fwd-add-row select { width: 54px; flex-shrink: 0; }
+.fwd-add-row input { flex: 1; min-width: 0; }
+.fwd-add-row button {
+    padding: 3px 9px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--panel);
+    color: var(--fg);
+    cursor: pointer;
+}
+.fwd-add-row button:hover { border-color: var(--accent); color: var(--accent); }

@@ -1,6 +1,6 @@
 import {ReactNode, useEffect, useState} from 'react'
 import {
-    OpenADBShell, OpenSerial, SaveSSHProfile, SecretsStatus, SerialDefaults, SSHConnect, UnlockSecrets,
+    OpenADBShell, OpenSerial, SaveSSHProfile, SecretsStatus, SerialDefaults, SSHConnect, SSHForwardAdd, UnlockSecrets,
 } from '../wailsjs/go/main/App'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
 import {adbFsId} from './fileApi'
@@ -165,8 +165,8 @@ export function ADBDialog({dev, onOpen, onClose}: {
 
 const CLOUDFLARE_PROXY_CMD = 'cloudflared access ssh --hostname %h'
 
-export function SSHDialog({profile, onOpen, onSaved, onClose}: {
-    profile?: config.SSHProfile, onOpen: (o: Opened) => void, onSaved: () => void, onClose: () => void
+export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
+    profile?: config.SSHProfile, onOpen: (o: Opened) => void, onSaved: () => void, onNotify?: (msg: string) => void, onClose: () => void
 }) {
     const {t} = useI18n()
     const initProxy = profile?.proxyCommand ?? ''
@@ -182,6 +182,12 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
     const [passphrase, setPassphrase] = useState('')
     const [proxyMode, setProxyMode] = useState<'none' | 'cloudflare' | 'custom'>(initMode)
     const [proxyCmd, setProxyCmd] = useState(initMode === 'custom' ? initProxy : '')
+    const [forwards, setForwards] = useState<config.ForwardRule[]>(() => (profile?.forwards ?? []).map(f => ({...f} as config.ForwardRule)))
+    const [showForwards, setShowForwards] = useState(() => (profile?.forwards?.length ?? 0) > 0)
+    const [newFwdKind, setNewFwdKind] = useState<'local' | 'remote' | 'dynamic'>('local')
+    const [newFwdBind, setNewFwdBind] = useState('')
+    const [newFwdTargetHost, setNewFwdTargetHost] = useState('127.0.0.1')
+    const [newFwdTargetPort, setNewFwdTargetPort] = useState('')
     const [save, setSave] = useState(!profile)
     // Remember the password in the OS keychain (on by default; keeps an existing one).
     const [remember, setRemember] = useState(profile ? !!profile.hasPassword : true)
@@ -227,10 +233,19 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                     id: profile?.id ?? '', name: displayName,
                     host: host.trim(), port, user: user.trim(), auth, keyPath: keyPath.trim(),
                     proxyCommand: effectiveProxy,
+                    forwards,
                 } as config.SSHProfile, auth === 'password' ? password : '', auth === 'password' && remember)
                 onSaved()
             }
-            onOpen({info: res.session!})
+            const sess = res.session!
+            onOpen({info: sess})
+            // Start any profile forwards marked autoStart (failures are non-fatal).
+            for (const rule of forwards) {
+                if (!rule.autoStart) continue
+                SSHForwardAdd(sess.id, rule).catch(ex => {
+                    onNotify?.(`Port forward :${rule.bindPort} failed: ${String(ex)}`)
+                })
+            }
         } catch (e) {
             setErr(String(e))
         } finally {
@@ -356,6 +371,66 @@ export function SSHDialog({profile, onOpen, onSaved, onClose}: {
                     </Row>
                     <div className="hint">{t('ssh.proxyCustomHint')}</div>
                 </>)}
+                <div className="fwd-section">
+                    <button type="button" className="fwd-toggle" onClick={() => setShowForwards(v => !v)}>
+                        <span>{showForwards ? '▾' : '▸'} {t('fwd.title')} {forwards.length > 0 ? `(${forwards.length})` : ''}</span>
+                    </button>
+                    {showForwards && (
+                        <div className="fwd-editor">
+                            {forwards.map((f, idx) => (
+                                <div className="fwd-rule-row" key={f.id || idx}>
+                                    <span className={'tunnel-badge ' + f.kind}>
+                                        {f.kind === 'local' ? 'L' : f.kind === 'remote' ? 'R' : 'D'}
+                                    </span>
+                                    <span className="mono grow">
+                                        {f.bindHost || '127.0.0.1'}:{f.bindPort}
+                                        {f.kind === 'dynamic' ? ' → SOCKS5' : ` → ${f.targetHost || '127.0.0.1'}:${f.targetPort}`}
+                                    </span>
+                                    <label className="fwd-auto" title={t('fwd.autoStartTip')}>
+                                        <input type="checkbox" checked={!!f.autoStart}
+                                               onChange={e => setForwards(prev => prev.map((x, i) => i === idx ? {...x, autoStart: e.target.checked} as config.ForwardRule : x))}/>
+                                        {t('fwd.auto')}
+                                    </label>
+                                    <button type="button" className="close"
+                                            onClick={() => setForwards(prev => prev.filter((_, i) => i !== idx))}>×</button>
+                                </div>
+                            ))}
+                            <div className="fwd-add-row">
+                                <select value={newFwdKind} onChange={e => setNewFwdKind(e.target.value as 'local' | 'remote' | 'dynamic')}>
+                                    <option value="local">-L</option>
+                                    <option value="remote">-R</option>
+                                    <option value="dynamic">-D</option>
+                                </select>
+                                <input type="number" placeholder={t('fwd.bindPort')} value={newFwdBind}
+                                       onChange={e => setNewFwdBind(e.target.value)} min={1} max={65535}/>
+                                {newFwdKind !== 'dynamic' && (<>
+                                    <input placeholder="127.0.0.1" value={newFwdTargetHost}
+                                           onChange={e => setNewFwdTargetHost(e.target.value)}/>
+                                    <input type="number" placeholder={t('fwd.targetPort')} value={newFwdTargetPort}
+                                           onChange={e => setNewFwdTargetPort(e.target.value)} min={1} max={65535}/>
+                                </>)}
+                                <button type="button" onClick={() => {
+                                    const bp = parseInt(newFwdBind, 10)
+                                    const tp = parseInt(newFwdTargetPort, 10)
+                                    if (!bp || bp < 1 || bp > 65535) return
+                                    if (newFwdKind !== 'dynamic' && (!tp || tp < 1 || tp > 65535)) return
+                                    setForwards(prev => [...prev, {
+                                        id: `r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+                                        name: '',
+                                        kind: newFwdKind,
+                                        bindHost: '127.0.0.1',
+                                        bindPort: bp,
+                                        targetHost: newFwdKind === 'dynamic' ? '' : (newFwdTargetHost.trim() || '127.0.0.1'),
+                                        targetPort: newFwdKind === 'dynamic' ? 0 : tp,
+                                        autoStart: true,
+                                    } as config.ForwardRule])
+                                    setNewFwdBind('')
+                                    setNewFwdTargetPort('')
+                                }}>+</button>
+                            </div>
+                        </div>
+                    )}
+                </div>
                 {!profile && (
                     <div className="checks">
                         <label><input type="checkbox" checked={save} onChange={e => setSave(e.target.checked)}/> Save to sidebar</label>

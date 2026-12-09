@@ -29,6 +29,32 @@ export namespace adb {
 
 export namespace config {
 	
+	export class ForwardRule {
+	    id: string;
+	    name?: string;
+	    kind: string;
+	    bindHost?: string;
+	    bindPort: number;
+	    targetHost?: string;
+	    targetPort?: number;
+	    autoStart?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ForwardRule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.kind = source["kind"];
+	        this.bindHost = source["bindHost"];
+	        this.bindPort = source["bindPort"];
+	        this.targetHost = source["targetHost"];
+	        this.targetPort = source["targetPort"];
+	        this.autoStart = source["autoStart"];
+	    }
+	}
 	export class SSHProfile {
 	    id: string;
 	    name: string;
@@ -39,6 +65,7 @@ export namespace config {
 	    keyPath?: string;
 	    proxyCommand?: string;
 	    hasPassword?: boolean;
+	    forwards?: ForwardRule[];
 	
 	    static createFrom(source: any = {}) {
 	        return new SSHProfile(source);
@@ -55,7 +82,26 @@ export namespace config {
 	        this.keyPath = source["keyPath"];
 	        this.proxyCommand = source["proxyCommand"];
 	        this.hasPassword = source["hasPassword"];
+	        this.forwards = this.convertValues(source["forwards"], ForwardRule);
 	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 	export class UIConfig {
 	    fontSize?: number;
@@ -415,6 +461,55 @@ export namespace sftpfs {
 	        this.uploads = source["uploads"];
 	        this.updated = source["updated"];
 	    }
+	}
+
+}
+
+export namespace sshfwd {
+	
+	export class TunnelStatus {
+	    id: string;
+	    sessionId: string;
+	    rule: config.ForwardRule;
+	    state: string;
+	    error?: string;
+	    activeConns: number;
+	    bytesIn: number;
+	    bytesOut: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TunnelStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.sessionId = source["sessionId"];
+	        this.rule = this.convertValues(source["rule"], config.ForwardRule);
+	        this.state = source["state"];
+	        this.error = source["error"];
+	        this.activeConns = source["activeConns"];
+	        this.bytesIn = source["bytesIn"];
+	        this.bytesOut = source["bytesOut"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
 	}
 
 }

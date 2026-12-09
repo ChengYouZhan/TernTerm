@@ -4,10 +4,11 @@ import TerminalView, {closeSession, TermAction} from './TerminalView'
 import EditorTab, {EditorAction} from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
+import TunnelPanel from './TunnelPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
 import {getShell} from './shellstate'
-import {HomeIcon, PhoneIcon, SerialIcon, ServerIcon} from './fileIcons'
+import {HomeIcon, PhoneIcon, SerialIcon, ServerIcon, TunnelIcon} from './fileIcons'
 import {adbFsId, apiFor} from './fileApi'
 import PluginDock from './plugins/PluginDock'
 import {LLMSettingsDialog} from './plugins/PluginSettings'
@@ -16,10 +17,10 @@ import SettingsDialog, {DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, Setting
 import {createTranslator, detectLang, I18nContext, Lang} from './i18n'
 import {
     DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, OpenLocalShell,
-    SetModuleEnabled, SetUISettings, UISettings,
+    SetModuleEnabled, SetUISettings, SSHForwardList, UISettings,
 } from '../wailsjs/go/main/App'
 import {EventsOn, OnFileDrop, OnFileDropOff} from '../wailsjs/runtime/runtime'
-import {config, device, module, plugin} from '../wailsjs/go/models'
+import {config, device, module, plugin, sshfwd} from '../wailsjs/go/models'
 
 const DEFAULT_DOCK_WIDTH = 380
 const DEFAULT_SIDEBAR_WIDTH = 280
@@ -73,6 +74,8 @@ export default function App() {
 
     const [devices, setDevices] = useState<device.Device[]>([])
     const [busySerial, setBusySerial] = useState<string[]>([])
+    const [tunnels, setTunnels] = useState<sshfwd.TunnelStatus[]>([])
+    const [sshSideMode, setSSHSideMode] = useState<'files' | 'tunnels'>('files')
     const [modules, setModules] = useState<module.Info[]>([])
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
     const [dialog, setDialog] = useState<DialogState>(null)
@@ -157,6 +160,7 @@ export default function App() {
     useEffect(() => {
         ListDevices().then(d => setDevices(d ?? []))
         ListModules().then(setModules)
+        SSHForwardList('').then(t => setTunnels(t ?? [])).catch(() => {})
         loadProfiles()
         loadPlugins()
         UISettings().then(u => {
@@ -167,13 +171,17 @@ export default function App() {
             if (u?.theme === 'light' || u?.theme === 'dark') setTheme(u.theme)
         }).catch(() => {})
         // Pushed by the Go device registry whenever a device appears/disappears.
-        return EventsOn('devices:changed', (list: device.Device[]) => {
+        const offDev = EventsOn('devices:changed', (list: device.Device[]) => {
             const next = list ?? []
             setDevices(next)
             // Drop stale "busy" hints when a serial port is unplugged.
             const ids = new Set(next.filter(d => d.kind === 'serial').map(d => d.id))
             setBusySerial(prev => prev.filter(id => ids.has(id)))
         })
+        const offFwd = EventsOn('sshfwd:changed', (list: sshfwd.TunnelStatus[]) => {
+            setTunnels(list ?? [])
+        })
+        return () => { offDev(); offFwd() }
     }, [loadProfiles, loadPlugins])
 
     useEffect(() => {
@@ -435,6 +443,17 @@ export default function App() {
         return id && panels.has(id) ? id : null
     })()
 
+    // Live SSH session currently focused (for the Tunnels sidebar view).
+    const focusedSSHSession = (() => {
+        const id = focusedTab?.kind === 'editor' ? focusedTab.sessionId : (focusedTab?.kind === 'ssh' && !focusedTab.exited ? focusedTab.id : null)
+        return id && tabs.some(x => x.id === id && x.kind === 'ssh' && !x.exited) ? id : null
+    })()
+    const fwdOn = enabled('sshfwd')
+    const showSSHTunnels = !!focusedSSHSession && fwdOn && (!shownPanel || sshSideMode === 'tunnels')
+    const showSideTabs = !!focusedSSHSession && !!shownPanel && fwdOn
+    const showHomePane = !shownPanel && !showSSHTunnels
+    const focusedTunnelCount = focusedSSHSession ? tunnels.filter(x => x.sessionId === focusedSSHSession).length : 0
+
     const markSerialBusy = useCallback((portId: string) => {
         setBusySerial(prev => prev.includes(portId) ? prev : [...prev, portId])
     }, [])
@@ -567,12 +586,26 @@ export default function App() {
 
             <div className="layout">
                 <aside className="sidebar" style={{width: sidebarWidth}}>
+                    {showSideTabs && (
+                        <div className="sidebar-mode-tabs">
+                            <button className={sshSideMode === 'files' ? 'active' : ''}
+                                    onClick={() => setSSHSideMode('files')}>{t('side.files')}</button>
+                            <button className={sshSideMode === 'tunnels' ? 'active' : ''}
+                                    onClick={() => setSSHSideMode('tunnels')}>
+                                {t('side.tunnels')} {focusedTunnelCount > 0 && <span className="count">{focusedTunnelCount}</span>}
+                            </button>
+                        </div>
+                    )}
                     {[...panels].map(([fsId, title]) => (
                         <FilePanel key={fsId} fsId={fsId} title={title} terminalId={panelTerm(fsId)}
-                                   visible={shownPanel === fsId} onEdit={openEditor}/>
+                                   visible={shownPanel === fsId && !showSSHTunnels} onEdit={openEditor}/>
                     ))}
+                    {focusedSSHSession && fwdOn && (
+                        <TunnelPanel sessionId={focusedSSHSession} tunnels={tunnels}
+                                     visible={showSSHTunnels} onNotify={setToast}/>
+                    )}
 
-                    <div className="home-pane" style={{display: shownPanel ? 'none' : 'flex'}}>
+                    <div className="home-pane" style={{display: showHomePane ? 'flex' : 'none'}}>
                         <section>
                             <h3>{t('home.sessions')}</h3>
                             <button className="action" disabled={!enabled('localshell')} onClick={openLocal}>{t('home.localShell')}</button>
@@ -585,12 +618,19 @@ export default function App() {
                                 {profiles.map(p => {
                                     const machine = `${p.user}@${p.host}:${p.port || 22}`
                                     const live = tabs.filter(x => x.kind === 'ssh' && !x.exited && x.machine === machine)
+                                    const liveIds = new Set(live.map(x => x.id))
+                                    const fwdCount = tunnels.filter(x => liveIds.has(x.sessionId)).length
                                     return (
                                         <div className={'device clickable' + (live.length > 0 ? ' is-active' : '')}
                                              key={p.id} title={`${p.user}@${p.host}:${p.port || 22} — ${t('home.clickNewTab')}`}
                                              onClick={() => setDialog({type: 'ssh', profile: p})}>
                                             <ServerIcon/>
                                             <span className="grow">{p.name}</span>
+                                            {fwdCount > 0 && (
+                                                <span className="status-pill tunnel" title={t('fwd.activeTip', {count: fwdCount})}>
+                                                    <TunnelIcon/>{fwdCount}
+                                                </span>
+                                            )}
                                             {live.length > 0 && (
                                                 <button className="status-pill active"
                                                         title={t('home.activeTabsTip', {count: live.length})}
@@ -764,7 +804,7 @@ export default function App() {
 
             {dialog?.type === 'serial' && <SerialDialog dev={dialog.dev} onOpen={addTab} onBusy={markSerialBusy} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'adb' && <ADBDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
-            {dialog?.type === 'ssh' && <SSHDialog profile={dialog.profile} onOpen={addTab} onSaved={loadProfiles} onClose={() => setDialog(null)}/>}
+            {dialog?.type === 'ssh' && <SSHDialog profile={dialog.profile} onOpen={addTab} onSaved={loadProfiles} onNotify={setToast} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'llm' && <LLMSettingsDialog onClose={() => setDialog(null)}/>}
             {dialog?.type === 'settings' && (
                 <SettingsDialog
