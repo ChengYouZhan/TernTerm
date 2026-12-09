@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"ternterm/internal/device"
+	"ternterm/internal/osutil"
 )
 
 // Watcher keeps the registry's ADB device list current using the
@@ -53,7 +54,7 @@ func (w *Watcher) loop(ctx context.Context) {
 		w.reg.Replace(device.KindADB, nil)
 		if !triedStart {
 			triedStart = true
-			if p, lerr := exec.LookPath("adb"); lerr == nil {
+			if p, lerr := osutil.LookPath("adb"); lerr == nil {
 				log.Printf("adb: %v; running %s start-server", err, p)
 				_ = exec.CommandContext(ctx, p, "start-server").Run()
 				continue
