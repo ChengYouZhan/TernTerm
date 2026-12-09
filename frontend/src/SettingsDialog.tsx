@@ -1,9 +1,10 @@
 import {useEffect, useState} from 'react'
 import {module, plugin} from '../wailsjs/go/models'
 import {PluginsPanel} from './plugins/PluginSettings'
+import TriggersPanel from './TriggersPanel'
 import {Lang, LANG_LABELS, useI18n} from './i18n'
 
-export type SettingsTab = 'appearance' | 'modules' | 'plugins'
+export type SettingsTab = 'appearance' | 'modules' | 'triggers' | 'plugins'
 
 export const DEFAULT_FONT_SIZE = 14
 export const MIN_FONT_SIZE = 8
@@ -20,6 +21,7 @@ type Props = {
     modules: module.Info[]
     plugins: plugin.Info[]
     pluginsEnabled: boolean
+    triggersEnabled: boolean
     onFontSizeChange: (size: number) => void
     onThemeChange: (theme: 'dark' | 'light') => void
     onWheelZoomChange: (on: boolean) => void
@@ -34,7 +36,7 @@ type Props = {
 
 export default function SettingsDialog({
     initialTab, fontSize, theme, wheelZoom, copyOnSelect, sidebarWidth, dockWidth,
-    modules, plugins, pluginsEnabled,
+    modules, plugins, pluginsEnabled, triggersEnabled,
     onFontSizeChange, onThemeChange, onWheelZoomChange, onCopyOnSelectChange, onResetLayout,
     onToggleModule, onPluginsChange, onOpenLLMSettings, onError, onClose,
 }: Props) {
@@ -52,6 +54,7 @@ export default function SettingsDialog({
     const tabs: { id: SettingsTab, label: string }[] = [
         {id: 'appearance', label: t('settings.tab.appearance')},
         {id: 'modules', label: t('settings.tab.modules')},
+        {id: 'triggers', label: t('settings.tab.triggers')},
         {id: 'plugins', label: t('settings.tab.plugins')},
     ]
 
@@ -152,6 +155,9 @@ export default function SettingsDialog({
                             </div>
                         )}
 
+                        {tab === 'triggers' && (
+                            <TriggersPanel enabled={triggersEnabled} onOpenModules={() => setTab('modules')}/>
+                        )}
                         {tab === 'plugins' && (
                             pluginsEnabled ? (
                                 <PluginsPanel plugins={plugins} onChange={onPluginsChange}

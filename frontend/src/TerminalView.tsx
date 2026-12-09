@@ -5,6 +5,7 @@ import {SearchAddon} from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
 import {HistoryAdd, HistoryList, TermClose, TermResize, TermWrite, TermWriteBytes} from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
+import {TriggerHitEvent} from './TriggersPanel'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 import {useI18n} from './i18n'
 import ContextMenu from './ContextMenu'
@@ -292,6 +293,18 @@ export default function TerminalView({
             term.write('\r\n\x1b[90m[session ended' + (reason ? ': ' + reason : '') + ']\x1b[0m\r\n')
             onExit(id, reason)
         })
+        const offTrigger = EventsOn('trigger:hit', (h: TriggerHitEvent) => {
+            if (h.sessionId !== id || h.action !== 'highlight') return
+            const color = h.color || '#f0b429'
+            term.write('', () => {
+                const marker = term.registerMarker(0)
+                if (!marker) return
+                term.registerDecoration({marker, x: 0, width: term.cols, layer: 'bottom'})?.onRender(el => {
+                    el.style.borderLeft = `3px solid ${color}`
+                    el.style.backgroundColor = `${color}22`
+                })
+            })
+        })
         // Command capture: remember where typing began, read the line on Enter.
         const markStart = () => {
             if (inputStart.current) return
@@ -422,6 +435,7 @@ export default function TerminalView({
             resize.dispose()
             offData()
             offExit()
+            offTrigger()
             offFocus()
             osc7.dispose()
             offShell()

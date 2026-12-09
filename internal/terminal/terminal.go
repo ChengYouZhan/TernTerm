@@ -37,10 +37,21 @@ type Info struct {
 //	term:data:<id>  base64-encoded output bytes
 //	term:exit:<id>  string reason ("" on clean exit)
 type Manager struct {
-	emit     events.Emitter
-	mu       sync.Mutex
-	sessions map[string]*session
-	nextID   atomic.Uint64
+	emit      events.Emitter
+	mu        sync.Mutex
+	sessions  map[string]*session
+	nextID    atomic.Uint64
+	outputTap func(info Info, data []byte)
+	exitTap   func(sessionID string)
+}
+
+// SetTaps registers optional callbacks for terminal output and session exit
+// (used by the trigger module). Passing nil clears the hooks.
+func (m *Manager) SetTaps(onOutput func(info Info, data []byte), onExit func(sessionID string)) {
+	m.mu.Lock()
+	m.outputTap = onOutput
+	m.exitTap = onExit
+	m.mu.Unlock()
 }
 
 type session struct {
@@ -89,6 +100,14 @@ func (m *Manager) pump(s *session) {
 		n, err := s.be.Read(buf)
 		if n > 0 {
 			m.emit.Emit("term:data:"+s.info.ID, base64.StdEncoding.EncodeToString(buf[:n]))
+			m.mu.Lock()
+			tap := m.outputTap
+			m.mu.Unlock()
+			if tap != nil {
+				cp := make([]byte, n)
+				copy(cp, buf[:n])
+				tap(s.info, cp)
+			}
 		}
 		if err != nil {
 			break
@@ -103,8 +122,12 @@ func (m *Manager) pump(s *session) {
 	}
 	m.mu.Lock()
 	delete(m.sessions, s.info.ID)
+	exitTap := m.exitTap
 	m.mu.Unlock()
 	_ = s.be.Close()
+	if exitTap != nil {
+		exitTap(s.info.ID)
+	}
 	m.emit.Emit("term:exit:"+s.info.ID, reason)
 }
 

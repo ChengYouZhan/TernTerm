@@ -16,6 +16,7 @@ import {sftpfs} from '../models';
 import {sshterm} from '../models';
 import {sshfwd} from '../models';
 import {secrets} from '../models';
+import {trigger} from '../models';
 
 export function ADBCancelTransfer(arg1:string):Promise<void>;
 
@@ -166,6 +167,18 @@ export function TermResize(arg1:string,arg2:number,arg3:number):Promise<void>;
 export function TermWrite(arg1:string,arg2:string):Promise<void>;
 
 export function TermWriteBytes(arg1:string,arg2:string):Promise<void>;
+
+export function TriggerDelete(arg1:string):Promise<void>;
+
+export function TriggerIsPaused(arg1:string):Promise<boolean>;
+
+export function TriggerList():Promise<Array<trigger.Rule>>;
+
+export function TriggerSave(arg1:trigger.Rule):Promise<trigger.Rule>;
+
+export function TriggerSetPaused(arg1:string,arg2:boolean):Promise<void>;
+
+export function TriggerTest(arg1:trigger.Rule,arg2:string):Promise<trigger.TestResult>;
 
 export function UISettings():Promise<config.UIConfig>;
 

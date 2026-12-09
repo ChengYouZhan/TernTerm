@@ -25,6 +25,7 @@ import (
 	"ternterm/internal/sshterm"
 	"ternterm/internal/terminal"
 	"ternterm/internal/textfile"
+	"ternterm/internal/trigger"
 	"ternterm/internal/xfer"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -48,6 +49,7 @@ type App struct {
 	secrets *secrets.Auto
 	plugins *plugin.Module
 	history *history.Module
+	trigger *trigger.Module
 	llm     *llm.Client
 }
 
@@ -75,8 +77,9 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.plugins = plugin.New(bundledPlugins, filepath.Join(store.Dir(), "plugins"), filepath.Join(store.Dir(), "plugin-data"), store)
 	a.plugins.OnStop(a.llm.CancelAll)
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
+	a.trigger = trigger.New(filepath.Join(store.Dir(), "triggers.json"), terms, emit)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sftp, a.serial, a.adb, a.history, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sftp, a.serial, a.adb, a.history, a.trigger, a.plugins)
 	return a
 }
 
@@ -121,6 +124,21 @@ func (a *App) HistoryMoveFavorite(machine, cmd string, to int) error {
 }
 func (a *App) HistoryDelete(machine, cmd string) error { return a.history.Delete(machine, cmd) }
 func (a *App) HistoryClear(machine string) error       { return a.history.Clear(machine) }
+
+// --- triggers ---
+
+func (a *App) TriggerList() []trigger.Rule                   { return a.trigger.List() }
+func (a *App) TriggerSave(r trigger.Rule) (trigger.Rule, error) { return a.trigger.Save(r) }
+func (a *App) TriggerDelete(id string) error                 { return a.trigger.Delete(id) }
+func (a *App) TriggerTest(r trigger.Rule, sample string) trigger.TestResult {
+	return a.trigger.Test(r, sample)
+}
+func (a *App) TriggerSetPaused(sessionID string, paused bool) {
+	a.trigger.SetSessionPaused(sessionID, paused)
+}
+func (a *App) TriggerIsPaused(sessionID string) bool {
+	return a.trigger.IsSessionPaused(sessionID)
+}
 
 // --- serial ---
 

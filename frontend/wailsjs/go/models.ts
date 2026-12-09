@@ -660,6 +660,97 @@ export namespace textfile {
 
 }
 
+export namespace trigger {
+	
+	export class Action {
+	    type: string;
+	    text?: string;
+	    delayMs?: number;
+	    color?: string;
+	    message?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Action(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.type = source["type"];
+	        this.text = source["text"];
+	        this.delayMs = source["delayMs"];
+	        this.color = source["color"];
+	        this.message = source["message"];
+	    }
+	}
+	export class Rule {
+	    id: string;
+	    name: string;
+	    enabled: boolean;
+	    kinds?: string[];
+	    machine?: string;
+	    pattern: string;
+	    isRegex?: boolean;
+	    ignoreCase?: boolean;
+	    actions: Action[];
+	    cooldownMs?: number;
+	    once?: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Rule(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.name = source["name"];
+	        this.enabled = source["enabled"];
+	        this.kinds = source["kinds"];
+	        this.machine = source["machine"];
+	        this.pattern = source["pattern"];
+	        this.isRegex = source["isRegex"];
+	        this.ignoreCase = source["ignoreCase"];
+	        this.actions = this.convertValues(source["actions"], Action);
+	        this.cooldownMs = source["cooldownMs"];
+	        this.once = source["once"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	export class TestResult {
+	    matched: boolean;
+	    lines?: string[];
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new TestResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.matched = source["matched"];
+	        this.lines = source["lines"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+
 export namespace xfer {
 	
 	export class Transfer {

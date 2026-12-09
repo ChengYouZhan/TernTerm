@@ -1351,3 +1351,121 @@ button.link:hover { text-decoration: underline; }
     cursor: pointer;
 }
 .fwd-add-row button:hover { border-color: var(--accent); color: var(--accent); }
+
+/* ---------- Triggers ---------- */
+
+.trigger-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+}
+.trigger-list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+.trigger-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+}
+.trigger-card.disabled { opacity: .55; }
+.trigger-card-body { min-width: 0; }
+.trigger-card-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-weight: 600;
+    font-size: 0.9rem;
+    flex-wrap: wrap;
+}
+.trigger-card-sub {
+    font-size: 0.786rem;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.trigger-editor { display: flex; flex-direction: column; gap: 8px; }
+.trigger-kinds { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.trigger-kind-chip {
+    padding: 2px 8px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--muted);
+    font-size: 0.786rem;
+    cursor: pointer;
+}
+.trigger-kind-chip.active {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: rgba(88, 166, 255, .12);
+}
+.trigger-actions-box {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    background: var(--bg);
+}
+.trigger-action-row {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+.trigger-action-row > label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.857rem;
+}
+.trigger-send-fields {
+    display: flex;
+    gap: 6px;
+}
+.trigger-send-fields input:first-child { flex: 1; }
+.trigger-colors { display: flex; gap: 6px; padding-left: 20px; }
+.trigger-color-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid transparent;
+    cursor: pointer;
+    padding: 0;
+}
+.trigger-color-dot.active { border-color: var(--fg); transform: scale(1.1); }
+.trigger-tester {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: var(--bg);
+}
+.trigger-tester-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 0.82rem;
+    color: var(--muted);
+}
+.trigger-tester textarea {
+    width: 100%;
+    resize: vertical;
+    background: var(--panel);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 5px 7px;
+    font-size: 0.82rem;
+    user-select: text;
+}

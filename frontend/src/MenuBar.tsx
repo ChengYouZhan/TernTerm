@@ -141,6 +141,7 @@ export default function MenuBar(p: MenuBarProps) {
             items: [
                 {label: t('menu.appearance'), shortcut: 'Ctrl+,', onClick: () => p.onOpenSettings('appearance')},
                 {label: t('menu.modules'), onClick: () => p.onOpenSettings('modules')},
+                {label: t('menu.triggers'), onClick: () => p.onOpenSettings('triggers')},
                 {label: t('menu.plugins'), onClick: () => p.onOpenSettings('plugins')},
             ],
         },

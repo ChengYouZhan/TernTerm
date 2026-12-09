@@ -65,6 +65,8 @@ internal/
   terminal/               Terminal session manager; shared Backend interface (PTY/SSH/Serial/ADB)
   localshell/             Module: local shell (Windows ConPTY / Unix PTY)
   sshterm/                Module: SSH (password/key, ProxyCommand/Cloudflare Access, TOFU known_hosts, saved profiles)
+  sshfwd/                 Module: SSH port forwarding (Local -L, Remote -R, Dynamic SOCKS5 -D; reuses SSH conn)
+  trigger/                Module: terminal output triggers (regex/substring match -> auto-send, notify, highlight)
   xfer/                   Shared transfer queue + tar pack/unpack (used by SFTP & ADB panels)
   sftpfs/                 Module: SFTP file panel (reuses SSH conn, concurrent R/W, tar over SSH for folders)
                           + remote editing (edit.go built-in editor, external.go auto-upload on save,
@@ -113,6 +115,8 @@ docs/plugins.md           Plugin developer guide
 | `llm:chunk` / `llm:done` | LLM streamed chunks / completion (keyed by request id) |
 | `edit:update` | external edit state (`watching` / `uploading` / `synced` / `conflict` / `error` / `stopped`) |
 | `history:changed` | machine key whose command history changed |
+| `sshfwd:changed` | active SSH port-forward list (`[]sshfwd.TunnelStatus`) |
+| `trigger:hit` | trigger rule hit event (`sessionId`, `ruleName`, `action`, `color`, `message`, `line`) |
 
 ### Adding a Module
 
@@ -140,7 +144,8 @@ docs/plugins.md           Plugin developer guide
 - [x] P3: Command history per machine with favorites (click types a command, Ctrl+1…9 types favorite 1–9; Enter is up to you)
 - [x] P3: File panel ↔ terminal folder sync (cd the terminal here / go to the terminal's folder, via OSC 7)
 - [x] P3: View → timestamp received lines
-- [ ] P4: Macros, Triggers, Port forwarding
+- [x] P4: Triggers & SSH Port forwarding (-L / -R / -D)
+- [ ] P4: Macros
 
 ## License
 

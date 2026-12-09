@@ -302,6 +302,30 @@ export function TermWriteBytes(arg1, arg2) {
   return window['go']['main']['App']['TermWriteBytes'](arg1, arg2);
 }
 
+export function TriggerDelete(arg1) {
+  return window['go']['main']['App']['TriggerDelete'](arg1);
+}
+
+export function TriggerIsPaused(arg1) {
+  return window['go']['main']['App']['TriggerIsPaused'](arg1);
+}
+
+export function TriggerList() {
+  return window['go']['main']['App']['TriggerList']();
+}
+
+export function TriggerSave(arg1) {
+  return window['go']['main']['App']['TriggerSave'](arg1);
+}
+
+export function TriggerSetPaused(arg1, arg2) {
+  return window['go']['main']['App']['TriggerSetPaused'](arg1, arg2);
+}
+
+export function TriggerTest(arg1, arg2) {
+  return window['go']['main']['App']['TriggerTest'](arg1, arg2);
+}
+
 export function UISettings() {
   return window['go']['main']['App']['UISettings']();
 }

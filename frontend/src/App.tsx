@@ -17,10 +17,11 @@ import SettingsDialog, {DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, Setting
 import {createTranslator, detectLang, I18nContext, Lang} from './i18n'
 import {
     DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, OpenLocalShell,
-    SetModuleEnabled, SetUISettings, SSHForwardList, UISettings,
+    SetModuleEnabled, SetUISettings, SSHForwardList, TriggerSetPaused, UISettings,
 } from '../wailsjs/go/main/App'
 import {EventsOn, OnFileDrop, OnFileDropOff} from '../wailsjs/runtime/runtime'
 import {config, device, module, plugin, sshfwd} from '../wailsjs/go/models'
+import {TriggerHitEvent} from './TriggersPanel'
 
 const DEFAULT_DOCK_WIDTH = 380
 const DEFAULT_SIDEBAR_WIDTH = 280
@@ -76,6 +77,8 @@ export default function App() {
     const [busySerial, setBusySerial] = useState<string[]>([])
     const [tunnels, setTunnels] = useState<sshfwd.TunnelStatus[]>([])
     const [sshSideMode, setSSHSideMode] = useState<'files' | 'tunnels'>('files')
+    const [pausedTriggers, setPausedTriggers] = useState<string[]>([])
+    const [toastTabId, setToastTabId] = useState<string | null>(null)
     const [modules, setModules] = useState<module.Info[]>([])
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
     const [dialog, setDialog] = useState<DialogState>(null)
@@ -181,7 +184,12 @@ export default function App() {
         const offFwd = EventsOn('sshfwd:changed', (list: sshfwd.TunnelStatus[]) => {
             setTunnels(list ?? [])
         })
-        return () => { offDev(); offFwd() }
+        const offTrg = EventsOn('trigger:hit', (h: TriggerHitEvent) => {
+            if (h.action !== 'notify') return
+            setToast(`[${h.ruleName}] ${h.message || h.line}`)
+            setToastTabId(h.sessionId)
+        })
+        return () => { offDev(); offFwd(); offTrg() }
     }, [loadProfiles, loadPlugins])
 
     useEffect(() => {
@@ -236,7 +244,7 @@ export default function App() {
     }, [tabMenu])
 
     useEffect(() => {
-        if (!toast) return
+        if (!toast) { setToastTabId(null); return }
         const t = setTimeout(() => setToast(''), 5000)
         return () => clearTimeout(t)
     }, [toast])
@@ -319,7 +327,10 @@ export default function App() {
         const lastOfPanel = tab.fsId && !tabs.some(x => x.id !== id && x.fsId === tab.fsId && !x.exited)
         const closing = tabs.filter(x => x.id === id || (lastOfPanel && x.kind === 'editor' && x.sessionId === tab.fsId))
         if (closing.some(x => x.dirty) && !confirm(t('tab.discardConfirm'))) return
-        if (tab.kind !== 'editor') closeSession(id)
+        if (tab.kind !== 'editor') {
+            closeSession(id)
+            setPausedTriggers(prev => prev.filter(x => x !== id))
+        }
         const rest = tabs.filter(x => !closing.includes(x))
         setTabs(rest)
         reconcileActive(rest)
@@ -466,6 +477,14 @@ export default function App() {
         const target = live[(idx + 1) % live.length]
         activateTab(target.id, target.pane)
     }, [focusedTabId, activateTab])
+
+    const toggleTabTriggers = useCallback((tabId: string) => {
+        setPausedTriggers(prev => {
+            const nextPaused = !prev.includes(tabId)
+            TriggerSetPaused(tabId, nextPaused).catch(() => {})
+            return nextPaused ? [...prev, tabId] : prev.filter(x => x !== tabId)
+        })
+    }, [])
 
     const pane0Tabs = tabs.filter(t => t.pane === 0)
     const pane1Tabs = tabs.filter(t => t.pane === 1)
@@ -771,7 +790,15 @@ export default function App() {
                             </div>
                         )}
                     </div>
-                    {toast && <div className="toast" onClick={() => setToast('')}>{toast}</div>}
+                    {toast && (
+                        <div className="toast" onClick={() => {
+                            if (toastTabId) {
+                                const target = tabs.find(x => x.id === toastTabId)
+                                if (target) activateTab(target.id, target.pane)
+                            }
+                            setToast('')
+                        }}>{toast}</div>
+                    )}
                 </main>
 
                 {pluginsOn && (
@@ -797,6 +824,11 @@ export default function App() {
                     <div onClick={() => moveTab(menuTab.id, menuTab.pane === 0 ? 1 : 0)}>
                         {menuTab.pane === 0 ? t('tab.moveRight') : t('tab.moveLeft')}
                     </div>
+                    {menuTab.kind !== 'editor' && enabled('trigger') && (
+                        <div onClick={() => toggleTabTriggers(menuTab.id)}>
+                            {pausedTriggers.includes(menuTab.id) ? t('triggers.resumeTab') : t('triggers.pauseTab')}
+                        </div>
+                    )}
                     <div className="sep"/>
                     <div className="danger" onClick={() => closeTab(menuTab.id)}>{t('tab.close')}</div>
                 </ContextMenu>
@@ -818,6 +850,7 @@ export default function App() {
                     modules={modules}
                     plugins={plugins}
                     pluginsEnabled={pluginsOn}
+                    triggersEnabled={enabled('trigger')}
                     onFontSizeChange={applyFontSize}
                     onThemeChange={applyTheme}
                     onWheelZoomChange={updateWheelZoom}
