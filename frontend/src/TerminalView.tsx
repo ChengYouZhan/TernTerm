@@ -179,13 +179,22 @@ export default function TerminalView({
         return true
     }, [])
 
-    const sendPastedText = useCallback((text: string) => {
+    const sendPastedText = useCallback((text: string, execute = false) => {
         if (!text) return
+        const term = termRef.current
         const normalized = text.replace(/\r?\n/g, '\r')
-        if (localEcho) termRef.current?.write(normalized.replace(/\r/g, '\r\n'))
-        TermWrite(id, normalized).catch(() => {})
+        const bracketed = !!term?.modes.bracketedPasteMode
+        let wire: string
+        if (bracketed) {
+            const body = execute ? normalized.replace(/\r+$/, '') : normalized
+            wire = `\x1b[200~${body}\x1b[201~` + (execute ? '\r' : '')
+        } else {
+            wire = execute && !normalized.endsWith('\r') ? normalized + '\r' : normalized
+        }
+        if (localEcho) term?.write(normalized.replace(/\r/g, '\r\n') + (execute && !normalized.endsWith('\r') ? '\r\n' : ''))
+        TermWrite(id, wire).catch(() => {})
         emitTerminalInput(id, normalized)
-        termRef.current?.focus()
+        term?.focus()
     }, [id, localEcho])
 
     const openPasteEditor = useCallback((text: string) => {
@@ -241,7 +250,7 @@ export default function TerminalView({
         if (pasteDraft === null) return
         const text = pasteDraft
         setPasteDraft(null)
-        sendPastedText(text)
+        sendPastedText(text, true)
     }, [pasteDraft, sendPastedText])
 
     const cancelPaste = useCallback(() => {
