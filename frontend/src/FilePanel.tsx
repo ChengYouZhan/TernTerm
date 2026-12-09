@@ -6,6 +6,7 @@ import {fmtBytes, Transfer, TransferList} from './Transfers'
 import {apiFor, Entry} from './fileApi'
 import {FileIcon, HomeIcon} from './fileIcons'
 import {useI18n} from './i18n'
+import ContextMenu from './ContextMenu'
 import {focusTerminal} from './plugins/bus'
 import {cdCommand, CWD_PROBE, getShell, sameHost} from './shellstate'
 
@@ -361,7 +362,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
             }}/>
 
             {menu && (
-                <div className="menu" style={{left: menu.x, top: menu.y}}>
+                <ContextMenu x={menu.x} y={menu.y}>
                     {menu.entry.isDir && <div onClick={() => load(menu.entry.path)}>{t('file.open')}</div>}
                     {!menu.entry.isDir && <div onClick={() => onEdit(sessionId, menu.entry.path)}>{t('file.edit')}</div>}
                     {!menu.entry.isDir && api.editExternal && <div onClick={() => editExternal(menu.entry.path)}>{t('file.editExternal')}</div>}
@@ -370,7 +371,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
                     <div onClick={() => rename(menu.entry)}>{t('file.renameMenu')}</div>
                     <div onClick={() => navigator.clipboard.writeText(menu.entry.path)}>{t('file.copyPath')}</div>
                     <div className="danger" onClick={() => remove(selectedPaths().length ? selectedPaths() : [menu.entry.path])}>{t('file.deleteMenu')}</div>
-                </div>
+                </ContextMenu>
             )}
         </div>
     )

@@ -5,6 +5,7 @@ import EditorTab, {EditorAction} from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import HistoryPanel from './HistoryPanel'
+import ContextMenu from './ContextMenu'
 import {getShell} from './shellstate'
 import {HomeIcon} from './fileIcons'
 import {apiFor} from './fileApi'
@@ -687,13 +688,13 @@ export default function App() {
             </div>
 
             {menuTab && tabMenu && (
-                <div className="menu" style={{left: tabMenu.x, top: tabMenu.y}}>
+                <ContextMenu x={tabMenu.x} y={tabMenu.y}>
                     <div onClick={() => moveTab(menuTab.id, menuTab.pane === 0 ? 1 : 0)}>
                         {menuTab.pane === 0 ? t('tab.moveRight') : t('tab.moveLeft')}
                     </div>
                     <div className="sep"/>
                     <div className="danger" onClick={() => closeTab(menuTab.id)}>{t('tab.close')}</div>
-                </div>
+                </ContextMenu>
             )}
 
             {dialog?.type === 'serial' && <SerialDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}

@@ -7,6 +7,7 @@ import {HistoryAdd, HistoryList, TermClose, TermResize, TermWrite, TermWriteByte
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 import {useI18n} from './i18n'
+import ContextMenu from './ContextMenu'
 import {Cwd, parseOsc7, registerShell} from './shellstate'
 import {abandonsLine, cleanCommand, InputStart, stripPrompt} from './cmdcapture'
 import {bytesPerRow, parseHex, Part, RxFormatter, RxHistory, RxMode, stamp} from './rxformat'
@@ -401,7 +402,9 @@ export default function TerminalView({
         })
         const resize = term.onResize(({cols, rows}) => {
             TermResize(id, cols, rows).catch(() => {})
-            inputStart.current = null // reflow moved the rows
+            // Reflow moved the rows: keep that a line was started, but let
+            // readInput cut the prompt from the text instead.
+            if (inputStart.current) inputStart.current = {row: -1, col: 0}
             // Hex rows must not wrap: re-layout when the row width changes.
             const f = fmtRef.current
             if (f.mode === 'hex' && bytesPerRow(cols, f.stamps) !== f.perRow) redraw()
@@ -556,14 +559,14 @@ export default function TerminalView({
                 </div>
             )}
             {menu && (
-                <div className="menu" style={{left: menu.x, top: menu.y}}>
+                <ContextMenu x={menu.x} y={menu.y}>
                     <div onClick={() => { copySelection(); termRef.current?.focus() }}>{t('term.copy')}</div>
                     <div onClick={() => pasteClipboard()}>{t('term.paste')}</div>
                     <div onClick={() => { termRef.current?.selectAll(); termRef.current?.focus() }}>{t('term.selectAll')}</div>
                     <div className="sep"/>
                     <div onClick={() => openSearch()}>{t('term.find')}</div>
                     <div onClick={() => { termRef.current?.clear(); termRef.current?.focus() }}>{t('term.clear')}</div>
-                </div>
+                </ContextMenu>
             )}
         </div>
     )
