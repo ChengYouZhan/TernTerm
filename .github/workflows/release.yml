@@ -76,8 +76,41 @@ jobs:
             build/bin/Ternterm-*-linux-*.tar.gz
             build/bin/Ternterm-*-linux-*.tar.gz.sha256
 
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+      - name: Build and package macOS (universal)
+        run: |
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then TAG="${{ github.ref_name }}"; fi
+          VER="${TAG#v}"
+          COMMIT="$(git rev-parse --short HEAD)"
+          BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-X ternterm/internal/version.Version=${VER} -X ternterm/internal/version.Commit=${COMMIT} -X ternterm/internal/version.BuildTime=${BUILD_TIME}"
+          wails build -clean -platform darwin/universal -ldflags "$LDFLAGS"
+          OUT_ZIP="build/bin/Ternterm-${VER}-macos-universal.zip"
+          ditto -c -k --sequesterRsrc --keepParent build/bin/ternterm.app "$OUT_ZIP"
+          (cd build/bin && shasum -a 256 "$(basename "$OUT_ZIP")" > "$(basename "$OUT_ZIP").sha256")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-release
+          path: |
+            build/bin/Ternterm-*-macos-universal.zip
+            build/bin/Ternterm-*-macos-universal.zip.sha256
+
   publish-draft:
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
