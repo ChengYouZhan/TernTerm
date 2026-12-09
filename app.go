@@ -23,6 +23,7 @@ import (
 	"ternterm/internal/sftpfs"
 	"ternterm/internal/sshfwd"
 	"ternterm/internal/sshterm"
+	"ternterm/internal/sysmon"
 	"ternterm/internal/terminal"
 	"ternterm/internal/textfile"
 	"ternterm/internal/trigger"
@@ -46,6 +47,7 @@ type App struct {
 	adb     *adb.Module
 	ssh     *sshterm.Module
 	sshfwd  *sshfwd.Module
+	sysmon  *sysmon.Module
 	sftp    *sftpfs.Module
 	secrets *secrets.Auto
 	plugins *plugin.Module
@@ -71,7 +73,9 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.secrets = secrets.NewAuto(filepath.Join(store.Dir(), "vault.json"), secrets.Keychain{})
 	a.ssh = sshterm.New(terms, store, a.secrets)
 	a.sshfwd = sshfwd.New(a.ssh, emit)
+	a.sysmon = sysmon.New(a.ssh)
 	a.ssh.OnSessionClose(a.sshfwd.CloseSession)
+	a.ssh.OnSessionClose(a.sysmon.ForgetSession)
 	a.sftp = sftpfs.New(a.ssh, emit)
 	a.sftp.SetOpener(osutil.OpenDefault)
 	a.llm = llm.New(store, a.secrets, emit)
@@ -80,7 +84,7 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
 	a.trigger = trigger.New(filepath.Join(store.Dir(), "triggers.json"), terms, emit)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sftp, a.serial, a.adb, a.history, a.trigger, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.trigger, a.plugins)
 	return a
 }
 
@@ -232,6 +236,12 @@ func (a *App) SSHForwardAdd(sessionID string, rule config.ForwardRule) (sshfwd.T
 }
 func (a *App) SSHForwardRemove(id string) error              { return a.sshfwd.Remove(id) }
 func (a *App) SSHForwardList(sessionID string) []sshfwd.TunnelStatus { return a.sshfwd.List(sessionID) }
+
+// --- system monitor ---
+
+func (a *App) SysMonSample(sessionID string) (sysmon.Snapshot, error) {
+	return a.sysmon.Sample(sessionID)
+}
 
 // --- secrets ---
 

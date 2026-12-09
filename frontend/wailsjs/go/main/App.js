@@ -302,6 +302,10 @@ export function SetUISettings(arg1) {
   return window['go']['main']['App']['SetUISettings'](arg1);
 }
 
+export function SysMonSample(arg1) {
+  return window['go']['main']['App']['SysMonSample'](arg1);
+}
+
 export function TermClose(arg1) {
   return window['go']['main']['App']['TermClose'](arg1);
 }

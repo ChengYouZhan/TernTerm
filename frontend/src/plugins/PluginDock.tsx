@@ -10,7 +10,7 @@
 //     remote scripts or images);
 //   - every message is matched to its iframe by event.source, never by
 //     anything the plugin says about itself.
-import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
+import {ReactNode, useCallback, useEffect, useMemo, useRef, useState} from 'react'
 import {
     LLMCancel, LLMChat, LLMSettings, LoadPlugin, PluginSaveFile, PluginStorageGet, PluginStorageSet, TermWrite,
 } from '../../wailsjs/go/main/App'
@@ -24,6 +24,8 @@ export type Session = { id: string, kind: string, title: string, exited: boolean
 
 type Props = {
     plugins: plugin.Info[]          // enabled plugins
+    pluginsEnabled?: boolean
+    topSlot?: ReactNode
     sessions: Session[]             // terminal tabs
     activeId: string | null         // active terminal tab (null if none)
     visible: boolean
@@ -84,7 +86,7 @@ function buildDoc(b: plugin.Bundle, lang: string, theme: 'dark' | 'light'): stri
 }
 
 export default function PluginDock({
-    plugins, sessions, activeId, visible, fontSize, lang, theme, width, onResize, onResizeEnd, onResetWidth,
+    plugins, pluginsEnabled = true, topSlot, sessions, activeId, visible, fontSize, lang, theme, width, onResize, onResizeEnd, onResetWidth,
     onWheelZoom, onHide, onOpenLLMSettings, onOpenPluginSettings, notify,
 }: Props) {
     const {t} = useI18n()
@@ -350,6 +352,9 @@ export default function PluginDock({
         <aside className="dock" style={{display: visible ? 'flex' : 'none', width}}>
             <div className="resize-handle left" title="Drag to resize (double-click to reset)"
                  onMouseDown={startResize} onDoubleClick={onResetWidth}/>
+            {topSlot}
+            {pluginsEnabled && (
+                <>
             <div className="dock-tabs">
                 {plugins.map(p => (
                     <button key={p.id} className={'dock-tab' + (p.id === shown ? ' on' : '')} title={p.description}
@@ -390,6 +395,8 @@ export default function PluginDock({
                             }}/>
                 )
             })}
+                </>
+            )}
         </aside>
     )
 }

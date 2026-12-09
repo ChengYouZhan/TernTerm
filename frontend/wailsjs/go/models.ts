@@ -652,6 +652,83 @@ export namespace sshterm {
 
 }
 
+export namespace sysmon {
+	
+	export class DiskInfo {
+	    mount: string;
+	    usedBytes: number;
+	    totalBytes: number;
+	    pct: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new DiskInfo(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.mount = source["mount"];
+	        this.usedBytes = source["usedBytes"];
+	        this.totalBytes = source["totalBytes"];
+	        this.pct = source["pct"];
+	    }
+	}
+	export class Snapshot {
+	    hostname: string;
+	    distro?: string;
+	    cpuCores: number;
+	    cpuPct: number;
+	    memUsed: number;
+	    memTotal: number;
+	    memPct: number;
+	    netRxBps: number;
+	    netTxBps: number;
+	    uptimeSec: number;
+	    users: number;
+	    disks?: DiskInfo[];
+	    sampledAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Snapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.hostname = source["hostname"];
+	        this.distro = source["distro"];
+	        this.cpuCores = source["cpuCores"];
+	        this.cpuPct = source["cpuPct"];
+	        this.memUsed = source["memUsed"];
+	        this.memTotal = source["memTotal"];
+	        this.memPct = source["memPct"];
+	        this.netRxBps = source["netRxBps"];
+	        this.netTxBps = source["netTxBps"];
+	        this.uptimeSec = source["uptimeSec"];
+	        this.users = source["users"];
+	        this.disks = this.convertValues(source["disks"], DiskInfo);
+	        this.sampledAt = source["sampledAt"];
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+
+}
+
 export namespace terminal {
 	
 	export class Info {

@@ -63,6 +63,7 @@ internal/
   localshell/             Module: local shell (Windows ConPTY / Unix PTY)
   sshterm/                Module: SSH (password/key, ProxyCommand/Cloudflare Access, TOFU known_hosts, saved profiles)
   sshfwd/                 Module: SSH port forwarding (Local -L, Remote -R, Dynamic SOCKS5 -D; reuses SSH conn)
+  sysmon/                 Module: agentless Linux system resource monitor over SSH (/proc + df + who)
   trigger/                Module: terminal output triggers (regex/substring match -> auto-send, notify, highlight)
   xfer/                   Shared transfer queue + tar pack/unpack (used by SFTP & ADB panels)
   sftpfs/                 Module: SFTP file panel (reuses SSH conn, concurrent R/W, tar over SSH for folders)

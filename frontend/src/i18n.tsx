@@ -158,6 +158,17 @@ const en = {
     'about.copied': 'Copied!',
     'about.releases': 'GitHub Releases',
 
+    // System Monitor
+    'sysmon.title': 'System Monitor',
+    'sysmon.noSSH': 'Focus an open SSH tab to view live system metrics.',
+    'sysmon.loading': 'Collecting metrics…',
+    'sysmon.users': '{count} user(s)',
+    'sysmon.styleTitle': 'System Monitor Chart Style',
+    'sysmon.styleRings': 'Donut Rings',
+    'sysmon.styleCards': 'Sparkline Cards',
+    'sysmon.switchCards': 'Switch to Sparkline Cards',
+    'sysmon.switchRings': 'Switch to Donut Rings',
+
     // Triggers
     'triggers.hint': 'Watch terminal output for matching text or regex and auto-send text, notify, or highlight the line.',
     'triggers.off': 'The Triggers module is currently turned off. Enable it in the Modules tab to manage triggers.',
@@ -466,6 +477,17 @@ const zhTW: Record<MessageKey, string> = {
     'about.copy': '複製版本資訊',
     'about.copied': '已複製！',
     'about.releases': '前往 GitHub Releases',
+
+    // System Monitor
+    'sysmon.title': '系統監控',
+    'sysmon.noSSH': '切換至已連線的 SSH 分頁以檢視即時系統資源。',
+    'sysmon.loading': '正在讀取系統資訊…',
+    'sysmon.users': '{count} 位使用者',
+    'sysmon.styleTitle': '系統監控圖表樣式',
+    'sysmon.styleRings': '雙圓環儀表 (預設)',
+    'sysmon.styleCards': '漸層折線卡片',
+    'sysmon.switchCards': '切換為漸層折線卡片',
+    'sysmon.switchRings': '切換為雙圓環儀表',
 
     // Triggers
     'triggers.hint': '監聽終端輸出文字或正規表示式，自動送出指令、跳出通知或標記高亮該行。',

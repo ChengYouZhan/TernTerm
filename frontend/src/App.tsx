@@ -6,6 +6,7 @@ import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import TunnelPanel from './TunnelPanel'
 import TriggersPanel, {TriggerHitEvent} from './TriggersPanel'
+import SysMonPanel, {SysMonStyle} from './SysMonPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
 import {getShell} from './shellstate'
@@ -96,6 +97,13 @@ export default function App() {
         return !on
     }), [])
     const [copyOnSelect, setCopyOnSelect] = useState(() => localStorage.getItem('fx:copyOnSelect') === 'true')
+    const [sysmonStyle, setSysmonStyle] = useState<SysMonStyle>(() =>
+        localStorage.getItem('fx:sysmonStyle') === 'cards' ? 'cards' : 'rings'
+    )
+    const updateSysmonStyle = useCallback((next: SysMonStyle) => {
+        setSysmonStyle(next)
+        localStorage.setItem('fx:sysmonStyle', next)
+    }, [])
     const [dockWidth, setDockWidth] = useState(DEFAULT_DOCK_WIDTH)
     const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH)
     const [lang, setLang] = useState<Lang>(() => detectLang())
@@ -427,6 +435,8 @@ export default function App() {
     const termTabs = tabs.filter(t => t.kind !== 'editor')
     const currentTerm = termTabs.some(t => t.id === lastTerm) ? lastTerm : null
     const pluginsOn = enabled('plugins')
+    const sysmonOn = enabled('sysmon')
+    const rightDockOn = pluginsOn || sysmonOn
     const activePlugins = pluginsOn ? plugins.filter(p => p.enabled) : []
 
     // One file panel per SSH tab (needs the SFTP module) and per ADB device
@@ -587,7 +597,7 @@ export default function App() {
                 canSplit={focusedTab !== null}
                 editorFocused={focusedTab?.kind === 'editor'}
                 termFocused={focusedTab !== null && focusedTab.kind !== 'editor'}
-                pluginsEnabled={pluginsOn}
+                pluginsEnabled={rightDockOn}
                 activePluginCount={activePlugins.length}
                 dockOpen={dockOpen}
                 fontSize={fontSize}
@@ -825,8 +835,14 @@ export default function App() {
                     )}
                 </main>
 
-                {pluginsOn && (
-                    <PluginDock plugins={activePlugins} visible={dockOpen} fontSize={fontSize} lang={lang} theme={theme} width={dockWidth}
+                {rightDockOn && (
+                    <PluginDock plugins={activePlugins} pluginsEnabled={pluginsOn}
+                                topSlot={sysmonOn ? (
+                                    <SysMonPanel sessionId={focusedSSHSession} visible={dockOpen}
+                                                 styleMode={sysmonStyle}
+                                                 onToggleStyle={() => updateSysmonStyle(sysmonStyle === 'rings' ? 'cards' : 'rings')}/>
+                                ) : null}
+                                visible={dockOpen} fontSize={fontSize} lang={lang} theme={theme} width={dockWidth}
                                 onResize={setDockWidth}
                                 onResizeEnd={w => persistUI({...uiRef.current, dockWidth: w})}
                                 onResetWidth={() => {
@@ -869,6 +885,7 @@ export default function App() {
                     theme={theme}
                     wheelZoom={wheelZoom}
                     copyOnSelect={copyOnSelect}
+                    sysmonStyle={sysmonStyle}
                     sidebarWidth={sidebarWidth}
                     dockWidth={dockWidth}
                     modules={modules}
@@ -878,6 +895,7 @@ export default function App() {
                     onThemeChange={applyTheme}
                     onWheelZoomChange={updateWheelZoom}
                     onCopyOnSelectChange={updateCopyOnSelect}
+                    onSysmonStyleChange={updateSysmonStyle}
                     onResetLayout={resetLayout}
                     onToggleModule={toggleModule}
                     onPluginsChange={loadPlugins}

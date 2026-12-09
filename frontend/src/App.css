@@ -1692,3 +1692,191 @@ button.link:hover { text-decoration: underline; }
     gap: 8px;
     flex-wrap: wrap;
 }
+
+/* ---------- System Monitor (collapsible above Plugins) ---------- */
+
+.sysmon {
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--panel);
+}
+.sysmon-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px;
+    cursor: pointer;
+    user-select: none;
+    font-size: 0.857rem;
+}
+.sysmon-head:hover { background: var(--hover); }
+.sysmon-summary {
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+.sysmon-host {
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 150px;
+}
+.sysmon-style-btn {
+    background: none;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 0 5px;
+    font-size: 0.85rem;
+    line-height: 1.4;
+}
+.sysmon-style-btn:hover { color: var(--fg); border-color: var(--border); background: var(--bg); }
+
+.sysmon-body {
+    padding: 4px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.sysmon-empty {
+    font-size: 0.82rem;
+    color: var(--muted);
+    padding: 6px 2px;
+}
+.sysmon-meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    color: var(--muted);
+}
+
+/* Style B: Donut Rings */
+.sysmon-rings-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.sysmon-ring-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 8px 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+}
+.sysmon-ring-wrap {
+    position: relative;
+    width: 72px;
+    height: 72px;
+}
+.sysmon-ring-track { stroke: var(--border); opacity: .65; }
+.sysmon-ring-fill { transition: stroke-dashoffset .35s ease, stroke .3s ease; }
+.sysmon-ring-val {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--fg);
+}
+.sysmon-ring-val span { font-size: 0.7rem; font-weight: 500; color: var(--muted); margin-left: 1px; }
+.sysmon-ring-label { font-size: 0.78rem; font-weight: 600; color: var(--fg); margin-top: 2px; }
+.sysmon-ring-sub { font-size: 0.7rem; color: var(--muted); text-align: center; }
+
+/* Style A: Sparkline Cards */
+.sysmon-cards-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+.sysmon-card, .sysmon-net-card {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 9px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+}
+.sysmon-card-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+}
+.sysmon-card-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: .04em;
+    color: var(--muted);
+}
+.sysmon-card-val { font-size: 0.92rem; font-weight: 700; }
+.sysmon-card-foot { font-size: 0.7rem; color: var(--muted); }
+.sysmon-spark {
+    width: 100%;
+    height: 36px;
+    display: block;
+}
+.sysmon-net-vals {
+    display: flex;
+    gap: 8px;
+    font-size: 0.74rem;
+}
+.sysmon-net-vals .tx { color: #58a6ff; }
+.sysmon-net-vals .rx { color: #3fb950; }
+
+/* Disks: pills (B) & bars (A) */
+.sysmon-disk-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+}
+.sysmon-disk-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 0.72rem;
+    color: var(--fg);
+}
+.sysmon-disk-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.sysmon-disks { display: flex; flex-direction: column; gap: 4px; }
+.sysmon-disk-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.74rem;
+}
+.sysmon-disk-mount {
+    width: 78px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--muted);
+}
+.sysmon-disk-bar {
+    flex: 1;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--border);
+    overflow: hidden;
+}
+.sysmon-disk-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width .35s ease;
+}
+.sysmon-disk-pct { width: 32px; text-align: right; color: var(--fg); }

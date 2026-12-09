@@ -17,6 +17,7 @@ import {sftpfs} from '../models';
 import {sshterm} from '../models';
 import {sshfwd} from '../models';
 import {secrets} from '../models';
+import {sysmon} from '../models';
 import {trigger} from '../models';
 
 export function ADBCancelTransfer(arg1:string):Promise<void>;
@@ -168,6 +169,8 @@ export function SetLLMSettings(arg1:llm.Settings,arg2:string,arg3:boolean):Promi
 export function SetModuleEnabled(arg1:string,arg2:boolean):Promise<Array<module.Info>>;
 
 export function SetUISettings(arg1:config.UIConfig):Promise<void>;
+
+export function SysMonSample(arg1:string):Promise<sysmon.Snapshot>;
 
 export function TermClose(arg1:string):Promise<void>;
 

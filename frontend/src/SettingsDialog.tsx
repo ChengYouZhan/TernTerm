@@ -3,6 +3,7 @@ import {AppVersion} from '../wailsjs/go/main/App'
 import {BrowserOpenURL} from '../wailsjs/runtime/runtime'
 import {module, plugin, version} from '../wailsjs/go/models'
 import {PluginsPanel} from './plugins/PluginSettings'
+import {SysMonStyle} from './SysMonPanel'
 import {Lang, LANG_LABELS, useI18n} from './i18n'
 import logo from './assets/logo.svg'
 
@@ -18,6 +19,7 @@ type Props = {
     theme: 'dark' | 'light'
     wheelZoom: boolean
     copyOnSelect: boolean
+    sysmonStyle: SysMonStyle
     sidebarWidth: number
     dockWidth: number
     modules: module.Info[]
@@ -27,6 +29,7 @@ type Props = {
     onThemeChange: (theme: 'dark' | 'light') => void
     onWheelZoomChange: (on: boolean) => void
     onCopyOnSelectChange: (on: boolean) => void
+    onSysmonStyleChange: (style: SysMonStyle) => void
     onResetLayout: () => void
     onToggleModule: (m: module.Info) => void
     onPluginsChange: () => void
@@ -36,9 +39,9 @@ type Props = {
 }
 
 export default function SettingsDialog({
-    initialTab, fontSize, theme, wheelZoom, copyOnSelect, sidebarWidth, dockWidth,
+    initialTab, fontSize, theme, wheelZoom, copyOnSelect, sysmonStyle, sidebarWidth, dockWidth,
     modules, plugins, pluginsEnabled,
-    onFontSizeChange, onThemeChange, onWheelZoomChange, onCopyOnSelectChange, onResetLayout,
+    onFontSizeChange, onThemeChange, onWheelZoomChange, onCopyOnSelectChange, onSysmonStyleChange, onResetLayout,
     onToggleModule, onPluginsChange, onOpenLLMSettings, onError, onClose,
 }: Props) {
     const {lang, setLang, t} = useI18n()
@@ -142,6 +145,18 @@ export default function SettingsDialog({
                                     <input type="checkbox" checked={copyOnSelect} onChange={e => onCopyOnSelectChange(e.target.checked)}/>
                                     {t('settings.copyOnSelect')}
                                 </label>
+
+                                <h4 style={{marginTop: 8}}>{t('sysmon.styleTitle')}</h4>
+                                <div className="font-control">
+                                    <button className={sysmonStyle === 'rings' ? 'settings-subtab active' : 'settings-subtab'}
+                                            onClick={() => onSysmonStyleChange('rings')}>
+                                        ◎ {t('sysmon.styleRings')}
+                                    </button>
+                                    <button className={sysmonStyle === 'cards' ? 'settings-subtab active' : 'settings-subtab'}
+                                            onClick={() => onSysmonStyleChange('cards')}>
+                                        ∿ {t('sysmon.styleCards')}
+                                    </button>
+                                </div>
 
                                 <h4 style={{marginTop: 8}}>{t('settings.panelWidths')}</h4>
                                 <div className="hint">
