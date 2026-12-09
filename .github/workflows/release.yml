@@ -28,16 +28,16 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
-      - name: Run tests
-        run: |
-          go test ./...
-          go vet ./...
       - name: Build and package Windows
         shell: pwsh
         run: |
           $tag = if ("${{ inputs.tag }}") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
           $ver = $tag.TrimStart('v')
           .\scripts\release.ps1 -Version $ver -SkipTests
+      - name: Run tests
+        run: |
+          go test ./...
+          go vet ./...
       - uses: actions/upload-artifact@v4
         with:
           name: windows-release
