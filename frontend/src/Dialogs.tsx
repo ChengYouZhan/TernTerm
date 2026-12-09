@@ -5,6 +5,7 @@ import {
 } from '../wailsjs/go/main/App'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
 import {adbFsId} from './fileApi'
+import {saveThenConnect} from './sshsave'
 import {useI18n} from './i18n'
 
 // fsId: the file panel that goes with the session (SSH: the tab itself, ADB: the device).
@@ -289,6 +290,8 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     // Remember the password in the OS keychain (on by default; keeps an existing one).
     const [remember, setRemember] = useState(profile ? !!profile.hasPassword : true)
     const hasSaved = !!profile?.hasPassword
+    // ID of the profile this dialog saves to; set by the first save of a new one.
+    const savedId = useRef(profile?.id ?? '')
     const [name, setName] = useState(profile?.name ?? '')
     const [hostKey, setHostKey] = useState<sshterm.HostKeyPrompt | null>(null)
     const [err, setErr] = useState('')
@@ -314,25 +317,29 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
             const effectiveProxy =
                 proxyMode === 'cloudflare' ? CLOUDFLARE_PROXY_CMD :
                 proxyMode === 'custom' ? proxyCmd.trim() : ''
-            const res = await SSHConnect({
+            // Saved before connecting (see sshsave.ts), so a failed attempt
+            // keeps the settings; savedId makes retries update that profile.
+            const saveProfile = (save || profile) ? async () => {
+                const saved = await SaveSSHProfile({
+                    id: savedId.current, name: displayName,
+                    host: host.trim(), port, user: user.trim(), auth, keyPath: keyPath.trim(),
+                    proxyCommand: effectiveProxy,
+                    forwards,
+                } as config.SSHProfile, auth === 'password' ? password : '', auth === 'password' && remember)
+                savedId.current = saved.id
+                onSaved()
+            } : null
+            const {result: res, saveError} = await saveThenConnect(saveProfile, () => SSHConnect({
                 profileId: hasSaved && remember ? profile!.id : '',
                 name: displayName,
                 host: host.trim(), port, user: user.trim(), auth, password, keyPath: keyPath.trim(), passphrase,
                 proxyCommand: effectiveProxy,
                 acceptHostKey, replaceHostKey, cols: 80, rows: 24,
-            } as sshterm.Options)
+            } as sshterm.Options))
+            if (saveError) onNotify?.(`Session not saved: ${saveError}`)
             if (res.hostKey) {
                 setHostKey(res.hostKey)
                 return
-            }
-            if (save || profile) {
-                await SaveSSHProfile({
-                    id: profile?.id ?? '', name: displayName,
-                    host: host.trim(), port, user: user.trim(), auth, keyPath: keyPath.trim(),
-                    proxyCommand: effectiveProxy,
-                    forwards,
-                } as config.SSHProfile, auth === 'password' ? password : '', auth === 'password' && remember)
-                onSaved()
             }
             const sess = res.session!
             onOpen({info: sess})
