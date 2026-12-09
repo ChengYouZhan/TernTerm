@@ -7,6 +7,7 @@ import {TermClose, TermResize, TermWrite, TermWriteBytes} from '../wailsjs/go/ma
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 import {useI18n} from './i18n'
+import {Cwd, parseOsc7, registerShell} from './shellstate'
 import {bytesPerRow, parseHex, Part, RxFormatter, RxHistory, RxMode, stamp} from './rxformat'
 
 function b64ToBytes(b64: string): Uint8Array {
@@ -274,6 +275,35 @@ export default function TerminalView({
             emitTerminalInput(id, d)
         })
         const offFocus = registerFocus(id, () => term.focus())
+
+        // Folder tracking for the file panel (see shellstate.ts). An OSC 7
+        // that arrives while nobody asked for one was sent by the shell on
+        // its own, so later reports can be trusted without probing.
+        let cwd: Cwd | null = null
+        let waiters: ((c: Cwd) => void)[] = []
+        const osc7 = term.parser.registerOscHandler(7, data => {
+            const p = parseOsc7(data)
+            if (p) {
+                cwd = {...p, auto: waiters.length === 0 || !!cwd?.auto}
+                const w = waiters
+                waiters = []
+                w.forEach(f => f(cwd!))
+            }
+            return true
+        })
+        const offShell = registerShell(id, {
+            cwd: () => cwd,
+            busy: () => term.buffer.active.type === 'alternate',
+            send: data => { TermWrite(id, data).catch(() => {}) },
+            nextCwd: timeoutMs => new Promise(resolve => {
+                const done = (c: Cwd | null) => { clearTimeout(timer); resolve(c) }
+                const timer = setTimeout(() => {
+                    waiters = waiters.filter(f => f !== done)
+                    resolve(null)
+                }, timeoutMs)
+                waiters.push(done)
+            }),
+        })
         // Plugins read the rendered text (cursor moves and redraws already applied).
         const offReader = registerReader(id, (from, max) => {
             const b = term.buffer.active
@@ -308,6 +338,8 @@ export default function TerminalView({
             offData()
             offExit()
             offFocus()
+            osc7.dispose()
+            offShell()
             offReader()
             term.dispose()
         }

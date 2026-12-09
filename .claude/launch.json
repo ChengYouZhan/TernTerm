@@ -22,6 +22,16 @@
       "port": 2222
     },
     {
+      "name": "devsshd-bash",
+      "runtimeExecutable": "powershell",
+      "runtimeArgs": [
+        "-NoProfile",
+        "-Command",
+        "$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User'); go run ./cmd/devsshd -addr 127.0.0.1:2223 -shell 'C:/Program Files/Git/bin/bash.exe' -root 'C:/Program Files/Git'"
+      ],
+      "port": 2223
+    },
+    {
       "name": "devllm",
       "runtimeExecutable": "powershell",
       "runtimeArgs": [

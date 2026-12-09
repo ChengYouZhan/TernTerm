@@ -20,6 +20,8 @@ export type TextFile = textfile.TextFile
 export type FileAPI = {
     kind: 'sftp' | 'adb'
     home(): Promise<string>
+    // The machine's name, to check a terminal's folder report is about it.
+    hostname(): Promise<string>
     list(dir: string): Promise<Entry[]>
     mkdir(p: string): Promise<void>
     rename(from: string, to: string): Promise<void>
@@ -46,6 +48,7 @@ export function apiFor(fsId: string): FileAPI {
         return {
             kind: 'adb',
             home: () => App.ADBHome(s),
+            hostname: () => App.ADBHostname(s),
             list: async d => (await App.ADBList(s, d)) ?? [],
             mkdir: p => App.ADBMkdir(s, p),
             rename: (a, b) => App.ADBRename(s, a, b),
@@ -64,6 +67,7 @@ export function apiFor(fsId: string): FileAPI {
     return {
         kind: 'sftp',
         home: () => App.SFTPHome(s),
+        hostname: () => App.SFTPHostname(s),
         list: async d => (await App.SFTPList(s, d)) ?? [],
         mkdir: p => App.SFTPMkdir(s, p),
         rename: (a, b) => App.SFTPRename(s, a, b),

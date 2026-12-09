@@ -6,10 +6,14 @@ import {fmtBytes, Transfer, TransferList} from './Transfers'
 import {apiFor, Entry} from './fileApi'
 import {FileIcon, HomeIcon} from './fileIcons'
 import {useI18n} from './i18n'
+import {focusTerminal} from './plugins/bus'
+import {cdCommand, CWD_PROBE, getShell, sameHost} from './shellstate'
 
 type Props = {
     fsId: string // SSH tab ID (SFTP) or "adb:<serial>"
     title: string
+    // The terminal tab the folder buttons talk to (none when all are closed).
+    terminalId?: string
     visible: boolean
     // Open a remote file in the built-in editor tab.
     onEdit: (fsId: string, path: string) => void
@@ -52,7 +56,7 @@ function fmtTime(sec: number): string {
 // Remote file browser for one SSH session or ADB device. Files dropped from
 // the OS onto it are uploaded to the current folder (see App's OnFileDrop
 // handler, which reads data-fs-id / data-fs-cwd).
-export default function FilePanel({fsId, title, visible, onEdit}: Props) {
+export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Props) {
     const {t} = useI18n()
     const api = useMemo(() => apiFor(fsId), [fsId])
     const sessionId = fsId
@@ -167,6 +171,41 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
         }
     }
 
+    // The machine's name, asked once: a terminal that ssh'd on to another
+    // host reports folders that don't exist here.
+    const hostRef = useRef<Promise<string> | null>(null)
+    const hostname = () => hostRef.current ??= api.hostname().catch(() => '')
+
+    const shell = () => {
+        const sh = getShell(terminalId)
+        if (!sh) throw new Error(t('file.noTerminal'))
+        if (sh.busy()) throw new Error(t('file.terminalBusy'))
+        return sh
+    }
+
+    // Panel -> terminal: type `cd <this folder>` and run it.
+    const cdTerminal = () => run(async () => {
+        shell().send(cdCommand(cwd))
+        focusTerminal(terminalId!)
+    })
+
+    // Terminal -> panel: open the terminal's current folder. Shells that
+    // report their folder after every prompt are read directly; others are
+    // asked once with a printf (visible in the terminal).
+    const followTerminal = () => run(async () => {
+        const sh = shell()
+        let c = sh.cwd()
+        if (!c?.auto) {
+            const next = sh.nextCwd(4000)
+            sh.send(CWD_PROBE)
+            c = await next
+        }
+        if (!c) throw new Error(t('file.cwdUnknown'))
+        const host = await hostname()
+        if (!sameHost(host, c.host)) throw new Error(t('file.otherHost', {host: c.host}))
+        await load(c.path)
+    })
+
     // Double-click: folders open, text files go to the built-in editor,
     // everything else is downloaded.
     const open = (e: Entry) => {
@@ -225,6 +264,8 @@ export default function FilePanel({fsId, title, visible, onEdit}: Props) {
                 <button title={t('file.up')} onClick={() => load(parent(cwd))}>↑</button>
                 <button title={t('file.home')} onClick={() => api.home().then(load)}><HomeIcon/></button>
                 <button title={t('file.refresh')} onClick={() => load(cwd)}>⟳</button>
+                <button title={t('file.followTerminal')} disabled={!terminalId} onClick={followTerminal}>⇠_</button>
+                <button title={t('file.cdTerminal')} disabled={!terminalId || !cwd} onClick={cdTerminal}>⇢_</button>
                 <button title={t('file.newFolder')} onClick={mkdir}>+📁</button>
                 <button title={t('file.upload')} onClick={() => run(() => api.uploadPick(cwd))}>⇧</button>
                 <button title={t('file.download')} disabled={!selected.size}

@@ -1,0 +1,76 @@
+// What the UI knows about the shell inside each terminal tab, so the file
+// panel can follow the terminal's folder and send it a `cd`.
+//
+// The folder comes from OSC 7 ("\e]7;file://host/path\a"), which fish and
+// many bash/zsh setups print after every command. When a shell never does,
+// the panel types CWD_PROBE once: a printf that makes the shell print that
+// same sequence for its current folder (you see the command in the terminal).
+// Pure helpers are exported for node tests.
+
+export type Cwd = {
+    host: string
+    path: string
+    // true when the shell reports by itself (after every prompt), so the
+    // last report is current; false when it came from our probe.
+    auto: boolean
+}
+
+export type ShellHandle = {
+    cwd(): Cwd | null
+    // A full-screen program (vim, less, top) owns the screen: typing a
+    // command would go into it.
+    busy(): boolean
+    send(data: string): void
+    // Resolves with the next OSC 7 report, or null after timeoutMs.
+    nextCwd(timeoutMs: number): Promise<Cwd | null>
+}
+
+const shells = new Map<string, ShellHandle>()
+
+export function registerShell(id: string, h: ShellHandle): () => void {
+    shells.set(id, h)
+    return () => { if (shells.get(id) === h) shells.delete(id) }
+}
+
+export function getShell(id: string | undefined): ShellHandle | undefined {
+    return id ? shells.get(id) : undefined
+}
+
+// parseOsc7 reads the OSC 7 payload "file://host/path". Shells that follow
+// the spec percent-encode the path; our probe sends it raw, so decoding is
+// best-effort.
+export function parseOsc7(data: string): { host: string, path: string } | null {
+    const m = /^file:\/\/([^/]*)(\/.*)$/.exec(data)
+    if (!m) return null
+    let path = m[2]
+    if (/%[0-9a-f]{2}/i.test(path)) {
+        try { path = decodeURIComponent(path) } catch { /* keep raw */ }
+    }
+    return {host: m[1], path}
+}
+
+// Ctrl+E then Ctrl+U: move to the end of the line and erase it, so a
+// half-typed command doesn't get glued to ours. The leading space keeps the
+// command out of the shell's history (HISTCONTROL=ignorespace, the default
+// on most distros) and out of Ternterm's command history.
+const CLEAR_LINE = '\x05\x15'
+
+export function shQuote(s: string): string {
+    return "'" + s.replace(/'/g, `'\\''`) + "'"
+}
+
+export function cdCommand(path: string): string {
+    return `${CLEAR_LINE} cd -- ${shQuote(path)}\r`
+}
+
+// Same hostname fallback as the backend's sftpfs.HostnameCmd, so the two
+// names compare.
+export const CWD_PROBE = `${CLEAR_LINE} printf '\\033]7;file://%s%s\\007' "$(hostname 2>/dev/null || uname -n)" "$PWD"\r`
+
+// sameHost compares the short names, case-insensitively: OSC 7 may carry
+// "box.lan" where `hostname` printed "box". An empty name can't be checked.
+export function sameHost(a: string, b: string): boolean {
+    const short = (h: string) => h.trim().toLowerCase().split('.')[0]
+    if (!short(a) || !short(b)) return true
+    return short(a) === short(b)
+}

@@ -23,6 +23,8 @@ type Shell struct {
 	Local func(remote string) string
 	// Tools lists the commands the probe reports (default: tar rm du).
 	Tools []string
+	// Hostname is what "hostname" prints (default "fakehost").
+	Hostname string
 
 	mu   sync.Mutex
 	cmds []string
@@ -55,6 +57,14 @@ func (s *Shell) Run(cmd string, stdin io.Reader, stdout, stderr io.Writer) int {
 				fmt.Fprintf(stdout, "has:%s\n", t)
 			}
 		}
+		return 0
+	}
+	if strings.HasPrefix(cmd, "hostname") {
+		h := s.Hostname
+		if h == "" {
+			h = "fakehost"
+		}
+		fmt.Fprintln(stdout, h)
 		return 0
 	}
 	a := Split(cmd)

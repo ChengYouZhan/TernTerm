@@ -165,6 +165,30 @@ func (m *Module) Home(sessionID string) (string, error) {
 }
 
 // List returns a directory's entries, directories first, then by name.
+// HostnameCmd prints the machine's name. The terminal's "where am I" probe
+// (frontend shellstate.ts) uses the same fallback, so the two compare.
+const HostnameCmd = "hostname 2>/dev/null || uname -n"
+
+// Hostname runs HostnameCmd over an exec channel. The file panel compares
+// it with the host a terminal reports, so it never follows a terminal that
+// has ssh'd on to another machine.
+func (m *Module) Hostname(sessionID string) (string, error) {
+	c, err := m.conn(sessionID)
+	if err != nil {
+		return "", err
+	}
+	s, err := c.ssh.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer s.Close()
+	out, err := s.Output(HostnameCmd)
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
 func (m *Module) List(sessionID, dir string) ([]Entry, error) {
 	c, err := m.client(sessionID)
 	if err != nil {

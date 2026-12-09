@@ -116,6 +116,7 @@ func (a *App) OpenADBShell(serial string, cols, rows int) (terminal.Info, error)
 // --- adb files (serial is the device serial; transfers are tagged "adb:<serial>") ---
 
 func (a *App) ADBHome(serial string) (string, error)           { return a.adb.Home(serial) }
+func (a *App) ADBHostname(serial string) (string, error)       { return a.adb.Hostname(serial) }
 func (a *App) ADBList(serial, dir string) ([]adb.Entry, error) { return a.adb.List(serial, dir) }
 func (a *App) ADBMkdir(serial, p string) error                 { return a.adb.Mkdir(serial, p) }
 func (a *App) ADBRename(serial, from, to string) error         { return a.adb.Rename(serial, from, to) }
@@ -199,6 +200,7 @@ func (a *App) SFTPExternalEdits() []sftpfs.ExternalEdit    { return a.sftp.Exter
 // --- sftp (sessionID is the SSH terminal tab's ID) ---
 
 func (a *App) SFTPHome(sessionID string) (string, error) { return a.sftp.Home(sessionID) }
+func (a *App) SFTPHostname(sessionID string) (string, error) { return a.sftp.Hostname(sessionID) }
 
 func (a *App) SFTPList(sessionID, dir string) ([]sftpfs.Entry, error) {
 	return a.sftp.List(sessionID, dir)

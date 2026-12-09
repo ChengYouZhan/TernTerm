@@ -23,6 +23,8 @@ export function ADBDownloadPick(arg1:string,arg2:Array<string>):Promise<Array<st
 
 export function ADBHome(arg1:string):Promise<string>;
 
+export function ADBHostname(arg1:string):Promise<string>;
+
 export function ADBList(arg1:string,arg2:string):Promise<Array<adb.Entry>>;
 
 export function ADBMkdir(arg1:string,arg2:string):Promise<void>;
@@ -94,6 +96,8 @@ export function SFTPEditExternal(arg1:string,arg2:string):Promise<sftpfs.Externa
 export function SFTPExternalEdits():Promise<Array<sftpfs.ExternalEdit>>;
 
 export function SFTPHome(arg1:string):Promise<string>;
+
+export function SFTPHostname(arg1:string):Promise<string>;
 
 export function SFTPList(arg1:string,arg2:string):Promise<Array<sftpfs.Entry>>;
 

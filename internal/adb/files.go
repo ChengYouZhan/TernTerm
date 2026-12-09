@@ -96,6 +96,15 @@ func (m *Module) tools(serial string) map[string]bool {
 }
 
 // Home is where the panel opens: shared storage if present, else "/".
+// Hostname prints the device's name (see sftpfs.HostnameCmd).
+func (m *Module) Hostname(serial string) (string, error) {
+	var out bytes.Buffer
+	if err := m.run(serial, "hostname 2>/dev/null || uname -n", nil, &out); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(out.String()), nil
+}
+
 func (m *Module) Home(serial string) (string, error) {
 	s, err := m.sync(serial)
 	if err != nil {

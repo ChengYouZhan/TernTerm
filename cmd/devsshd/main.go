@@ -4,6 +4,13 @@
 //	go run ./cmd/devsshd                 # 127.0.0.1:2222, user dev / password dev
 //	go run ./cmd/devsshd -root D:\tmp    # serve another folder over SFTP
 //
+// To try features that need a POSIX shell (the file panel's folder sync),
+// use Git Bash and serve its install folder, so both see the same paths:
+//
+//	go run ./cmd/devsshd -addr 127.0.0.1:2223 -shell "C:\Program Files\Git\bin\bash.exe" -root "C:\Program Files\Git"
+//
+// With -shell, "exec" requests also run there (shell -c cmd).
+//
 // The shell is this computer's local shell; SFTP serves -root. It listens on
 // localhost only. Its host key is kept in <UserConfigDir>/Ternterm/devsshd_ed25519
 // so Ternterm only asks you to trust it once. Never expose it to a network.
@@ -17,6 +24,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 
@@ -32,7 +40,11 @@ func main() {
 	user := flag.String("user", "dev", "user name")
 	pass := flag.String("pass", "dev", "password")
 	root := flag.String("root", filepath.Join(os.TempDir(), "ternterm-devsshd"), "folder served over SFTP")
+	shell := flag.String("shell", "", "shell program for sessions and exec (default: the local shell)")
 	flag.Parse()
+	if *shell != "" {
+		shellPath = *shell
+	}
 
 	if err := os.MkdirAll(*root, 0o755); err != nil {
 		log.Fatal(err)
@@ -43,7 +55,7 @@ func main() {
 		log.Fatalf("host key: %v", err)
 	}
 	srv, err := testsshd.Start(testsshd.Config{
-		Addr: *addr, User: *user, Password: *pass, SFTPRoot: abs, Shell: localShell, HostKey: key,
+		Addr: *addr, User: *user, Password: *pass, SFTPRoot: abs, Shell: localShell, HostKey: key, Exec: execFunc(*shell),
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -86,6 +98,27 @@ func loadHostKey() (ssh.Signer, error) {
 	return ssh.NewSignerFromKey(priv)
 }
 
+var shellPath = localshell.DefaultShell()
+
+// execFunc runs exec requests as `shell -c cmd` when a POSIX shell was given.
+func execFunc(shell string) testsshd.ExecFunc {
+	if shell == "" {
+		return nil
+	}
+	return func(cmd string, stdin io.Reader, stdout, stderr io.Writer) int {
+		c := exec.Command(shell, "-c", cmd)
+		c.Stdin, c.Stdout, c.Stderr = stdin, stdout, stderr
+		if err := c.Run(); err != nil {
+			if ee, ok := err.(*exec.ExitError); ok {
+				return ee.ExitCode()
+			}
+			io.WriteString(stderr, err.Error()+"\n")
+			return 127
+		}
+		return 0
+	}
+}
+
 // localShell attaches the SSH channel to a real local shell in a PTY.
 func localShell(ch ssh.Channel, cols, rows int, resize <-chan [2]int) {
 	defer ch.Close()
@@ -96,7 +129,7 @@ func localShell(ch ssh.Channel, cols, rows int, resize <-chan [2]int) {
 	}
 	defer p.Close()
 	p.Resize(cols, rows)
-	cmd := p.Command(localshell.DefaultShell())
+	cmd := p.Command(shellPath)
 	if err := cmd.Start(); err != nil {
 		io.WriteString(ch, "shell: "+err.Error()+"\r\n")
 		return

@@ -405,6 +405,13 @@ export default function App() {
         if (t.kind === 'adb' && enabled('adb') && !panels.has(t.fsId)) panels.set(t.fsId, t.title)
     }
 
+    // The terminal a panel's "cd"/"follow" buttons talk to: the last
+    // focused terminal on that panel, else its newest live one.
+    const panelTerm = (fsId: string) => {
+        const live = termTabs.filter(t => t.fsId === fsId && !t.exited)
+        return (live.find(t => t.id === lastTerm) ?? live[live.length - 1])?.id
+    }
+
     // File panel follows whichever pane/tab currently has focus!
     const shownPanel = (() => {
         const id = focusedTab?.kind === 'editor' ? focusedTab.sessionId : focusedTab?.fsId
@@ -531,7 +538,7 @@ export default function App() {
             <div className="layout">
                 <aside className="sidebar" style={{width: sidebarWidth}}>
                     {[...panels].map(([fsId, title]) => (
-                        <FilePanel key={fsId} fsId={fsId} title={title}
+                        <FilePanel key={fsId} fsId={fsId} title={title} terminalId={panelTerm(fsId)}
                                    visible={shownPanel === fsId} onEdit={openEditor}/>
                     ))}
 

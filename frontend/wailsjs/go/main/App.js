@@ -18,6 +18,10 @@ export function ADBHome(arg1) {
   return window['go']['main']['App']['ADBHome'](arg1);
 }
 
+export function ADBHostname(arg1) {
+  return window['go']['main']['App']['ADBHostname'](arg1);
+}
+
 export function ADBList(arg1, arg2) {
   return window['go']['main']['App']['ADBList'](arg1, arg2);
 }
@@ -160,6 +164,10 @@ export function SFTPExternalEdits() {
 
 export function SFTPHome(arg1) {
   return window['go']['main']['App']['SFTPHome'](arg1);
+}
+
+export function SFTPHostname(arg1) {
+  return window['go']['main']['App']['SFTPHostname'](arg1);
 }
 
 export function SFTPList(arg1, arg2) {
