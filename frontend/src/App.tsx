@@ -4,6 +4,8 @@ import TerminalView, {closeSession, TermAction} from './TerminalView'
 import EditorTab, {EditorAction} from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
+import HistoryPanel from './HistoryPanel'
+import {getShell} from './shellstate'
 import {HomeIcon} from './fileIcons'
 import {apiFor} from './fileApi'
 import PluginDock from './plugins/PluginDock'
@@ -35,6 +37,7 @@ type Tab = {
     localEcho: boolean
     sessionId?: string // editor: owning file panel (fsId)
     fsId?: string      // terminal: its file panel (SSH tab ID, adb:<serial>)
+    machine?: string   // terminal: command history key (terminal.Info.machine)
     path?: string      // editor: remote file
     dirty?: boolean
 }
@@ -241,7 +244,7 @@ export default function App() {
     const addTab = useCallback(({info, localEcho, fsId}: Opened) => {
         if (info.kind === 'ssh') fsId = info.id
         const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
-        setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, pane, exited: false, localEcho: !!localEcho, fsId}])
+        setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, pane, exited: false, localEcho: !!localEcho, fsId, machine: info.machine}])
         setActivePane(prev => pane === 0 ? [info.id, prev[1]] : [prev[0], info.id])
         setFocusedPane(pane)
         setDialog(null)
@@ -404,6 +407,9 @@ export default function App() {
         if (t.kind === 'ssh' && enabled('sftp')) panels.set(t.fsId, t.title)
         if (t.kind === 'adb' && enabled('adb') && !panels.has(t.fsId)) panels.set(t.fsId, t.title)
     }
+
+    // The history panel shows the last focused terminal's machine.
+    const historyTab = termTabs.find(t => t.id === currentTerm && !t.exited)
 
     // The terminal a panel's "cd"/"follow" buttons talk to: the last
     // focused terminal on that panel, else its newest live one.
@@ -593,6 +599,10 @@ export default function App() {
                         )}
                     </div>
 
+                    {enabled('history') && (
+                        <HistoryPanel machine={historyTab?.machine}
+                                      onType={cmd => { if (historyTab) getShell(historyTab.id)?.type(cmd) }}/>
+                    )}
                     <div className="resize-handle right" title={t('resize.tip')}
                          onMouseDown={startSidebarResize}
                          onDoubleClick={() => {
@@ -629,7 +639,7 @@ export default function App() {
                                            onRegisterActions={registerEditorActions}
                                            onDirty={setDirty}/>
                             ) : (
-                                <TerminalView key={t.id} id={t.id} kind={t.kind} visible={visible} focused={focused}
+                                <TerminalView key={t.id} id={t.id} kind={t.kind} machine={t.machine} historyOn={enabled('history')} visible={visible} focused={focused}
                                               fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} timestamps={timestamps} style={style}
                                               onFocus={() => setFocusedPane(t.pane)}
                                               onRegisterActions={registerTermActions}

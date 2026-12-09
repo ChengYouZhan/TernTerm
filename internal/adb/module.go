@@ -66,5 +66,5 @@ func (m *Module) OpenShell(serial string, cols, rows int) (terminal.Info, error)
 	if err != nil {
 		return terminal.Info{}, err
 	}
-	return m.terms.Attach(Kind, "adb "+serial, sh), nil
+	return m.terms.Attach(Kind, "adb "+serial, "adb:"+serial, sh), nil
 }

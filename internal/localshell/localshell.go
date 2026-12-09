@@ -78,7 +78,7 @@ func (m *Module) Open(cols, rows int) (terminal.Info, error) {
 		return terminal.Info{}, err
 	}
 	title := filepath.Base(shell)
-	return m.terms.Attach(Kind, title, &backend{Pty: p, cmd: cmd}), nil
+	return m.terms.Attach(Kind, title, "local", &backend{Pty: p, cmd: cmd}), nil
 }
 
 type backend struct {

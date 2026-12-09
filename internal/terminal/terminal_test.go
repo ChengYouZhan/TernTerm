@@ -48,7 +48,7 @@ func TestCloseKindClosesBackendOnce(t *testing.T) {
 	var _ events.Emitter = rec
 	m := NewManager(rec)
 	fb := newFake()
-	info := m.Attach("local", "sh", fb)
+	info := m.Attach("local", "sh", "local", fb)
 
 	m.CloseKind("local")
 	_ = m.Close(info.ID) // may race with the pump; must still not double close
@@ -80,7 +80,7 @@ func (f *rawFake) WriteRaw(p []byte, n int) (int, error) {
 func TestWriteBytesUsesRawWriter(t *testing.T) {
 	m := NewManager(events.Nop{})
 	be := &rawFake{fakeBackend: newFake()}
-	info := m.Attach("serial", "x", be)
+	info := m.Attach("serial", "x", "serial:x", be)
 	defer m.Close(info.ID)
 	if err := m.WriteBytes(info.ID, []byte{0xAA, '\r', 0xFF}); err != nil {
 		t.Fatal(err)

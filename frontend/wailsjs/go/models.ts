@@ -105,6 +105,29 @@ export namespace device {
 
 }
 
+export namespace history {
+	
+	export class Entry {
+	    cmd: string;
+	    count: number;
+	    last: number;
+	    fav?: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Entry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.cmd = source["cmd"];
+	        this.count = source["count"];
+	        this.last = source["last"];
+	        this.fav = source["fav"];
+	    }
+	}
+
+}
+
 export namespace llm {
 	
 	export class Message {
@@ -498,6 +521,7 @@ export namespace terminal {
 	    id: string;
 	    title: string;
 	    kind: string;
+	    machine: string;
 	
 	    static createFrom(source: any = {}) {
 	        return new Info(source);
@@ -508,6 +532,7 @@ export namespace terminal {
 	        this.id = source["id"];
 	        this.title = source["title"];
 	        this.kind = source["kind"];
+	        this.machine = source["machine"];
 	    }
 	}
 

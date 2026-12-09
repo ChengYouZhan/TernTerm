@@ -12,6 +12,7 @@ import (
 	"ternterm/internal/config"
 	"ternterm/internal/device"
 	"ternterm/internal/events"
+	"ternterm/internal/history"
 	"ternterm/internal/llm"
 	"ternterm/internal/localshell"
 	"ternterm/internal/module"
@@ -44,6 +45,7 @@ type App struct {
 	sftp    *sftpfs.Module
 	secrets *secrets.Auto
 	plugins *plugin.Module
+	history *history.Module
 	llm     *llm.Client
 }
 
@@ -68,8 +70,9 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.llm = llm.New(store, a.secrets, emit)
 	a.plugins = plugin.New(bundledPlugins, filepath.Join(store.Dir(), "plugins"), filepath.Join(store.Dir(), "plugin-data"), store)
 	a.plugins.OnStop(a.llm.CancelAll)
+	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sftp, a.serial, a.adb, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sftp, a.serial, a.adb, a.history, a.plugins)
 	return a
 }
 
@@ -89,7 +92,8 @@ func (a *App) OpenLocalShell(cols, rows int) (terminal.Info, error) {
 	return a.local.Open(cols, rows)
 }
 
-func (a *App) TermWrite(id, data string) error            { return a.terms.Write(id, data) }
+func (a *App) TermWrite(id, data string) error { return a.terms.Write(id, data) }
+
 // TermWriteBytes sends base64-encoded bytes as-is (hex send on serial tabs).
 func (a *App) TermWriteBytes(id, b64 string) error {
 	data, err := base64.StdEncoding.DecodeString(b64)
@@ -100,6 +104,19 @@ func (a *App) TermWriteBytes(id, b64 string) error {
 }
 func (a *App) TermResize(id string, cols, rows int) error { return a.terms.Resize(id, cols, rows) }
 func (a *App) TermClose(id string) error                  { return a.terms.Close(id) }
+
+// --- command history (per machine, see terminal.Info.Machine) ---
+
+func (a *App) HistoryList(machine string) ([]history.Entry, error) { return a.history.List(machine) }
+func (a *App) HistoryAdd(machine, cmd string) error                { return a.history.Add(machine, cmd) }
+func (a *App) HistorySetFavorite(machine, cmd string, fav bool) error {
+	return a.history.SetFavorite(machine, cmd, fav)
+}
+func (a *App) HistoryMoveFavorite(machine, cmd string, to int) error {
+	return a.history.MoveFavorite(machine, cmd, to)
+}
+func (a *App) HistoryDelete(machine, cmd string) error { return a.history.Delete(machine, cmd) }
+func (a *App) HistoryClear(machine string) error       { return a.history.Clear(machine) }
 
 // --- serial ---
 
@@ -199,7 +216,7 @@ func (a *App) SFTPExternalEdits() []sftpfs.ExternalEdit    { return a.sftp.Exter
 
 // --- sftp (sessionID is the SSH terminal tab's ID) ---
 
-func (a *App) SFTPHome(sessionID string) (string, error) { return a.sftp.Home(sessionID) }
+func (a *App) SFTPHome(sessionID string) (string, error)     { return a.sftp.Home(sessionID) }
 func (a *App) SFTPHostname(sessionID string) (string, error) { return a.sftp.Hostname(sessionID) }
 
 func (a *App) SFTPList(sessionID, dir string) ([]sftpfs.Entry, error) {

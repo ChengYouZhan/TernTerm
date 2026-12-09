@@ -22,7 +22,7 @@ wails build                # release exe -> build/bin/ternterm.exe
 go test ./...              # backend tests
 go vet ./...
 cd frontend; npx tsc --noEmit   # frontend type-check
-go run ./cmd/devsshd       # local SSH+SFTP test server (see its doc comment)
+go run ./cmd/devsshd       # local SSH+SFTP test server (see its doc comment; -shell for Git Bash)
 go run ./cmd/devllm        # fake OpenAI-compatible LLM on 127.0.0.1:11435 (model devllm)
 go run ./cmd/genicon       # regenerate the app icon (PNG, ICO, SVG) from one shape list
 ```

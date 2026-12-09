@@ -204,7 +204,7 @@ func (m *Module) Connect(o Options) (ConnectResult, error) {
 	if title == "" {
 		title = o.Host
 	}
-	info := m.terms.Attach(Kind, title, be)
+	info := m.terms.Attach(Kind, title, fmt.Sprintf("%s@%s:%d", o.User, o.Host, o.Port), be)
 	m.mu.Lock()
 	m.clients[info.ID] = client
 	m.mu.Unlock()

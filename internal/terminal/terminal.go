@@ -26,6 +26,10 @@ type Info struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Kind  string `json:"kind"`
+	// Machine names what the session is connected to, for per-machine
+	// command history: "user@host:port", "adb:<serial>",
+	// "serial:<USB serial number or port>", or "local".
+	Machine string `json:"machine"`
 }
 
 // Events sent to the UI:
@@ -69,9 +73,9 @@ func (o *onceCloser) Close() error {
 }
 
 // Attach registers a started backend and begins streaming its output.
-func (m *Manager) Attach(kind, title string, be Backend) Info {
+func (m *Manager) Attach(kind, title, machine string, be Backend) Info {
 	id := fmt.Sprintf("t%d", m.nextID.Add(1))
-	s := &session{info: Info{ID: id, Title: title, Kind: kind}, be: &onceCloser{Backend: be}}
+	s := &session{info: Info{ID: id, Title: title, Kind: kind, Machine: machine}, be: &onceCloser{Backend: be}}
 	m.mu.Lock()
 	m.sessions[id] = s
 	m.mu.Unlock()

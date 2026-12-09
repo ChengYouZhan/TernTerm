@@ -45,6 +45,7 @@ wails build    # release binary -> build/bin/ternterm(.exe)
 go test ./...  # backend unit tests
 go run ./cmd/devsshd   # local SSH+SFTP test server on 127.0.0.1:2222 (user/pass: dev / dev)
 go run ./cmd/devllm    # fake OpenAI-compatible LLM on 127.0.0.1:11435 (model: devllm) for testing plugins
+$env:TERNTERM_DEV_SERIAL = '1'   # lists a fake LOOP0 serial port (echo + tick lines) for trying serial features
 go run ./cmd/genicon   # regenerate icons (build/appicon.png, build/windows/icon.ico, docs/ternterm.svg)
 ```
 
@@ -70,7 +71,9 @@ internal/
   secrets/                OS keychain; falls back to master-password encrypted vault.json
   osutil/                 Open files with OS default app, open folders, reveal in file manager
   testsshd/               In-process SSH+SFTP test server (shared by unit tests and cmd/devsshd)
-  serialconsole/          Module: Serial Console (baud/parity/stop bits/Enter newline)
+  serialconsole/          Module: Serial Console (baud/parity/stop bits/Enter newline, auto-reconnect on re-plug)
+  history/                Module: per-machine command history & favorites (history.json, plain text;
+                          commands typed with a leading space are not recorded)
   adb/                    Module: ADB (adb server protocol: track-devices, shell v2, sync file transfers)
   textfile/               Shared text handling for the built-in editor (newlines, BOM, conflict checks)
   plugin/                 Module: plugin discovery (bundled + user folder), permissions, plugin storage
@@ -86,11 +89,16 @@ frontend/src/
   fileApi.ts              File panel backend router (SFTP vs ADB by fsId)
   Transfers.tsx           Transfer progress list (engine, progress, status)
   i18n.tsx                Internationalization (English / Traditional Chinese)
+  HistoryPanel.tsx        Command history of the current terminal's machine (favorites, Ctrl+1…9)
+  cmdcapture.ts           Reads the command from the screen when Enter is pressed
+  shellstate.ts           Terminal folder tracking (OSC 7) for the file panel's cd / follow buttons
+  rxformat.ts             Received-data formatting: line timestamps, serial hex dump, hex parsing
   plugins/                Plugin host: PluginDock (sandboxed iframe + permission bridge), sdk.ts (fx API), settings
 plugins/                  Bundled plugins (embedded into the binary)
 docs/plugins.md           Plugin developer guide
   EditorTab.tsx           Built-in CodeMirror editor tab (toolbar, Ctrl+S remote save, conflict handling)
-  TerminalView.tsx        xterm.js <-> backend session (copy/paste, search bar, dark/light themes)
+  TerminalView.tsx        xterm.js <-> backend session (copy/paste, search bar, dark/light themes,
+                          timestamp gutter, serial Text/Hex bar)
 ```
 
 ### Events
@@ -103,6 +111,7 @@ docs/plugins.md           Plugin developer guide
 | `transfer:update` | single transfer snapshot (throttled to at most once per 150ms) |
 | `llm:chunk` / `llm:done` | LLM streamed chunks / completion (keyed by request id) |
 | `edit:update` | external edit state (`watching` / `uploading` / `synced` / `conflict` / `error` / `stopped`) |
+| `history:changed` | machine key whose command history changed |
 
 ### Adding a Module
 
@@ -126,6 +135,9 @@ docs/plugins.md           Plugin developer guide
 - [x] P3: Serial hot-plug auto-reconnect & Hex view (hex dump, hex send)
 - [x] P4: Plugin API (sandboxed JS iframes, permission consent, per-plugin i18n, local LLM proxy; see `docs/plugins.md`)
 - [x] P4: Bundled plugins — LLM Recorder (turn terminal sessions into scripts) & LLM Assistant (logs/errors/command help, collapsible thinking)
+- [x] P3: Command history per machine with favorites (click types a command, Ctrl+1…9 types favorite 1–9; Enter is up to you)
+- [x] P3: File panel ↔ terminal folder sync (cd the terminal here / go to the terminal's folder, via OSC 7)
+- [x] P3: View → timestamp received lines
 - [ ] P4: Macros, Triggers, Port forwarding
 
 ## License

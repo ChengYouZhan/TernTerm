@@ -21,6 +21,8 @@ export type ShellHandle = {
     // command would go into it.
     busy(): boolean
     send(data: string): void
+    // Type text for the user without pressing Enter (history panel).
+    type(text: string): void
     // Resolves with the next OSC 7 report, or null after timeoutMs.
     nextCwd(timeoutMs: number): Promise<Cwd | null>
 }

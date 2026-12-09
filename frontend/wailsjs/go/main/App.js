@@ -70,6 +70,30 @@ export function EnablePlugin(arg1, arg2) {
   return window['go']['main']['App']['EnablePlugin'](arg1, arg2);
 }
 
+export function HistoryAdd(arg1, arg2) {
+  return window['go']['main']['App']['HistoryAdd'](arg1, arg2);
+}
+
+export function HistoryClear(arg1) {
+  return window['go']['main']['App']['HistoryClear'](arg1);
+}
+
+export function HistoryDelete(arg1, arg2) {
+  return window['go']['main']['App']['HistoryDelete'](arg1, arg2);
+}
+
+export function HistoryList(arg1) {
+  return window['go']['main']['App']['HistoryList'](arg1);
+}
+
+export function HistoryMoveFavorite(arg1, arg2, arg3) {
+  return window['go']['main']['App']['HistoryMoveFavorite'](arg1, arg2, arg3);
+}
+
+export function HistorySetFavorite(arg1, arg2, arg3) {
+  return window['go']['main']['App']['HistorySetFavorite'](arg1, arg2, arg3);
+}
+
 export function LLMCancel(arg1) {
   return window['go']['main']['App']['LLMCancel'](arg1);
 }

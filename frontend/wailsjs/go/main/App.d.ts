@@ -4,6 +4,7 @@ import {adb} from '../models';
 import {textfile} from '../models';
 import {xfer} from '../models';
 import {plugin} from '../models';
+import {history} from '../models';
 import {llm} from '../models';
 import {device} from '../models';
 import {module} from '../models';
@@ -48,6 +49,18 @@ export function DeleteSSHProfile(arg1:string):Promise<void>;
 export function DisablePlugin(arg1:string):Promise<void>;
 
 export function EnablePlugin(arg1:string,arg2:Array<string>):Promise<plugin.Info>;
+
+export function HistoryAdd(arg1:string,arg2:string):Promise<void>;
+
+export function HistoryClear(arg1:string):Promise<void>;
+
+export function HistoryDelete(arg1:string,arg2:string):Promise<void>;
+
+export function HistoryList(arg1:string):Promise<Array<history.Entry>>;
+
+export function HistoryMoveFavorite(arg1:string,arg2:string,arg3:number):Promise<void>;
+
+export function HistorySetFavorite(arg1:string,arg2:string,arg3:boolean):Promise<void>;
 
 export function LLMCancel(arg1:string):Promise<void>;
 

@@ -3,11 +3,12 @@ import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import {SearchAddon} from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
-import {TermClose, TermResize, TermWrite, TermWriteBytes} from '../wailsjs/go/main/App'
+import {HistoryAdd, HistoryList, TermClose, TermResize, TermWrite, TermWriteBytes} from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 import {useI18n} from './i18n'
 import {Cwd, parseOsc7, registerShell} from './shellstate'
+import {abandonsLine, cleanCommand, InputStart, stripPrompt} from './cmdcapture'
 import {bytesPerRow, parseHex, Part, RxFormatter, RxHistory, RxMode, stamp} from './rxformat'
 
 function b64ToBytes(b64: string): Uint8Array {
@@ -82,6 +83,10 @@ export type TermAction = 'copy' | 'paste' | 'selectAll' | 'find'
 type Props = {
     id: string
     kind: string // local | ssh | serial | adb
+    // History key (terminal.Info.machine); commands are recorded when set
+    // and history is on.
+    machine?: string
+    historyOn?: boolean
     visible: boolean
     focused: boolean
     fontSize: number
@@ -99,7 +104,7 @@ type Props = {
 
 // One xterm.js instance bound to a backend session (see internal/terminal).
 export default function TerminalView({
-    id, kind, visible, focused, fontSize, theme, copyOnSelect, timestamps = false, style, localEcho, onFocus, onRegisterActions, onExit,
+    id, kind, machine, historyOn = false, visible, focused, fontSize, theme, copyOnSelect, timestamps = false, style, localEcho, onFocus, onRegisterActions, onExit,
 }: Props) {
     const {t} = useI18n()
     const host = useRef<HTMLDivElement>(null)
@@ -123,6 +128,13 @@ export default function TerminalView({
     // Received bytes go through a formatter (timestamps, hex dump). Serial
     // tabs keep the last 1 MB so switching Text/Hex can redraw what came in.
     const isSerial = kind === 'serial'
+    const machineRef = useRef(machine)
+    machineRef.current = machine
+    const historyOnRef = useRef(historyOn)
+    historyOnRef.current = historyOn
+    // Where the user's input on the current line began (see cmdcapture.ts).
+    const inputStart = useRef<InputStart | null>(null)
+    const typeRef = useRef<(text: string) => void>(() => {})
     const [mode, setMode] = useState<RxMode>('text')
     const modeRef = useRef(mode)
     modeRef.current = mode
@@ -217,6 +229,16 @@ export default function TerminalView({
             const mod = ev.ctrlKey || ev.metaKey
             if (!mod || ev.altKey) return true
 
+            // Ctrl+1…9: type favorite #N of this machine's history.
+            if (ev.ctrlKey && !ev.shiftKey && /^Digit[1-9]$/.test(ev.code) && historyOnRef.current && machineRef.current) {
+                ev.preventDefault()
+                const n = Number(ev.code.slice(5))
+                HistoryList(machineRef.current)
+                    .then(l => { const e = l?.find(x => x.fav === n); if (e) typeRef.current(e.cmd) })
+                    .catch(() => {})
+                return false
+            }
+
             const k = ev.key.toLowerCase()
             // Font zoom & settings shortcuts (handled by App.tsx)
             if (['=', '+', '-', '_', '0', ','].includes(ev.key) ||
@@ -269,11 +291,69 @@ export default function TerminalView({
             term.write('\r\n\x1b[90m[session ended' + (reason ? ': ' + reason : '') + ']\x1b[0m\r\n')
             onExit(id, reason)
         })
+        // Command capture: remember where typing began, read the line on Enter.
+        const markStart = () => {
+            if (inputStart.current) return
+            const b = term.buffer.active
+            inputStart.current = {row: b.baseY + b.cursorY, col: b.cursorX}
+        }
+        let lastPrompt = '' // text before the input, from the last good capture
+        const readInput = (): string => {
+            const s = inputStart.current
+            inputStart.current = null
+            const b = term.buffer.active
+            if (!s) return ''
+            // The logical line the cursor is on (wrapped rows joined).
+            let first = b.baseY + b.cursorY
+            while (first > 0 && b.getLine(first)?.isWrapped) first--
+            const rowsFrom = (row: number, col: number) => {
+                let text = ''
+                for (let r = row; ; r++) {
+                    const line = b.getLine(r)
+                    if (!line || (r > row && !line.isWrapped)) break
+                    const last = !b.getLine(r + 1)?.isWrapped
+                    text += line.translateToString(last, r === row ? col : 0)
+                }
+                return text
+            }
+            if (s.row >= first && s.row <= b.baseY + b.cursorY) {
+                if (s.row === first) lastPrompt = b.getLine(first)?.translateToString(false, 0, s.col) ?? ''
+                return cleanCommand(rowsFrom(s.row, s.col))
+            }
+            // Typed ahead of the prompt: the start is on an older line.
+            const cmd = stripPrompt(rowsFrom(first, 0), lastPrompt)
+            return cmd === null ? '' : cleanCommand(cmd)
+        }
+        const trackInput = (d: string) => {
+            if (!historyOnRef.current || !machineRef.current || modeRef.current !== 'text' ||
+                term.buffer.active.type === 'alternate') {
+                inputStart.current = null
+                return
+            }
+            if (d === '\r') {
+                const cmd = readInput()
+                if (cmd) HistoryAdd(machineRef.current, cmd).catch(() => {})
+            } else if (abandonsLine(d) || d.includes('\r')) {
+                inputStart.current = null // Ctrl+C, or a multi-line paste
+            } else {
+                markStart()
+            }
+        }
         const input = term.onData(d => {
+            trackInput(d) // before the echo arrives: the cursor is still at the prompt
             if (localEcho && modeRef.current === 'text') term.write(d.replace(/\r/g, '\r\n'))
             TermWrite(id, d).catch(() => {})
             emitTerminalInput(id, d)
         })
+        // Typing for the user (history click, Ctrl+N): POSIX shells get the
+        // half-typed line cleared first (Ctrl+E Ctrl+U). Never presses Enter.
+        typeRef.current = text => {
+            if (term.buffer.active.type === 'alternate') return
+            markStart()
+            const clear = kind === 'ssh' || kind === 'adb' ? '\x05\x15' : ''
+            TermWrite(id, clear + text).catch(() => {})
+            term.focus()
+        }
         const offFocus = registerFocus(id, () => term.focus())
 
         // Folder tracking for the file panel (see shellstate.ts). An OSC 7
@@ -294,6 +374,7 @@ export default function TerminalView({
         const offShell = registerShell(id, {
             cwd: () => cwd,
             busy: () => term.buffer.active.type === 'alternate',
+            type: text => typeRef.current(text),
             send: data => { TermWrite(id, data).catch(() => {}) },
             nextCwd: timeoutMs => new Promise(resolve => {
                 const done = (c: Cwd | null) => { clearTimeout(timer); resolve(c) }
@@ -320,6 +401,7 @@ export default function TerminalView({
         })
         const resize = term.onResize(({cols, rows}) => {
             TermResize(id, cols, rows).catch(() => {})
+            inputStart.current = null // reflow moved the rows
             // Hex rows must not wrap: re-layout when the row width changes.
             const f = fmtRef.current
             if (f.mode === 'hex' && bytesPerRow(cols, f.stamps) !== f.perRow) redraw()

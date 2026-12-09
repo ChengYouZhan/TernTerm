@@ -97,7 +97,7 @@ func (m *Module) Open(o Options) (terminal.Info, error) {
 		return terminal.Info{}, err
 	}
 	title := fmt.Sprintf("%s @ %d", o.Port, o.Baud)
-	return m.terms.Attach(Kind, title, be), nil
+	return m.terms.Attach(Kind, title, be.machine, be), nil
 }
 
 // newBackend opens the port and remembers how to find it again after a
@@ -133,6 +133,12 @@ func (m *Module) newBackend(o Options) (*backend, error) {
 			return ""
 		}
 		return o.Port
+	}
+	// The same adapter is the same machine for command history, whatever
+	// port name it gets.
+	b.machine = "serial:" + o.Port
+	if ident["serial"] != "" {
+		b.machine = "serial:" + ident["vid"] + ":" + ident["pid"] + ":" + ident["serial"]
 	}
 	b.reopen = func(name string) (serial.Port, error) { return m.openPort(name, mode) }
 	// Some drivers keep returning read timeouts after an unplug instead of
@@ -228,13 +234,14 @@ func enterSeq(s string) string {
 // end the session: Read reports "[disconnected …]" as terminal output, waits
 // for the device to come back, reopens it and reports "[reconnected …]".
 type backend struct {
+	machine   string // history key, see terminal.Info.Machine
 	enter     string
 	reconnect bool
 	retry     time.Duration
 	check     time.Duration
-	find      func() string                       // current port name of our device, "" if absent
+	find      func() string // current port name of our device, "" if absent
 	reopen    func(name string) (serial.Port, error)
-	present   func(name string) bool              // nil when we cannot tell
+	present   func(name string) bool // nil when we cannot tell
 	done      chan struct{}
 	closeOnce sync.Once
 

@@ -34,6 +34,7 @@ wails build    # 產出 build/bin/ternterm(.exe)
 go test ./...  # 後端單元測試
 go run ./cmd/devsshd   # 本機測試用 SSH+SFTP 伺服器：127.0.0.1:2222，帳密 dev / dev
 go run ./cmd/devllm    # 假的 OpenAI 相容 LLM（127.0.0.1:11435，模型 devllm），測試 LLM 插件用
+$env:TERNTERM_DEV_SERIAL = '1'   # 列出假的 LOOP0 序列埠（回顯 + 每秒 tick），不接硬體也能試 Serial 功能
 go run ./cmd/genicon   # 重新產生圖示（build/appicon.png、build/windows/icon.ico、docs/ternterm.svg）
 ```
 
@@ -59,7 +60,8 @@ internal/
   secrets/                OS Keychain；無 Keychain 時回退主密碼加密檔 vault.json
   osutil/                 用系統預設程式開檔、開啟資料夾、在檔案總管中顯示
   testsshd/               測試用 SSH+SFTP 伺服器（單元測試與 cmd/devsshd 共用）
-  serialconsole/          模組：Serial Console（baud/parity/stop bits/Enter 換行）
+  serialconsole/          模組：Serial Console（baud/parity/stop bits/Enter 換行、拔插自動重連）
+  history/                模組：每台機器的命令歷史與收藏（history.json，明文；開頭有空白的命令不記錄）
   adb/                    模組：ADB（adb server 協定：track-devices、shell v2、sync 檔案傳輸）
   textfile/               內建編輯器共用的文字處理（換行、BOM、衝突錯誤）
   plugin/                 模組：插件探索（內建 + 使用者資料夾）、權限、插件資料
@@ -75,11 +77,15 @@ frontend/src/
   fileApi.ts              檔案面板 API：依 fsId 選 SFTP 或 ADB 後端
   Transfers.tsx           傳輸清單（引擎、進度、備註）
   i18n.tsx                多國語言支援（English / 繁體中文）
+  HistoryPanel.tsx        目前終端機那台機器的命令歷史（收藏、Ctrl+1…9）
+  cmdcapture.ts           按 Enter 時從畫面讀出命令
+  shellstate.ts           追蹤終端機目錄（OSC 7），給檔案面板的 cd / 跟隨按鈕用
+  rxformat.ts             接收資料格式化：行時間戳記、Serial hex dump、hex 解析
   plugins/                插件宿主：PluginDock（沙箱 iframe + 權限橋接）、sdk.ts（插件內的 fx API）、設定
 plugins/                  內建插件（嵌入 exe）
 docs/plugins.md           插件開發說明
   EditorTab.tsx           內建 CodeMirror 編輯器分頁（工具列、Ctrl+S 存回遠端、衝突提示）
-  TerminalView.tsx        xterm.js ↔ 後端 session（複製貼上、搜尋列、深淺色主題）
+  TerminalView.tsx        xterm.js ↔ 後端 session（複製貼上、搜尋列、深淺色主題、時間戳記欄、Serial 文字/Hex 列）
 ```
 
 ### 事件
@@ -92,6 +98,7 @@ docs/plugins.md           插件開發說明
 | `transfer:update` | 單一傳輸的快照（進度每 150ms 最多一次） |
 | `llm:chunk` / `llm:done` | LLM 串流回覆片段 / 完成（依 request id） |
 | `edit:update` | 外部編輯的狀態（watching / uploading / synced / conflict / error / stopped） |
+| `history:changed` | 命令歷史有變動的機器 key |
 
 ### 新增一個模組
 
@@ -115,6 +122,9 @@ docs/plugins.md           插件開發說明
 - [x] P3：Serial 拔插自動重連、Hex 檢視（Hex dump、Hex 送出）
 - [x] P4：Plugin API（JS 插件跑在沙箱 iframe、權限同意、插件獨立 i18n、本地 LLM 代理；見 docs/plugins.md）
 - [x] P4：內建插件 LLM 錄製（把終端操作寫成腳本）、LLM 助手（看日誌/錯誤、教指令、可摺疊思考過程）
+- [x] P3：每台機器的命令歷史與收藏（點一下輸入命令、Ctrl+1…9 輸入第 1–9 個收藏；Enter 由你按）
+- [x] P3：檔案面板 ↔ 終端機目錄同步（讓終端機 cd 到這裡／跳到終端機目錄，透過 OSC 7）
+- [x] P3：檢視 → 接收行加上時間戳記
 - [ ] P4：巨集、Triggers、Port forwarding
 
 ## 授權
