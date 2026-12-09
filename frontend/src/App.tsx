@@ -76,6 +76,12 @@ export default function App() {
     const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
     const [theme, setTheme] = useState<'dark' | 'light'>('dark')
     const [wheelZoom, setWheelZoom] = useState(() => localStorage.getItem('fx:wheelZoom') !== 'false')
+    // Prefix received terminal lines with their arrival time (View menu).
+    const [timestamps, setTimestamps] = useState(() => localStorage.getItem('fx:timestamps') === 'true')
+    const toggleTimestamps = useCallback(() => setTimestamps(on => {
+        localStorage.setItem('fx:timestamps', String(!on))
+        return !on
+    }), [])
     const [copyOnSelect, setCopyOnSelect] = useState(() => localStorage.getItem('fx:copyOnSelect') === 'true')
     const [dockWidth, setDockWidth] = useState(DEFAULT_DOCK_WIDTH)
     const [sidebarWidth, setSidebarWidth] = useState(DEFAULT_SIDEBAR_WIDTH)
@@ -505,6 +511,8 @@ export default function App() {
                 fontSize={fontSize}
                 theme={theme}
                 wheelZoom={wheelZoom}
+                timestamps={timestamps}
+                onToggleTimestamps={toggleTimestamps}
                 onNewLocal={openLocal}
                 onNewSSH={() => setDialog({type: 'ssh'})}
                 onCloseTab={() => { if (focusedTab) closeTab(focusedTab.id) }}
@@ -615,7 +623,7 @@ export default function App() {
                                            onDirty={setDirty}/>
                             ) : (
                                 <TerminalView key={t.id} id={t.id} kind={t.kind} visible={visible} focused={focused}
-                                              fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} style={style}
+                                              fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} timestamps={timestamps} style={style}
                                               onFocus={() => setFocusedPane(t.pane)}
                                               onRegisterActions={registerTermActions}
                                               localEcho={t.localEcho} onExit={onExit}/>

@@ -1,10 +1,17 @@
 // Formatting of received terminal bytes before they reach xterm: optional
-// per-line timestamps (any terminal) and a hex dump view (serial tabs).
+// per-line timestamps (any terminal, shown in a gutter) and a hex dump view
+// (serial tabs, stamps inline at the start of each row).
 // Pure functions only, so `npm test` can run them in Node.
 
 export type RxMode = 'text' | 'hex'
 
-const enc = new TextEncoder()
+// What the terminal is given, in order: bytes/strings to write, and
+// {stamp} marks where a new text line starts (time of its first byte). In
+// text mode the stamp is drawn in a gutter beside the line, not written
+// into the stream: shells redraw lines with absolute cursor moves, and
+// inserted text would shift them.
+export type Part = Uint8Array | string | { stamp: number }
+
 const DIM = '\x1b[2m', UNDIM = '\x1b[22m'
 
 // "12:34:56.789" in local time.
@@ -59,23 +66,58 @@ export class RxFormatter {
 
     // altScreen: a full-screen program (vim, top) is drawing; inserting a
     // timestamp would shift its layout, so text passes through untouched.
-    feed(b: Uint8Array, now: number, altScreen = false): Uint8Array | string {
-        return this.mode === 'hex' ? this.feedHex(b, now) : this.feedText(b, now, altScreen)
+    feed(b: Uint8Array, now: number, altScreen = false): Part[] {
+        return this.mode === 'hex' ? [this.feedHex(b, now)] : this.feedText(b, now, altScreen)
     }
 
-    private feedText(b: Uint8Array, now: number, altScreen: boolean): Uint8Array {
+    // A line gets its timestamp at its first printable character, so blank
+    // lines, and escape sequences such as a screen clear sent at the start
+    // of a line, never carry a stamp of their own.
+    private feedText(b: Uint8Array, now: number, altScreen: boolean): Part[] {
         if (!this.stamps) {
-            if (b.length) this.atLineStart = b[b.length - 1] === 0x0a
-            return b
+            for (const c of b) this.track(c)
+            return [b]
         }
-        const prefix = enc.encode(`${DIM}[${stamp(now)}]${UNDIM} `)
-        const out: number[] = []
-        for (const c of b) {
-            if (this.atLineStart && !altScreen) out.push(...prefix)
-            this.atLineStart = c === 0x0a // a timestamp goes before the next line's first byte
-            out.push(c)
+        const parts: Part[] = []
+        let from = 0
+        for (let i = 0; i < b.length; i++) {
+            if (this.track(b[i]) && this.atLineStart) {
+                this.atLineStart = false
+                if (altScreen) continue // full-screen programs (vim, top): no stamps
+                if (i > from) parts.push(b.subarray(from, i))
+                parts.push({stamp: now})
+                from = i
+            }
         }
-        return Uint8Array.from(out)
+        if (from < b.length) parts.push(b.subarray(from))
+        return parts
+    }
+
+    // Escape-sequence state: 0 text, 1 after ESC, 2 CSI, 3 OSC/DCS string,
+    // 4 ESC seen inside a string (maybe the ST terminator).
+    private esc = 0
+
+    // track follows line starts and escape sequences; it returns true when
+    // c is a printable character (one that starts visible text).
+    private track(c: number): boolean {
+        switch (this.esc) {
+            case 1:
+                this.esc = c === 0x5b ? 2 : c === 0x5d || c === 0x50 || c === 0x5f || c === 0x5e ? 3 : 0
+                return false
+            case 2:
+                if (c >= 0x40 && c <= 0x7e) this.esc = 0
+                return false
+            case 3:
+                if (c === 0x07) this.esc = 0
+                else if (c === 0x1b) this.esc = 4
+                return false
+            case 4:
+                this.esc = c === 0x5c ? 0 : 3
+                return false
+        }
+        if (c === 0x1b) { this.esc = 1; return false }
+        if (c === 0x0a) { this.atLineStart = true; return false }
+        return c >= 0x20 && c !== 0x7f // UTF-8 lead/continuation bytes count as printable
     }
 
     private feedHex(b: Uint8Array, now: number): string {
@@ -113,8 +155,8 @@ export class RxHistory {
         while (this.size > this.cap && this.chunks.length > 1) this.size -= this.chunks.shift()!.b.length
     }
 
-    replay(f: RxFormatter): (Uint8Array | string)[] {
-        return this.chunks.map(c => f.feed(c.b, c.t))
+    replay(f: RxFormatter): Part[] {
+        return this.chunks.flatMap(c => f.feed(c.b, c.t))
     }
 }
 

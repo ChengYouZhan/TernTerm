@@ -18,6 +18,7 @@ export type MenuBarProps = {
     fontSize: number
     theme: 'dark' | 'light'
     wheelZoom: boolean
+    timestamps: boolean
     onNewLocal: () => void
     onNewSSH: () => void
     onCloseTab: () => void
@@ -27,6 +28,7 @@ export type MenuBarProps = {
     onToggleDock: () => void
     onToggleTheme: () => void
     onToggleWheelZoom: () => void
+    onToggleTimestamps: () => void
     onZoomIn: () => void
     onZoomOut: () => void
     onZoomReset: () => void
@@ -129,6 +131,8 @@ export default function MenuBar(p: MenuBarProps) {
                 {sep: true},
                 {label: t('menu.wheelZoom'), shortcut: 'Ctrl+Wheel', checked: p.wheelZoom, onClick: p.onToggleWheelZoom},
                 {label: t('menu.lightMode'), checked: p.theme === 'light', onClick: p.onToggleTheme},
+                {sep: true},
+                {label: t('menu.timestamps'), checked: p.timestamps, onClick: p.onToggleTimestamps},
             ],
         },
         {

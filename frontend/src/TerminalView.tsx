@@ -7,13 +7,37 @@ import {TermClose, TermResize, TermWrite, TermWriteBytes} from '../wailsjs/go/ma
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 import {useI18n} from './i18n'
-import {bytesPerRow, parseHex, RxFormatter, RxHistory, RxMode} from './rxformat'
+import {bytesPerRow, parseHex, Part, RxFormatter, RxHistory, RxMode, stamp} from './rxformat'
 
 function b64ToBytes(b64: string): Uint8Array {
     const bin = atob(b64)
     const out = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
     return out
+}
+
+// writeParts hands formatter output to xterm. A {stamp} becomes a marker on
+// the line the cursor is on once the bytes before it are parsed (write's
+// callback), drawn as a decoration in the left gutter (.term-stamp).
+function writeParts(term: Terminal, parts: Part[]) {
+    for (const p of parts) {
+        if (typeof p === 'string' || p instanceof Uint8Array) {
+            term.write(p)
+            continue
+        }
+        const time = p.stamp
+        term.write('', () => {
+            const marker = term.registerMarker(0)
+            if (!marker) return
+            term.registerDecoration({marker, x: 0, width: 1, layer: 'top'})?.onRender(el => {
+                if (el.firstChild) return
+                el.classList.add('term-stamp')
+                const span = document.createElement('span')
+                span.textContent = stamp(time)
+                el.appendChild(span)
+            })
+        })
+    }
 }
 
 function bytesToB64(b: Uint8Array): string {
@@ -114,7 +138,7 @@ export default function TerminalView({
         const f = new RxFormatter(modeRef.current, stampsRef.current, bytesPerRow(term.cols, stampsRef.current))
         fmtRef.current = f
         term.reset()
-        for (const out of h.replay(f)) term.write(out)
+        writeParts(term, h.replay(f))
     }, [])
 
     const sendHex = () => {
@@ -176,6 +200,8 @@ export default function TerminalView({
             fontFamily: '"Cascadia Mono", "JetBrains Mono", Consolas, "DejaVu Sans Mono", monospace',
             fontSize: fontSizeRef.current,
             scrollback: 10000,
+            // registerDecoration (line timestamps) is still a "proposed" API in xterm 6.
+            allowProposedApi: true,
             theme: themeRef.current === 'light' ? LIGHT_TERM_THEME : DARK_TERM_THEME,
         })
         const fit = new FitAddon()
@@ -236,7 +262,7 @@ export default function TerminalView({
         const offData = EventsOn('term:data:' + id, (b64: string) => {
             const b = b64ToBytes(b64), now = Date.now()
             histRef.current?.push(b, now)
-            term.write(fmtRef.current.feed(b, now, term.buffer.active.type === 'alternate'))
+            writeParts(term, fmtRef.current.feed(b, now, term.buffer.active.type === 'alternate'))
         })
         const offExit = EventsOn('term:exit:' + id, (reason: string) => {
             term.write('\r\n\x1b[90m[session ended' + (reason ? ': ' + reason : '') + ']\x1b[0m\r\n')
@@ -303,6 +329,13 @@ export default function TerminalView({
         if (fmtRef.current.mode === 'hex') redraw()
     }, [timestamps, redraw])
 
+    // Text-mode stamps sit in a gutter left of the text; refit when it
+    // appears or goes away.
+    const gutter = timestamps && mode === 'text'
+    useEffect(() => {
+        requestAnimationFrame(() => { if (host.current && host.current.offsetWidth > 0) fitRef.current?.fit() })
+    }, [gutter, fontSize])
+
     useEffect(() => {
         const term = termRef.current
         if (!term || term.options.fontSize === fontSize) return
@@ -360,13 +393,17 @@ export default function TerminalView({
     }
 
     return (
-        <div className="term-wrap" onMouseDown={onFocus}
+        <div className={'term-wrap' + (gutter ? ' stamps' : '')} onMouseDown={onFocus}
              onContextMenu={e => {
                  e.preventDefault()
                  setMenu({x: e.clientX, y: e.clientY})
              }}
-             style={{...style, display: visible ? 'block' : 'none'}}>
-            <div className="term-host" ref={host} style={isSerial ? {bottom: 'var(--serial-bar-h)'} : undefined}/>
+             style={{...style, display: visible ? 'block' : 'none', '--term-fs': `${fontSize}px`} as CSSProperties}>
+            <div className="term-host" ref={host} style={{
+                bottom: isSerial ? 'var(--serial-bar-h)' : undefined,
+                // "12:34:56.789" at the gutter's 0.85em monospace, plus a gap.
+                paddingLeft: gutter ? Math.round(fontSize * 0.85 * 0.62 * 12) + 18 : undefined,
+            }}/>
             {isSerial && (
                 <div className="serial-bar">
                     <div className="seg" title={t('serial.viewTip')}>

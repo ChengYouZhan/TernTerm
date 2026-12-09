@@ -993,3 +993,19 @@ button.link:hover { text-decoration: underline; }
 .serial-bar input:focus { outline: none; border-color: var(--accent); }
 .serial-bar input.bad { border-color: #e5534b; }
 .serial-err { color: #e5534b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Line timestamps (View menu): xterm decorations whose text hangs into
+   the term-host's left padding, so the terminal stream is never changed. */
+.term-stamp { pointer-events: none; overflow: visible; }
+.term-stamp span {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    right: calc(100% + 8px);
+    font-family: "Cascadia Mono", "JetBrains Mono", Consolas, "DejaVu Sans Mono", monospace;
+    font-size: calc(var(--term-fs, 14px) * 0.85);
+    color: var(--muted);
+    white-space: nowrap;
+    opacity: 0.8;
+}
+.term-wrap:not(.stamps) .term-stamp { display: none; }
