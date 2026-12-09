@@ -12,6 +12,7 @@ import ContextMenu from './ContextMenu'
 import {Cwd, parseOsc7, registerShell} from './shellstate'
 import {abandonsLine, cleanCommand, InputStart, stripPrompt} from './cmdcapture'
 import {bytesPerRow, parseHex, Part, RxFormatter, RxHistory, RxMode, stamp} from './rxformat'
+import {orderedWriter} from './termwrite'
 
 function b64ToBytes(b64: string): Uint8Array {
     const bin = atob(b64)
@@ -179,6 +180,10 @@ export default function TerminalView({
         return true
     }, [])
 
+    // All text input for this terminal goes through one ordered writer:
+    // separate TermWrite calls can overtake each other (see termwrite.ts).
+    const [write] = useState(() => orderedWriter(d => TermWrite(id, d)))
+
     const sendPastedText = useCallback((text: string, execute = false) => {
         if (!text) return
         const term = termRef.current
@@ -192,10 +197,10 @@ export default function TerminalView({
             wire = execute && !normalized.endsWith('\r') ? normalized + '\r' : normalized
         }
         if (localEcho) term?.write(normalized.replace(/\r/g, '\r\n') + (execute && !normalized.endsWith('\r') ? '\r\n' : ''))
-        TermWrite(id, wire).catch(() => {})
+        write(wire)
         emitTerminalInput(id, normalized)
         term?.focus()
-    }, [id, localEcho])
+    }, [id, localEcho, write])
 
     const openPasteEditor = useCallback((text: string) => {
         const term = termRef.current
@@ -429,7 +434,7 @@ export default function TerminalView({
         const input = term.onData(d => {
             trackInput(d) // before the echo arrives: the cursor is still at the prompt
             if (localEcho && modeRef.current === 'text') term.write(d.replace(/\r/g, '\r\n'))
-            TermWrite(id, d).catch(() => {})
+            write(d)
             emitTerminalInput(id, d)
         })
         // Typing for the user (history click, Ctrl+N): POSIX shells get the
@@ -438,7 +443,7 @@ export default function TerminalView({
             if (term.buffer.active.type === 'alternate') return
             markStart()
             const clear = kind === 'ssh' || kind === 'adb' ? '\x05\x15' : ''
-            TermWrite(id, clear + text).catch(() => {})
+            write(clear + text)
             term.focus()
         }
         const offFocus = registerFocus(id, () => term.focus())
@@ -462,7 +467,7 @@ export default function TerminalView({
             cwd: () => cwd,
             busy: () => term.buffer.active.type === 'alternate',
             type: text => typeRef.current(text),
-            send: data => { TermWrite(id, data).catch(() => {}) },
+            send: data => write(data),
             nextCwd: timeoutMs => new Promise(resolve => {
                 const done = (c: Cwd | null) => { clearTimeout(timer); resolve(c) }
                 const timer = setTimeout(() => {
