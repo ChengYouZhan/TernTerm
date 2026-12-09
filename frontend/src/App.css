@@ -948,3 +948,48 @@ button.link:hover { text-decoration: underline; }
 }
 .settings-select:focus { outline: none; border-color: var(--accent); }
 .check { display: flex; align-items: center; gap: 6px; font-size: 0.929rem; cursor: pointer; }
+
+/* Serial tabs: Text/Hex switch and hex send box under the terminal. */
+.term-wrap { --serial-bar-h: 32px; }
+.serial-bar {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: var(--serial-bar-h);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    border-top: 1px solid var(--border);
+    background: var(--panel, var(--bg));
+    font-size: 0.857rem;
+}
+.serial-bar .seg { display: flex; border: 1px solid var(--border); border-radius: 4px; overflow: hidden; }
+.serial-bar .seg button { border: none; border-radius: 0; }
+.serial-bar button {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 4px;
+    padding: 2px 8px;
+    font: inherit;
+    cursor: pointer;
+}
+.serial-bar button:hover:not(:disabled) { background: var(--hover); color: var(--fg); }
+.serial-bar button.on { color: var(--accent); background: var(--hover); }
+.serial-bar button:disabled { opacity: 0.5; cursor: default; }
+.serial-bar input {
+    flex: 0 1 320px;
+    min-width: 120px;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 3px 7px;
+    font-family: "Cascadia Mono", Consolas, monospace;
+    font-size: inherit;
+}
+.serial-bar input:focus { outline: none; border-color: var(--accent); }
+.serial-bar input.bad { border-color: #e5534b; }
+.serial-err { color: #e5534b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

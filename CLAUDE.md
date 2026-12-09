@@ -104,4 +104,7 @@ Apache-2.0, ISC, MPL-2.0 for unmodified use); no GPL/AGPL.
   SSH server, temp dirs).
 - Don't open the user's real serial ports or run state-changing ADB commands
   while verifying; read-only commands only.
+- To try serial features, set `TERNTERM_DEV_SERIAL=1` (the `wails-dev` launch
+  config does): it lists a fake `LOOP0` port that echoes what is sent and
+  prints a tick line every second (`internal/serialconsole/devloop.go`).
 - Roadmap lives in README.md — update its checkboxes when finishing a feature.

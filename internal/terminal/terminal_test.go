@@ -65,3 +65,27 @@ func TestCloseKindClosesBackendOnce(t *testing.T) {
 		t.Fatal("session still listed after exit")
 	}
 }
+
+type rawFake struct {
+	*fakeBackend
+	text, raw []byte
+}
+
+func (f *rawFake) Write(p []byte) (int, error) { f.text = append(f.text, p...); return len(p), nil }
+func (f *rawFake) WriteRaw(p []byte, n int) (int, error) {
+	f.raw = append(f.raw, p...)
+	return n, nil
+}
+
+func TestWriteBytesUsesRawWriter(t *testing.T) {
+	m := NewManager(events.Nop{})
+	be := &rawFake{fakeBackend: newFake()}
+	info := m.Attach("serial", "x", be)
+	defer m.Close(info.ID)
+	if err := m.WriteBytes(info.ID, []byte{0xAA, '\r', 0xFF}); err != nil {
+		t.Fatal(err)
+	}
+	if string(be.raw) != "\xaa\r\xff" || len(be.text) != 0 {
+		t.Errorf("raw=%q text=%q: bytes must bypass Write's translation", be.raw, be.text)
+	}
+}

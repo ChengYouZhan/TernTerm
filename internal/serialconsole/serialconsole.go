@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -55,10 +56,14 @@ type Module struct {
 }
 
 func New(reg *device.Registry, terms *terminal.Manager) *Module {
-	return &Module{
+	m := &Module{
 		watcher: device.NewSerialWatcher(reg), reg: reg, terms: terms,
 		open: serial.Open, retry: time.Second, check: time.Second,
 	}
+	if os.Getenv("TERNTERM_DEV_SERIAL") != "" {
+		m.addLoopback()
+	}
+	return m
 }
 
 func (*Module) ID() string           { return "serial" }

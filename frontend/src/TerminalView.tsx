@@ -3,16 +3,23 @@ import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import {SearchAddon} from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
-import {TermClose, TermResize, TermWrite} from '../wailsjs/go/main/App'
+import {TermClose, TermResize, TermWrite, TermWriteBytes} from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 import {useI18n} from './i18n'
+import {bytesPerRow, parseHex, RxFormatter, RxHistory, RxMode} from './rxformat'
 
 function b64ToBytes(b64: string): Uint8Array {
     const bin = atob(b64)
     const out = new Uint8Array(bin.length)
     for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i)
     return out
+}
+
+function bytesToB64(b: Uint8Array): string {
+    let bin = ''
+    for (const c of b) bin += String.fromCharCode(c)
+    return btoa(bin)
 }
 
 const DARK_TERM_THEME = {
@@ -49,11 +56,14 @@ export type TermAction = 'copy' | 'paste' | 'selectAll' | 'find'
 
 type Props = {
     id: string
+    kind: string // local | ssh | serial | adb
     visible: boolean
     focused: boolean
     fontSize: number
     theme: 'dark' | 'light'
     copyOnSelect: boolean
+    // Prefix every received line with its arrival time (View menu).
+    timestamps?: boolean
     style?: CSSProperties
     // Echo typed characters locally (serial devices that don't echo back).
     localEcho?: boolean
@@ -64,7 +74,7 @@ type Props = {
 
 // One xterm.js instance bound to a backend session (see internal/terminal).
 export default function TerminalView({
-    id, visible, focused, fontSize, theme, copyOnSelect, style, localEcho, onFocus, onRegisterActions, onExit,
+    id, kind, visible, focused, fontSize, theme, copyOnSelect, timestamps = false, style, localEcho, onFocus, onRegisterActions, onExit,
 }: Props) {
     const {t} = useI18n()
     const host = useRef<HTMLDivElement>(null)
@@ -84,6 +94,38 @@ export default function TerminalView({
     const [caseSens, setCaseSens] = useState(false)
     const [regex, setRegex] = useState(false)
     const [menu, setMenu] = useState<{ x: number, y: number } | null>(null)
+
+    // Received bytes go through a formatter (timestamps, hex dump). Serial
+    // tabs keep the last 1 MB so switching Text/Hex can redraw what came in.
+    const isSerial = kind === 'serial'
+    const [mode, setMode] = useState<RxMode>('text')
+    const modeRef = useRef(mode)
+    modeRef.current = mode
+    const stampsRef = useRef(timestamps)
+    stampsRef.current = timestamps
+    const fmtRef = useRef(new RxFormatter('text', timestamps))
+    const histRef = useRef(isSerial ? new RxHistory() : null)
+    const [hexInput, setHexInput] = useState('')
+    const [hexErr, setHexErr] = useState('')
+
+    const redraw = useCallback(() => {
+        const term = termRef.current, h = histRef.current
+        if (!term || !h) return
+        const f = new RxFormatter(modeRef.current, stampsRef.current, bytesPerRow(term.cols, stampsRef.current))
+        fmtRef.current = f
+        term.reset()
+        for (const out of h.replay(f)) term.write(out)
+    }, [])
+
+    const sendHex = () => {
+        try {
+            const b = parseHex(hexInput)
+            setHexErr('')
+            TermWriteBytes(id, bytesToB64(b)).catch(e => setHexErr(String(e)))
+        } catch (e) {
+            setHexErr((e as Error).message)
+        }
+    }
 
     const copySelection = useCallback(() => {
         const term = termRef.current
@@ -191,13 +233,17 @@ export default function TerminalView({
             }
         })
 
-        const offData = EventsOn('term:data:' + id, (b64: string) => term.write(b64ToBytes(b64)))
+        const offData = EventsOn('term:data:' + id, (b64: string) => {
+            const b = b64ToBytes(b64), now = Date.now()
+            histRef.current?.push(b, now)
+            term.write(fmtRef.current.feed(b, now, term.buffer.active.type === 'alternate'))
+        })
         const offExit = EventsOn('term:exit:' + id, (reason: string) => {
             term.write('\r\n\x1b[90m[session ended' + (reason ? ': ' + reason : '') + ']\x1b[0m\r\n')
             onExit(id, reason)
         })
         const input = term.onData(d => {
-            if (localEcho) term.write(d.replace(/\r/g, '\r\n'))
+            if (localEcho && modeRef.current === 'text') term.write(d.replace(/\r/g, '\r\n'))
             TermWrite(id, d).catch(() => {})
             emitTerminalInput(id, d)
         })
@@ -216,7 +262,12 @@ export default function TerminalView({
             }
             return {start, rows, wrapped, cursor: b.baseY + b.cursorY}
         })
-        const resize = term.onResize(({cols, rows}) => { TermResize(id, cols, rows).catch(() => {}) })
+        const resize = term.onResize(({cols, rows}) => {
+            TermResize(id, cols, rows).catch(() => {})
+            // Hex rows must not wrap: re-layout when the row width changes.
+            const f = fmtRef.current
+            if (f.mode === 'hex' && bytesPerRow(cols, f.stamps) !== f.perRow) redraw()
+        })
 
         const ro = new ResizeObserver(() => {
             if (host.current && host.current.offsetWidth > 0) fit.fit()
@@ -236,6 +287,21 @@ export default function TerminalView({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [id])
+
+    // Text/Hex switch: redraw the kept bytes in the new layout.
+    const firstMode = useRef(true)
+    useEffect(() => {
+        if (firstMode.current) { firstMode.current = false; return }
+        redraw()
+        termRef.current?.focus()
+    }, [mode, redraw])
+
+    // Timestamps apply from now on; a hex view is redrawn because its row
+    // layout changes.
+    useEffect(() => {
+        fmtRef.current.stamps = timestamps
+        if (fmtRef.current.mode === 'hex') redraw()
+    }, [timestamps, redraw])
 
     useEffect(() => {
         const term = termRef.current
@@ -300,7 +366,21 @@ export default function TerminalView({
                  setMenu({x: e.clientX, y: e.clientY})
              }}
              style={{...style, display: visible ? 'block' : 'none'}}>
-            <div className="term-host" ref={host}/>
+            <div className="term-host" ref={host} style={isSerial ? {bottom: 'var(--serial-bar-h)'} : undefined}/>
+            {isSerial && (
+                <div className="serial-bar">
+                    <div className="seg" title={t('serial.viewTip')}>
+                        <button className={mode === 'text' ? 'on' : ''} onClick={() => setMode('text')}>{t('serial.text')}</button>
+                        <button className={mode === 'hex' ? 'on' : ''} onClick={() => setMode('hex')}>Hex</button>
+                    </div>
+                    <input value={hexInput} spellCheck={false} placeholder={t('serial.hexPlaceholder')}
+                           className={hexErr ? 'bad' : ''}
+                           onChange={e => { setHexInput(e.target.value); setHexErr('') }}
+                           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); sendHex() } }}/>
+                    <button onClick={sendHex} disabled={!hexInput.trim()}>{t('serial.sendHex')}</button>
+                    {hexErr && <span className="serial-err">{hexErr}</span>}
+                </div>
+            )}
             {searchOpen && (
                 <div className="term-search" onMouseDown={e => e.stopPropagation()}>
                     <input

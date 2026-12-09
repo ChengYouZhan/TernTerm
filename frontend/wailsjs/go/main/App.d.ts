@@ -137,6 +137,8 @@ export function TermResize(arg1:string,arg2:number,arg3:number):Promise<void>;
 
 export function TermWrite(arg1:string,arg2:string):Promise<void>;
 
+export function TermWriteBytes(arg1:string,arg2:string):Promise<void>;
+
 export function UISettings():Promise<config.UIConfig>;
 
 export function UnlockSecrets(arg1:string):Promise<void>;

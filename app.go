@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -89,6 +90,14 @@ func (a *App) OpenLocalShell(cols, rows int) (terminal.Info, error) {
 }
 
 func (a *App) TermWrite(id, data string) error            { return a.terms.Write(id, data) }
+// TermWriteBytes sends base64-encoded bytes as-is (hex send on serial tabs).
+func (a *App) TermWriteBytes(id, b64 string) error {
+	data, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return err
+	}
+	return a.terms.WriteBytes(id, data)
+}
 func (a *App) TermResize(id string, cols, rows int) error { return a.terms.Resize(id, cols, rows) }
 func (a *App) TermClose(id string) error                  { return a.terms.Close(id) }
 

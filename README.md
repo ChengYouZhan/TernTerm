@@ -123,7 +123,7 @@ docs/plugins.md           Plugin developer guide
 - [x] P2: Single tar-stream folder transfers & `rm -rf` folder delete (falls back to per-file SFTP when unavailable)
 - [ ] Later: rsync over SSH (postponed)
 - [x] P3: ADB file panel (sync protocol; tar for folders, shell v2 for mkdir/rename/delete; built-in editor support)
-- [ ] P3: Serial hot-plug auto-reconnect & Hex view
+- [x] P3: Serial hot-plug auto-reconnect & Hex view (hex dump, hex send)
 - [x] P4: Plugin API (sandboxed JS iframes, permission consent, per-plugin i18n, local LLM proxy; see `docs/plugins.md`)
 - [x] P4: Bundled plugins — LLM Recorder (turn terminal sessions into scripts) & LLM Assistant (logs/errors/command help, collapsible thinking)
 - [ ] P4: Macros, Triggers, Port forwarding

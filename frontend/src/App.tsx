@@ -614,7 +614,7 @@ export default function App() {
                                            onRegisterActions={registerEditorActions}
                                            onDirty={setDirty}/>
                             ) : (
-                                <TerminalView key={t.id} id={t.id} visible={visible} focused={focused}
+                                <TerminalView key={t.id} id={t.id} kind={t.kind} visible={visible} focused={focused}
                                               fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} style={style}
                                               onFocus={() => setFocusedPane(t.pane)}
                                               onRegisterActions={registerTermActions}

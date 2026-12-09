@@ -112,7 +112,7 @@ docs/plugins.md           插件開發說明
 - [x] P2：資料夾傳輸打包成單一 tar 串流、刪除資料夾用 `rm -rf`（遠端沒有 tar/rm 時自動回退逐檔 SFTP）
 - [ ] 之後：rsync over SSH（暫緩）
 - [x] P3：ADB 檔案面板（sync 協定；資料夾走 tar、mkdir/改名/刪除走 shell v2；內建編輯器可直接改裝置上的檔案）
-- [ ] P3：Serial 拔插自動重連、Hex 檢視
+- [x] P3：Serial 拔插自動重連、Hex 檢視（Hex dump、Hex 送出）
 - [x] P4：Plugin API（JS 插件跑在沙箱 iframe、權限同意、插件獨立 i18n、本地 LLM 代理；見 docs/plugins.md）
 - [x] P4：內建插件 LLM 錄製（把終端操作寫成腳本）、LLM 助手（看日誌/錯誤、教指令、可摺疊思考過程）
 - [ ] P4：巨集、Triggers、Port forwarding

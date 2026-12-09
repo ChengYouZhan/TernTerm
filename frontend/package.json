@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "test": "node --test src/plugins/"
+    "test": "node --test \"src/**/*.test.mjs\""
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

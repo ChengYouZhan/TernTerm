@@ -246,6 +246,10 @@ export function TermWrite(arg1, arg2) {
   return window['go']['main']['App']['TermWrite'](arg1, arg2);
 }
 
+export function TermWriteBytes(arg1, arg2) {
+  return window['go']['main']['App']['TermWriteBytes'](arg1, arg2);
+}
+
 export function UISettings() {
   return window['go']['main']['App']['UISettings']();
 }

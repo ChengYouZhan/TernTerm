@@ -123,6 +123,28 @@ func (m *Manager) Write(id, data string) error {
 	return err
 }
 
+// RawWriter is implemented by backends that translate keyboard input (the
+// serial Enter -> CRLF setting) and can also send bytes untouched.
+type RawWriter interface {
+	WriteRaw(data []byte, n int) (int, error)
+}
+
+// WriteBytes sends binary data (e.g. hex typed by the user) without any
+// input translation. Write takes a string from JS, which would UTF-8 encode
+// bytes above 0x7F; this path keeps them as single bytes.
+func (m *Manager) WriteBytes(id string, data []byte) error {
+	s, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	if rw, ok := s.be.Backend.(RawWriter); ok {
+		_, err = rw.WriteRaw(data, len(data))
+	} else {
+		_, err = s.be.Write(data)
+	}
+	return err
+}
+
 func (m *Manager) Resize(id string, cols, rows int) error {
 	if cols <= 0 || rows <= 0 {
 		return nil

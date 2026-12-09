@@ -13,6 +13,8 @@ import (
 // list. Polling every 2s is cheap and catches everything; OS hot-plug
 // notifications (WM_DEVICECHANGE / udev) can be added later for lower latency.
 type SerialWatcher struct {
+	// Extra devices are listed after every scan (the dev loopback port).
+	Extra    []Device
 	reg      *Registry
 	interval time.Duration
 	done     chan struct{}
@@ -75,5 +77,6 @@ func (w *SerialWatcher) scan() {
 		}
 		list = append(list, d)
 	}
+	list = append(list, w.Extra...)
 	w.reg.Replace(KindSerial, list)
 }
