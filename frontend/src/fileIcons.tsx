@@ -50,3 +50,19 @@ export function TunnelIcon() {
 export function TriggerIcon() {
     return <Icon className="ui-icon" icon="lucide:zap" width="0.95em" height="0.95em"/>
 }
+
+export function MonitorIcon() {
+    return <Icon className="ui-icon" icon="lucide:activity" width="1.1em" height="1.1em"/>
+}
+
+export function PluginsIcon() {
+    return <Icon className="ui-icon" icon="lucide:puzzle" width="1.1em" height="1.1em"/>
+}
+
+export function SplitRightIcon() {
+    return <Icon className="ui-icon" icon="lucide:panel-right" width="1.25em" height="1.25em"/>
+}
+
+export function SplitLeftIcon() {
+    return <Icon className="ui-icon" icon="lucide:panel-left" width="1.25em" height="1.25em"/>
+}

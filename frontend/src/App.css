@@ -532,16 +532,23 @@
 
 .tabs-spacer { flex: 1; }
 .tab-tool {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     background: none;
     border: none;
     border-left: 1px solid var(--border);
-    color: var(--muted);
-    padding: 0 14px;
+    color: var(--fg);
+    opacity: .78;
+    padding: 0 11px;
     font: inherit;
-    font-size: 0.857rem;
+    font-size: 0.929rem;
     cursor: pointer;
+    flex-shrink: 0;
+    transition: background .12s, color .12s, opacity .12s;
 }
-.tab-tool.on { color: var(--accent); }
+.tab-tool:hover { background: var(--hover); color: var(--accent); opacity: 1; }
+.tab-tool.on { color: var(--accent); opacity: 1; }
 
 .work { flex: 1; display: flex; min-height: 0; }
 

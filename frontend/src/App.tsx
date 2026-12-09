@@ -10,7 +10,7 @@ import SysMonPanel, {SysMonStyle} from './SysMonPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
 import {getShell} from './shellstate'
-import {HomeIcon, PhoneIcon, SerialIcon, ServerIcon, TunnelIcon} from './fileIcons'
+import {HomeIcon, PhoneIcon, SerialIcon, ServerIcon, SplitLeftIcon, SplitRightIcon, TunnelIcon} from './fileIcons'
 import {adbFsId, apiFor} from './fileApi'
 import PluginDock from './plugins/PluginDock'
 import {LLMSettingsDialog} from './plugins/PluginSettings'
@@ -596,13 +596,13 @@ export default function App() {
                 {pane === 0 && activeId !== null && (
                     <button className="tab-tool" title={t('tab.splitRight')}
                             onClick={e => { e.stopPropagation(); moveTab(activeId, 1) }}>
-                        ◫
+                        <SplitRightIcon/>
                     </button>
                 )}
                 {pane === 1 && activeId !== null && (
                     <button className="tab-tool" title={t('tab.splitLeft')}
                             onClick={e => { e.stopPropagation(); moveTab(activeId, 0) }}>
-                        ◧
+                        <SplitLeftIcon/>
                     </button>
                 )}
             </div>
