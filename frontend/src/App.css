@@ -300,6 +300,11 @@
     position: absolute;
     inset: 0;
     padding: 6px 0 0 8px;
+    /* xterm's FitAddon sizes the terminal from this element's computed
+       height/width. With the global border-box those include the padding
+       (and the timestamp gutter), so it picked one row/columns too many and
+       the last row was cut off. content-box makes them the usable space. */
+    box-sizing: content-box;
 }
 
 .term-search {
