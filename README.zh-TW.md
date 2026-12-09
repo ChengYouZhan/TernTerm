@@ -17,6 +17,43 @@
 
 技術：Go + [Wails v2](https://wails.io)（後端）、React + TypeScript + xterm.js（前端）。
 
+**網站：** <https://chengyouzhan.github.io/TernTerm/>
+
+## 截圖
+
+建立 SSH 連線、執行指令、在檔案面板瀏覽伺服器，並用內建編輯器開啟檔案：
+
+![示範：建立 SSH 連線、執行指令、開啟資料夾與檔案](docs/images/demo-ssh.gif)
+
+| SSH 終端機 + SFTP 檔案面板 | 內建編輯器（遠端檔案） |
+|---|---|
+| ![SSH 連線與檔案面板](docs/images/ssh-session.jpg) | ![編輯伺服器上的 config.yaml](docs/images/editor.jpg) |
+| **新增 SSH 連線（Cloudflare Access）** | **序列埠，Hex 檢視** |
+| ![使用 Cloudflare Access 代理的 SSH 設定視窗](docs/images/ssh-dialog.jpg) | ![以 Hex 檢視序列埠資料](docs/images/serial-hex.jpg) |
+
+## 快速上手
+
+**SSH 連到伺服器**
+
+1. 按 **+ SSH…**，填入 *Host*、*Port*、*User*，選擇 *Password* 或 *Private key*。
+2. 按 **Connect**；如果只想先存起來，按 **Save** 就會存到側邊欄，不會連線。
+3. 第一次連線時，確認主機金鑰指紋後按 **Trust and connect**。
+4. 左側檔案面板會跟著這個連線：雙擊開資料夾、拖檔案進來上傳、雙擊檔案用內建編輯器開啟。
+
+**透過 Cloudflare Access**（例如放在 Cloudflare Tunnel 後面的樹莓派）
+
+1. 安裝 `cloudflared`（`brew install cloudflared`、`winget install Cloudflare.cloudflared` 等）。
+2. 在 SSH 設定視窗把 *Proxy / Tunnel* 設成 **Cloudflare Access (cloudflared)**，*Host* 填 Access 的網域
+   （例如 `ssh.example.com`）。Ternterm 會替你執行 `cloudflared access ssh --hostname %h`；
+   第一次連線會開瀏覽器讓你登入 Access。
+
+**序列埠 / ADB**
+
+插上的序列埠和 Android 裝置會自動出現在側邊欄。點一下、選好鮑率就能連線；二進位協定可以切到 **Hex** 檢視。
+
+SSH 設定填到一半關掉了？設定會存成草稿，下次打開自動帶回來（密碼不會保留）。連線失敗也會先存好設定，
+只要修正錯的地方就好。
+
 ## 開發
 
 需要 Go 1.22+、Node.js 20+、Wails CLI：

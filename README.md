@@ -19,6 +19,45 @@ switched off in Settings and will not start or consume resources.
 
 Stack: **Go + [Wails v2](https://wails.io)** (backend), **React + TypeScript + xterm.js** (frontend).
 
+**Website:** <https://chengyouzhan.github.io/TernTerm/>
+
+## Screenshots
+
+Connect over SSH, run commands, browse the server in the file panel and open a file in the built-in editor:
+
+![Demo: creating an SSH session, running commands, opening a folder and a file](docs/images/demo-ssh.gif)
+
+| SSH terminal + SFTP file panel | Built-in editor (remote file) |
+|---|---|
+| ![SSH session with the file panel](docs/images/ssh-session.jpg) | ![Editing config.yaml on the server](docs/images/editor.jpg) |
+| **New SSH session (Cloudflare Access)** | **Serial console, hex view** |
+| ![SSH dialog with the Cloudflare Access proxy](docs/images/ssh-dialog.jpg) | ![Serial port in hex view](docs/images/serial-hex.jpg) |
+
+## Quick start
+
+**SSH to a server**
+
+1. Click **+ SSH…**, fill in *Host*, *Port* and *User*, choose *Password* or *Private key*.
+2. Click **Connect** (or **Save** to keep it in the sidebar for later without connecting).
+3. The first time, check the host key fingerprint and click **Trust and connect**.
+4. The file panel on the left follows the session: double-click to open folders, drag files in to upload,
+   double-click a file to edit it in the built-in editor.
+
+**Through Cloudflare Access** (e.g. a Raspberry Pi behind a Cloudflare Tunnel)
+
+1. Install `cloudflared` (`brew install cloudflared`, `winget install Cloudflare.cloudflared`, …).
+2. In the SSH dialog set *Proxy / Tunnel* to **Cloudflare Access (cloudflared)** and use the Access hostname
+   (e.g. `ssh.example.com`) as *Host*. Ternterm runs `cloudflared access ssh --hostname %h` for you;
+   the first connection opens a browser for the Access login.
+
+**Serial / ADB**
+
+Plugged-in serial ports and Android devices appear in the sidebar on their own. Click one, pick the baud
+rate and connect; switch the view to **Hex** for binary protocols.
+
+Closed the SSH dialog halfway? Your settings are kept as a draft and come back next time (passwords are never
+kept). A failed connection still saves the session, so you only fix what was wrong.
+
 ## Download
 
 **[Download Ternterm 1.1.0 for Windows (x64)](https://github.com/ChengYouZhan/TernTerm/releases/download/v1.1.0/Ternterm-1.1.0-windows-amd64.zip)**
