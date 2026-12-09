@@ -319,6 +319,7 @@ export namespace serialconsole {
 	    enter: string;
 	    dtr: boolean;
 	    rts: boolean;
+	    reconnect: boolean;
 	
 	    static createFrom(source: any = {}) {
 	        return new Options(source);
@@ -334,6 +335,7 @@ export namespace serialconsole {
 	        this.enter = source["enter"];
 	        this.dtr = source["dtr"];
 	        this.rts = source["rts"];
+	        this.reconnect = source["reconnect"];
 	    }
 	}
 

@@ -91,6 +91,9 @@ export function SerialDialog({dev, onOpen, onClose}: {
                     <label><input type="checkbox" checked={o.dtr} onChange={e => set({dtr: e.target.checked})}/> DTR</label>
                     <label><input type="checkbox" checked={o.rts} onChange={e => set({rts: e.target.checked})}/> RTS</label>
                     <label><input type="checkbox" checked={echo} onChange={e => setEcho(e.target.checked)}/> Local echo</label>
+                    <label title="Keep the tab open when the device is unplugged and reopen it when it comes back">
+                        <input type="checkbox" checked={o.reconnect} onChange={e => set({reconnect: e.target.checked})}/> Auto-reconnect
+                    </label>
                 </div>
                 {dev.props && <div className="hint">{Object.entries(dev.props).map(([k, v]) => `${k.toUpperCase()} ${v}`).join(' · ')}</div>}
                 {err && <div className="form-error">{err}</div>}
