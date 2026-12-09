@@ -7,7 +7,8 @@ import {adbFsId} from './fileApi'
 import {useI18n} from './i18n'
 
 // fsId: the file panel that goes with the session (SSH: the tab itself, ADB: the device).
-export type Opened = { info: terminal.Info, localEcho?: boolean, fsId?: string }
+// deviceId: the physical device ID (serial port name) so the home list can highlight active ports.
+export type Opened = { info: terminal.Info, localEcho?: boolean, fsId?: string, deviceId?: string }
 
 export function Modal({title, onClose, children}: { title: string, onClose: () => void, children: ReactNode }) {
     useEffect(() => {
@@ -36,8 +37,13 @@ export function Row({label, children}: { label: string, children: ReactNode }) {
 
 const BAUDS = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000]
 
-export function SerialDialog({dev, onOpen, onClose}: {
-    dev: device.Device, onOpen: (o: Opened) => void, onClose: () => void
+function isPortBusyError(msg: string): boolean {
+    const s = msg.toLowerCase()
+    return s.includes('busy') || s.includes('access is denied') || s.includes('in use') || s.includes('permission denied')
+}
+
+export function SerialDialog({dev, onOpen, onBusy, onClose}: {
+    dev: device.Device, onOpen: (o: Opened) => void, onBusy?: (portId: string) => void, onClose: () => void
 }) {
     const [o, setO] = useState<serialconsole.Options | null>(null)
     const [echo, setEcho] = useState(false)
@@ -50,9 +56,11 @@ export function SerialDialog({dev, onOpen, onClose}: {
     const connect = async () => {
         setBusy(true)
         try {
-            onOpen({info: await OpenSerial(o), localEcho: echo})
+            onOpen({info: await OpenSerial(o), localEcho: echo, deviceId: dev.id})
         } catch (e) {
-            setErr(String(e))
+            const msg = String(e)
+            if (isPortBusyError(msg)) onBusy?.(dev.id)
+            setErr(msg)
         } finally {
             setBusy(false)
         }

@@ -30,3 +30,23 @@ export function FileIcon({name, isDir}: { name: string, isDir: boolean }) {
 export function HomeIcon() {
     return <Icon className="ui-icon" icon="lucide:house" width="1.05em" height="1.05em"/>
 }
+
+export function ServerIcon() {
+    return <Icon className="device-icon" icon="lucide:server" width="1em" height="1em"/>
+}
+
+export function SerialIcon() {
+    return <Icon className="device-icon" icon="lucide:usb" width="1em" height="1em"/>
+}
+
+export function PhoneIcon() {
+    return <Icon className="device-icon" icon="lucide:smartphone" width="1em" height="1em"/>
+}
+
+export function TunnelIcon() {
+    return <Icon className="ui-icon" icon="lucide:arrow-left-right" width="0.95em" height="0.95em"/>
+}
+
+export function TriggerIcon() {
+    return <Icon className="ui-icon" icon="lucide:zap" width="0.95em" height="0.95em"/>
+}

@@ -7,8 +7,8 @@ import FilePanel from './FilePanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
 import {getShell} from './shellstate'
-import {HomeIcon} from './fileIcons'
-import {apiFor} from './fileApi'
+import {HomeIcon, PhoneIcon, SerialIcon, ServerIcon} from './fileIcons'
+import {adbFsId, apiFor} from './fileApi'
 import PluginDock from './plugins/PluginDock'
 import {LLMSettingsDialog} from './plugins/PluginSettings'
 import MenuBar from './MenuBar'
@@ -38,6 +38,7 @@ type Tab = {
     localEcho: boolean
     sessionId?: string // editor: owning file panel (fsId)
     fsId?: string      // terminal: its file panel (SSH tab ID, adb:<serial>)
+    deviceId?: string  // terminal: physical device ID (serial port name)
     machine?: string   // terminal: command history key (terminal.Info.machine)
     path?: string      // editor: remote file
     sudo?: boolean     // editor: opened with sudo
@@ -71,6 +72,7 @@ export default function App() {
     const [tabMenu, setTabMenu] = useState<TabMenu>(null)
 
     const [devices, setDevices] = useState<device.Device[]>([])
+    const [busySerial, setBusySerial] = useState<string[]>([])
     const [modules, setModules] = useState<module.Info[]>([])
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
     const [dialog, setDialog] = useState<DialogState>(null)
@@ -165,7 +167,13 @@ export default function App() {
             if (u?.theme === 'light' || u?.theme === 'dark') setTheme(u.theme)
         }).catch(() => {})
         // Pushed by the Go device registry whenever a device appears/disappears.
-        return EventsOn('devices:changed', (list: device.Device[]) => setDevices(list ?? []))
+        return EventsOn('devices:changed', (list: device.Device[]) => {
+            const next = list ?? []
+            setDevices(next)
+            // Drop stale "busy" hints when a serial port is unplugged.
+            const ids = new Set(next.filter(d => d.kind === 'serial').map(d => d.id))
+            setBusySerial(prev => prev.filter(id => ids.has(id)))
+        })
     }, [loadProfiles, loadPlugins])
 
     useEffect(() => {
@@ -243,10 +251,11 @@ export default function App() {
         setFocusedPane(pane)
     }, [])
 
-    const addTab = useCallback(({info, localEcho, fsId}: Opened) => {
+    const addTab = useCallback(({info, localEcho, fsId, deviceId}: Opened) => {
         if (info.kind === 'ssh') fsId = info.id
+        if (deviceId) setBusySerial(prev => prev.filter(id => id !== deviceId))
         const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
-        setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, pane, exited: false, localEcho: !!localEcho, fsId, machine: info.machine}])
+        setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, pane, exited: false, localEcho: !!localEcho, fsId, deviceId, machine: info.machine}])
         setActivePane(prev => pane === 0 ? [info.id, prev[1]] : [prev[0], info.id])
         setFocusedPane(pane)
         setDialog(null)
@@ -426,6 +435,19 @@ export default function App() {
         return id && panels.has(id) ? id : null
     })()
 
+    const markSerialBusy = useCallback((portId: string) => {
+        setBusySerial(prev => prev.includes(portId) ? prev : [...prev, portId])
+    }, [])
+
+    // Clicking an active status pill focuses one of that device/profile's live
+    // tabs (cycling through them when multiple tabs are open).
+    const focusLiveTab = useCallback((live: Tab[]) => {
+        if (live.length === 0) return
+        const idx = live.findIndex(x => x.id === focusedTabId)
+        const target = live[(idx + 1) % live.length]
+        activateTab(target.id, target.pane)
+    }, [focusedTabId, activateTab])
+
     const pane0Tabs = tabs.filter(t => t.pane === 0)
     const pane1Tabs = tabs.filter(t => t.pane === 1)
 
@@ -560,15 +582,27 @@ export default function App() {
                         {enabled('ssh') && profiles.length > 0 && (
                             <section>
                                 <h3>{t('home.savedSSH')} <span className="count">{profiles.length}</span></h3>
-                                {profiles.map(p => (
-                                    <div className="device clickable" key={p.id} title={`${p.user}@${p.host}:${p.port}`}
-                                         onClick={() => setDialog({type: 'ssh', profile: p})}>
-                                        <span className="dot ssh"/>
-                                        <span className="grow">{p.name}</span>
-                                        <button className="close small" title={t('home.remove')}
-                                                onClick={e => { e.stopPropagation(); deleteProfile(p) }}>×</button>
-                                    </div>
-                                ))}
+                                {profiles.map(p => {
+                                    const machine = `${p.user}@${p.host}:${p.port || 22}`
+                                    const live = tabs.filter(x => x.kind === 'ssh' && !x.exited && x.machine === machine)
+                                    return (
+                                        <div className={'device clickable' + (live.length > 0 ? ' is-active' : '')}
+                                             key={p.id} title={`${p.user}@${p.host}:${p.port || 22} — ${t('home.clickNewTab')}`}
+                                             onClick={() => setDialog({type: 'ssh', profile: p})}>
+                                            <ServerIcon/>
+                                            <span className="grow">{p.name}</span>
+                                            {live.length > 0 && (
+                                                <button className="status-pill active"
+                                                        title={t('home.activeTabsTip', {count: live.length})}
+                                                        onClick={e => { e.stopPropagation(); focusLiveTab(live) }}>
+                                                    <span className="dot ok"/>{live.length}
+                                                </button>
+                                            )}
+                                            <button className="close small" title={t('home.remove')}
+                                                    onClick={e => { e.stopPropagation(); deleteProfile(p) }}>×</button>
+                                        </div>
+                                    )
+                                })}
                             </section>
                         )}
 
@@ -576,12 +610,30 @@ export default function App() {
                             <section>
                                 <h3>{t('home.serial')} <span className="count">{serial.length}</span></h3>
                                 {serial.length === 0 && <div className="empty">{t('home.noSerial')}</div>}
-                                {serial.map(d => (
-                                    <div className="device clickable" key={d.id} title={t('home.clickConnect')}
-                                         onClick={() => setDialog({type: 'serial', dev: d})}>
-                                        <span className="dot ok"/><span className="grow">{d.name}</span>
-                                    </div>
-                                ))}
+                                {serial.map(d => {
+                                    const live = tabs.filter(x => x.kind === 'serial' && !x.exited && x.deviceId === d.id)
+                                    const isBusy = live.length === 0 && busySerial.includes(d.id)
+                                    return (
+                                        <div className={'device clickable' + (live.length > 0 ? ' is-active' : '')}
+                                             key={d.id} title={isBusy ? t('home.serialBusyTip') : t('home.clickConnect')}
+                                             onClick={() => setDialog({type: 'serial', dev: d})}>
+                                            <SerialIcon/>
+                                            <span className="grow">{d.name}</span>
+                                            {live.length > 0 && (
+                                                <button className="status-pill active"
+                                                        title={t('home.activeTabsTip', {count: live.length})}
+                                                        onClick={e => { e.stopPropagation(); focusLiveTab(live) }}>
+                                                    <span className="dot ok"/>{live.length}
+                                                </button>
+                                            )}
+                                            {isBusy && (
+                                                <span className="status-pill warn" title={t('home.serialBusyTip')}>
+                                                    {t('home.serialBusy')}
+                                                </span>
+                                            )}
+                                        </div>
+                                    )
+                                })}
                             </section>
                         )}
 
@@ -589,14 +641,26 @@ export default function App() {
                             <section>
                                 <h3>{t('home.adb')} <span className="count">{adb.length}</span></h3>
                                 {adb.length === 0 && <div className="empty">{t('home.noADB')}</div>}
-                                {adb.map(d => (
-                                    <div className="device clickable" key={d.id} title={t('home.clickOptions')}
-                                         onClick={() => setDialog({type: 'adb', dev: d})}>
-                                        <span className={'dot ' + (d.state === 'device' ? 'ok' : 'warn')}/>
-                                        <span className="grow">{d.name}</span>
-                                        {d.state !== 'device' && <span className="state">{d.state}</span>}
-                                    </div>
-                                ))}
+                                {adb.map(d => {
+                                    const live = tabs.filter(x => x.kind === 'adb' && !x.exited && x.fsId === adbFsId(d.id))
+                                    const ready = d.state === 'device'
+                                    return (
+                                        <div className={'device clickable' + (live.length > 0 ? ' is-active' : '')}
+                                             key={d.id} title={t('home.clickOptions')}
+                                             onClick={() => setDialog({type: 'adb', dev: d})}>
+                                            <PhoneIcon/>
+                                            <span className="grow">{d.name}</span>
+                                            {!ready && <span className="status-pill warn">{d.state}</span>}
+                                            {ready && live.length > 0 && (
+                                                <button className="status-pill active"
+                                                        title={t('home.activeTabsTip', {count: live.length})}
+                                                        onClick={e => { e.stopPropagation(); focusLiveTab(live) }}>
+                                                    <span className="dot ok"/>{live.length}
+                                                </button>
+                                            )}
+                                        </div>
+                                    )
+                                })}
                             </section>
                         )}
                     </div>
@@ -698,7 +762,7 @@ export default function App() {
                 </ContextMenu>
             )}
 
-            {dialog?.type === 'serial' && <SerialDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
+            {dialog?.type === 'serial' && <SerialDialog dev={dialog.dev} onOpen={addTab} onBusy={markSerialBusy} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'adb' && <ADBDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'ssh' && <SSHDialog profile={dialog.profile} onOpen={addTab} onSaved={loadProfiles} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'llm' && <LLMSettingsDialog onClose={() => setDialog(null)}/>}

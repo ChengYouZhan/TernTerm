@@ -38,7 +38,7 @@ function subsetIcons(): Plugin {
       if (id === uiResolvedId) {
         const fullPath = resolve(__dirname, 'node_modules/@iconify-json/lucide/icons.json')
         const full = JSON.parse(readFileSync(fullPath, 'utf8'))
-        const wanted = ['house']
+        const wanted = ['house', 'server', 'usb', 'smartphone', 'arrow-left-right', 'zap']
         const icons: Record<string, unknown> = {}
         for (const name of wanted) {
           if (full.icons[name]) icons[name] = full.icons[name]
