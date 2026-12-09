@@ -70,6 +70,9 @@ Apache-2.0, ISC, MPL-2.0 for unmodified use); no GPL/AGPL.
 - Remote editing: built-in CodeMirror editor (`EditorTab.tsx`) or the OS
   default app with auto-upload on save (`sftpfs/external.go`). Both detect
   server-side changes (size + mtime) and ask before overwriting.
+  Root-owned files go through `sftpfs/sudo.go` (`sudo -S`, content staged
+  in a 0600 temp file so the password, sent only on stdin, can never land
+  in the file). The sudo password is kept in memory per editor tab only.
 
 ## Plugins
 

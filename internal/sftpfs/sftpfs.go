@@ -60,10 +60,12 @@ type Module struct {
 
 	xfers *xfer.Queue
 	ext   *externals
+
+	sudoTmp string // where WriteTextSudo stages content ("/tmp"; tests change it)
 }
 
 func New(src ClientSource, emit events.Emitter) *Module {
-	m := &Module{src: src, emit: emit, conns: map[string]*conn{}}
+	m := &Module{src: src, emit: emit, conns: map[string]*conn{}, sudoTmp: "/tmp"}
 	m.xfers = xfer.NewQueue("s", emit, maxParallel)
 	m.ext = &externals{
 		edits: map[string]*extEdit{},

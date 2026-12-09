@@ -17,7 +17,7 @@ type Props = {
     terminalId?: string
     visible: boolean
     // Open a remote file in the built-in editor tab.
-    onEdit: (fsId: string, path: string) => void
+    onEdit: (fsId: string, path: string, sudo?: boolean) => void
 }
 
 // Extensions that are never text: double-click downloads them instead of editing.
@@ -365,6 +365,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
                 <ContextMenu x={menu.x} y={menu.y}>
                     {menu.entry.isDir && <div onClick={() => load(menu.entry.path)}>{t('file.open')}</div>}
                     {!menu.entry.isDir && <div onClick={() => onEdit(sessionId, menu.entry.path)}>{t('file.edit')}</div>}
+                    {!menu.entry.isDir && api.readTextSudo && <div onClick={() => onEdit(sessionId, menu.entry.path, true)}>{t('file.editSudo')}</div>}
                     {!menu.entry.isDir && api.editExternal && <div onClick={() => editExternal(menu.entry.path)}>{t('file.editExternal')}</div>}
                     {!menu.entry.isDir && <div className="sep"/>}
                     <div onClick={() => run(() => api.downloadPick(selectedPaths().length ? selectedPaths() : [menu.entry.path]))}>{t('file.downloadMenu')}</div>

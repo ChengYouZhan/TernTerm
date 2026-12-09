@@ -115,6 +115,7 @@ docs/plugins.md           插件開發說明
 - [x] P2（部分）：SSH 密碼存 OS Keychain；無 Keychain 時用主密碼加密檔
 - [x] P2：Host key 變更時提示（使用者明確確認才替換）
 - [x] P2：遠端檔案直接編輯（內建 CodeMirror 編輯器 + 外部程式存檔自動上傳）
+- [x] 以 sudo 編輯 SSH 上需要 root 權限的檔案（存檔被拒時詢問，或右鍵「以 sudo 編輯」；密碼不會被儲存）
 - [x] P2：Home 分頁、SSH 分頁時側欄切換為 SFTP、雙欄分割視窗與可拖曳分頁
 - [x] P2：資料夾傳輸打包成單一 tar 串流、刪除資料夾用 `rm -rf`（遠端沒有 tar/rm 時自動回退逐檔 SFTP）
 - [ ] 之後：rsync over SSH（暫緩）

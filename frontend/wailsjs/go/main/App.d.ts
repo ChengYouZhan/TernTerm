@@ -118,6 +118,8 @@ export function SFTPMkdir(arg1:string,arg2:string):Promise<void>;
 
 export function SFTPReadText(arg1:string,arg2:string):Promise<textfile.TextFile>;
 
+export function SFTPReadTextSudo(arg1:string,arg2:string,arg3:string):Promise<textfile.TextFile>;
+
 export function SFTPRemove(arg1:string,arg2:string):Promise<void>;
 
 export function SFTPRename(arg1:string,arg2:string,arg3:string):Promise<void>;
@@ -133,6 +135,8 @@ export function SFTPUpload(arg1:string,arg2:Array<string>,arg3:string):Promise<A
 export function SFTPUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function SFTPWriteText(arg1:string,arg2:textfile.TextFile,arg3:boolean):Promise<textfile.TextFile>;
+
+export function SFTPWriteTextSudo(arg1:string,arg2:textfile.TextFile,arg3:boolean,arg4:string):Promise<textfile.TextFile>;
 
 export function SSHConnect(arg1:sshterm.Options):Promise<sshterm.ConnectResult>;
 

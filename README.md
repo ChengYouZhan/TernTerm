@@ -67,7 +67,8 @@ internal/
   sshterm/                Module: SSH (password/key, ProxyCommand/Cloudflare Access, TOFU known_hosts, saved profiles)
   xfer/                   Shared transfer queue + tar pack/unpack (used by SFTP & ADB panels)
   sftpfs/                 Module: SFTP file panel (reuses SSH conn, concurrent R/W, tar over SSH for folders)
-                          + remote editing (edit.go built-in editor, external.go auto-upload on save)
+                          + remote editing (edit.go built-in editor, external.go auto-upload on save,
+                            sudo.go read/save as root via sudo)
   secrets/                OS keychain; falls back to master-password encrypted vault.json
   osutil/                 Open files with OS default app, open folders, reveal in file manager
   testsshd/               In-process SSH+SFTP test server (shared by unit tests and cmd/devsshd)
@@ -128,6 +129,7 @@ docs/plugins.md           Plugin developer guide
 - [x] P2 (partial): SSH passwords in OS keychain, falling back to master-password encrypted vault
 - [x] P2: Explicit confirmation prompt when an SSH host key changes
 - [x] P2: Remote file editing (built-in CodeMirror editor + external editor auto-upload on save)
+- [x] Edit root-owned files over SSH with sudo (offered when a save is denied, or "Edit with sudo"; the password is never stored)
 - [x] P2: Home tab, automatic SFTP sidebar switching, split-pane view & draggable tabs
 - [x] P2: Single tar-stream folder transfers & `rm -rf` folder delete (falls back to per-file SFTP when unavailable)
 - [ ] Later: rsync over SSH (postponed)

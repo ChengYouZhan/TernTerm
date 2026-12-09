@@ -200,6 +200,16 @@ func (a *App) SFTPReadText(sessionID, p string) (sftpfs.TextFile, error) {
 	return a.sftp.ReadText(sessionID, p)
 }
 
+// SFTPReadTextSudo / SFTPWriteTextSudo do the same as root through sudo.
+// password "" tries without one; then "sudo: password required" asks the
+// UI for it. The password is used for this call only, never stored.
+func (a *App) SFTPReadTextSudo(sessionID, p, password string) (sftpfs.TextFile, error) {
+	return a.sftp.ReadTextSudo(sessionID, p, password)
+}
+func (a *App) SFTPWriteTextSudo(sessionID string, tf sftpfs.TextFile, force bool, password string) (sftpfs.TextFile, error) {
+	return a.sftp.WriteTextSudo(sessionID, tf, force, password)
+}
+
 // SFTPWriteText saves; fails with "conflict: ..." if the server copy changed,
 // unless force.
 func (a *App) SFTPWriteText(sessionID string, tf sftpfs.TextFile, force bool) (sftpfs.TextFile, error) {

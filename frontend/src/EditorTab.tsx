@@ -26,6 +26,8 @@ import {dockerFile} from '@codemirror/legacy-modes/mode/dockerfile'
 import {lua} from '@codemirror/legacy-modes/mode/lua'
 import {apiFor, TextFile} from './fileApi'
 import {useI18n} from './i18n'
+import {Modal, Row} from './Dialogs'
+import {Ask, permissionDenied, withSudo} from './sudoflow'
 
 // Picks syntax highlighting from the file name.
 function languageFor(path: string): Extension {
@@ -64,6 +66,7 @@ type Props = {
     tabId: string
     sessionId: string
     path: string
+    sudo?: boolean // opened with "Open with sudo"
     visible: boolean
     focused: boolean
     theme: 'dark' | 'light'
@@ -82,7 +85,7 @@ const lightEditorTheme = EditorView.theme({
 
 // Built-in editor for a remote text file. Ctrl+S saves straight to the server;
 // if someone changed the server copy meanwhile, it asks before overwriting.
-export default function EditorTab({tabId, sessionId, path, visible, focused, theme, style, onFocus, onRegisterActions, onDirty}: Props) {
+export default function EditorTab({tabId, sessionId, path, sudo = false, visible, focused, theme, style, onFocus, onRegisterActions, onDirty}: Props) {
     const {t} = useI18n()
     const host = useRef<HTMLDivElement>(null)
     const view = useRef<EditorView | null>(null)
@@ -100,6 +103,15 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, the
     const [wrap, setWrap] = useState(false)
     const wrapRef = useRef(wrap)
     wrapRef.current = wrap
+    // Sudo: once on, reads and saves go through sudo. The password is kept
+    // only in memory while this tab is open (never stored, never logged).
+    const sudoOn = useRef(sudo)
+    const [asRoot, setAsRoot] = useState(sudo)
+    const sudoPw = useRef('')
+    const [offerSudo, setOfferSudo] = useState(false)
+    const [pwPrompt, setPwPrompt] = useState<{ reason: 'required' | 'wrong', done: (pw: string | null) => void } | null>(null)
+    const askPw: Ask = reason => new Promise(done => setPwPrompt({reason, done}))
+    const answerPw = (pw: string | null) => { pwPrompt?.done(pw); setPwPrompt(null) }
 
     const markDirty = useCallback((d: boolean) => {
         setDirty(d)
@@ -111,7 +123,17 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, the
         const content = view.current.state.doc.toString()
         setStatus('Saving…')
         try {
-            const tf = await apiFor(sessionId).writeText({...file.current, content} as TextFile, force)
+            const api = apiFor(sessionId)
+            const next = {...file.current, content} as TextFile
+            let tf: TextFile
+            if (sudoOn.current && api.writeTextSudo) {
+                const r = await withSudo(sudoPw.current, pw => api.writeTextSudo!(next, force, pw), askPw)
+                if (!r) { setStatus(''); return }
+                sudoPw.current = r.password
+                tf = r.value
+            } else {
+                tf = await api.writeText(next, force)
+            }
             file.current = tf
             savedText.current = content
             setInfo(tf)
@@ -123,6 +145,9 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, the
             if (msg.startsWith('conflict')) {
                 setConflict(true)
                 setStatus('')
+            } else if (!sudoOn.current && permissionDenied(msg) && apiFor(sessionId).writeTextSudo) {
+                setOfferSudo(true)
+                setStatus('')
             } else {
                 setStatus('')
                 setError(msg)
@@ -132,7 +157,16 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, the
 
     const load = useCallback(async () => {
         try {
-            const tf = await apiFor(sessionId).readText(path)
+            const api = apiFor(sessionId)
+            let tf: TextFile
+            if (sudoOn.current && api.readTextSudo) {
+                const r = await withSudo(sudoPw.current, pw => api.readTextSudo!(path, pw), askPw)
+                if (!r) { setError(t('ed.sudoCancelled')); return }
+                sudoPw.current = r.password
+                tf = r.value
+            } else {
+                tf = await api.readText(path)
+            }
             file.current = tf
             savedText.current = tf.content
             setInfo(tf)
@@ -270,6 +304,14 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, the
                 <button onClick={() => runCmd(indentMore)} title="Tab">{t('ed.indent')}</button>
                 <button className={wrap ? 'on' : ''} onClick={toggleWrap}>{t('ed.wordWrap')}</button>
             </div>
+            {offerSudo && (
+                <div className="editor-bar warn">
+                    {t('ed.permissionDenied')}
+                    <button onClick={() => { setOfferSudo(false); sudoOn.current = true; setAsRoot(true); save() }}>{t('ed.saveSudo')}</button>
+                    <button onClick={() => setOfferSudo(false)}>{t('llm.cancel')}</button>
+                </div>
+            )}
+            {pwPrompt && <SudoPrompt reason={pwPrompt.reason} onAnswer={answerPw}/>}
             {conflict && (
                 <div className="editor-bar warn">
                     {t('ed.conflict')}
@@ -286,6 +328,7 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, the
             )}
             <div className="editor-host" ref={host}/>
             <div className="editor-status">
+                {asRoot && <span className="sudo-badge" title={t('ed.sudoTip')}>sudo</span>}
                 <span className="path" title={path}>{path}</span>
                 <span>{status || (dirty ? t('ed.modified') : t('ed.noChanges'))}</span>
                 {info && <span>{info.crlf ? 'CRLF' : 'LF'}</span>}
@@ -294,5 +337,26 @@ export default function EditorTab({tabId, sessionId, path, visible, focused, the
                 <button onClick={() => save()} disabled={!dirty}>{t('ed.save')}</button>
             </div>
         </div>
+    )
+}
+
+// Asks for the sudo password. It goes to the server for this file only.
+function SudoPrompt({reason, onAnswer}: { reason: 'required' | 'wrong', onAnswer: (pw: string | null) => void }) {
+    const {t} = useI18n()
+    const [pw, setPw] = useState('')
+    return (
+        <Modal title={t('ed.sudoTitle')} onClose={() => onAnswer(null)}>
+            <form className="form" onSubmit={e => { e.preventDefault(); onAnswer(pw) }}>
+                <div className="hint">{t('ed.sudoHint')}</div>
+                <Row label={t('ed.sudoPassword')}>
+                    <input type="password" autoFocus value={pw} onChange={e => setPw(e.target.value)}/>
+                </Row>
+                {reason === 'wrong' && <div className="form-error">{t('ed.sudoWrong')}</div>}
+                <div className="buttons">
+                    <button type="button" onClick={() => onAnswer(null)}>{t('llm.cancel')}</button>
+                    <button type="submit" className="primary" disabled={!pw}>OK</button>
+                </div>
+            </form>
+        </Modal>
     )
 }

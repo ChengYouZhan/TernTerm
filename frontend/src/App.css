@@ -1114,3 +1114,11 @@ button.link:hover { text-decoration: underline; }
     border-radius: 3px;
     color: var(--muted);
 }
+
+.sudo-badge {
+    background: var(--btn-danger);
+    color: #fff;
+    border-radius: 3px;
+    padding: 0 6px;
+    font-weight: 600;
+}

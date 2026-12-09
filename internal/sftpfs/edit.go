@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	"ternterm/internal/textfile"
 )
@@ -38,7 +39,7 @@ func (m *Module) ReadText(sessionID, p string) (TextFile, error) {
 	}
 	f, err := c.Open(p)
 	if err != nil {
-		return TextFile{}, err
+		return TextFile{}, permErr(err, p)
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, MaxEditSize+1))
@@ -73,7 +74,7 @@ func (m *Module) WriteText(sessionID string, tf TextFile, force bool) (TextFile,
 	data := textfile.Encode(tf)
 	f, err := c.OpenFile(tf.Path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC)
 	if err != nil {
-		return tf, err
+		return tf, permErr(err, tf.Path)
 	}
 	if _, err := f.Write(data); err != nil {
 		f.Close()
@@ -88,4 +89,15 @@ func (m *Module) WriteText(sessionID string, tf TextFile, force bool) (TextFile,
 	}
 	tf.Size, tf.ModTime = st.Size(), st.ModTime().Unix()
 	return tf, nil
+}
+
+// permErr marks "not allowed as this user" so the editor can offer sudo
+// (the message starts with "permission denied").
+func permErr(err error, p string) error {
+	// Servers on Windows send a generic failure with "Access is denied".
+	msg := strings.ToLower(err.Error())
+	if errors.Is(err, os.ErrPermission) || strings.Contains(msg, "permission denied") || strings.Contains(msg, "access is denied") {
+		return fmt.Errorf("%w: %s", ErrPermission, p)
+	}
+	return err
 }

@@ -40,6 +40,7 @@ type Tab = {
     fsId?: string      // terminal: its file panel (SSH tab ID, adb:<serial>)
     machine?: string   // terminal: command history key (terminal.Info.machine)
     path?: string      // editor: remote file
+    sudo?: boolean     // editor: opened with sudo
     dirty?: boolean
 }
 
@@ -261,15 +262,15 @@ export default function App() {
     }, [addTab])
 
     // Opens (or focuses) the built-in editor for a remote file.
-    const openEditor = useCallback((sessionId: string, path: string) => {
-        const existing = tabs.find(x => x.kind === 'editor' && x.sessionId === sessionId && x.path === path)
+    const openEditor = useCallback((sessionId: string, path: string, sudo = false) => {
+        const existing = tabs.find(x => x.kind === 'editor' && x.sessionId === sessionId && x.path === path && !!x.sudo === sudo)
         if (existing) {
             activateTab(existing.id, existing.pane)
             return
         }
         const id = 'ed' + (++editorSeq)
         const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
-        setTabs(t => [...t, {id, kind: 'editor', title: path.split('/').pop() || path, pane, exited: false, localEcho: false, sessionId, path}])
+        setTabs(t => [...t, {id, kind: 'editor', title: (sudo ? 'sudo ' : '') + (path.split('/').pop() || path), pane, exited: false, localEcho: false, sessionId, path, sudo}])
         setActivePane(prev => pane === 0 ? [id, prev[1]] : [prev[0], id])
         setFocusedPane(pane)
     }, [tabs, focusedPane, activateTab])
@@ -634,7 +635,7 @@ export default function App() {
                             const focused = visible && focusedPane === t.pane
                             const style = paneStyleFor(t.pane)
                             return t.kind === 'editor' ? (
-                                <EditorTab key={t.id} tabId={t.id} sessionId={t.sessionId!} path={t.path!}
+                                <EditorTab key={t.id} tabId={t.id} sessionId={t.sessionId!} path={t.path!} sudo={t.sudo}
                                            visible={visible} focused={focused} theme={theme} style={style}
                                            onFocus={() => setFocusedPane(t.pane)}
                                            onRegisterActions={registerEditorActions}

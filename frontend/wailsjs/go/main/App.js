@@ -206,6 +206,10 @@ export function SFTPReadText(arg1, arg2) {
   return window['go']['main']['App']['SFTPReadText'](arg1, arg2);
 }
 
+export function SFTPReadTextSudo(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SFTPReadTextSudo'](arg1, arg2, arg3);
+}
+
 export function SFTPRemove(arg1, arg2) {
   return window['go']['main']['App']['SFTPRemove'](arg1, arg2);
 }
@@ -236,6 +240,10 @@ export function SFTPUploadPick(arg1, arg2) {
 
 export function SFTPWriteText(arg1, arg2, arg3) {
   return window['go']['main']['App']['SFTPWriteText'](arg1, arg2, arg3);
+}
+
+export function SFTPWriteTextSudo(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SFTPWriteTextSudo'](arg1, arg2, arg3, arg4);
 }
 
 export function SSHConnect(arg1) {

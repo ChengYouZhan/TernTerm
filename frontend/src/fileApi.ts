@@ -36,6 +36,9 @@ export type FileAPI = {
     writeText(tf: TextFile, force: boolean): Promise<TextFile>
     // Only SFTP can open files in an external app and sync them back.
     editExternal?(p: string): Promise<sftpfs.ExternalEdit>
+    // As root through sudo (SSH only). password "" tries without one.
+    readTextSudo?(p: string, password: string): Promise<TextFile>
+    writeTextSudo?(tf: TextFile, force: boolean, password: string): Promise<TextFile>
 }
 
 const ADB = 'adb:'
@@ -81,5 +84,7 @@ export function apiFor(fsId: string): FileAPI {
         readText: p => App.SFTPReadText(s, p),
         writeText: (tf, f) => App.SFTPWriteText(s, tf, f),
         editExternal: p => App.SFTPEditExternal(s, p),
+        readTextSudo: (p, pw) => App.SFTPReadTextSudo(s, p, pw),
+        writeTextSudo: (tf, f, pw) => App.SFTPWriteTextSudo(s, tf, f, pw),
     }
 }
