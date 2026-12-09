@@ -847,6 +847,7 @@ body.resizing iframe { pointer-events: none !important; }
 .plugin-actions { display: flex; gap: 10px; margin: 6px 4px 0; flex-wrap: wrap; }
 button.link { background: none; border: none; color: var(--accent); cursor: pointer; padding: 0; font: inherit; font-size: 0.857rem; }
 button.link:hover { text-decoration: underline; }
+.draft-note button.link { margin-left: 6px; }
 .perms { margin: 0; padding-left: 18px; line-height: 1.8; }
 .perms .muted { color: var(--muted); font-size: 0.786rem; }
 .hint.ok { color: var(--ok-fg); }

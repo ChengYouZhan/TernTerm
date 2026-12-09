@@ -1,11 +1,12 @@
 import {ReactNode, useCallback, useEffect, useRef, useState} from 'react'
 import {
-    CheckSerialPort, OpenADBShell, OpenSerial, SaveSerialPreset, SaveSSHProfile, SecretsStatus,
-    SerialDefaults, SerialPreset, SSHConnect, SSHForwardAdd, UnlockSecrets,
+    CheckSerialPort, ClearSSHDraft, OpenADBShell, OpenSerial, SaveSerialPreset, SaveSSHDraft, SaveSSHProfile, SecretsStatus,
+    SerialDefaults, SerialPreset, SSHConnect, SSHDraft, SSHForwardAdd, UnlockSecrets,
 } from '../wailsjs/go/main/App'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
 import {adbFsId} from './fileApi'
 import {saveThenConnect} from './sshsave'
+import {CLOUDFLARE_PROXY_CMD, isEmptyForm, proxyModeOf} from './sshdraft'
 import {useI18n} from './i18n'
 
 // fsId: the file panel that goes with the session (SSH: the tab itself, ADB: the device).
@@ -265,15 +266,12 @@ export function ADBDialog({dev, onOpen, onClose}: {
 // (WebKit) from capitalising the first letter or autocorrecting them.
 const NO_AUTOTEXT = {autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false} as const
 
-const CLOUDFLARE_PROXY_CMD = 'cloudflared access ssh --hostname %h'
-
 export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     profile?: config.SSHProfile, onOpen: (o: Opened) => void, onSaved: () => void, onNotify?: (msg: string) => void, onClose: () => void
 }) {
     const {t} = useI18n()
     const initProxy = profile?.proxyCommand ?? ''
-    const initMode: 'none' | 'cloudflare' | 'custom' =
-        !initProxy ? 'none' : initProxy === CLOUDFLARE_PROXY_CMD ? 'cloudflare' : 'custom'
+    const initMode = proxyModeOf(initProxy)
 
     const [host, setHost] = useState(profile?.host ?? '')
     const [port, setPort] = useState(profile?.port || 22)
@@ -304,36 +302,121 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     const [unlock, setUnlock] = useState<{ initialized: boolean } | null>(null)
     const [master, setMaster] = useState('')
     const [master2, setMaster2] = useState('')
-    const needsSecrets = auth === 'password' && ((hasSaved && remember && !password) || ((save || !!profile) && remember && !!password))
+    // True once the dialog showed a kept draft (the "Discard" banner).
+    const [restored, setRestored] = useState(false)
+    // Form as last written to the profile this dialog created (see close()).
+    const lastSaved = useRef('')
+    // What to run again after the master-password prompt: connect or save.
+    const afterUnlock = useRef<() => void>(() => {})
+
+    // A password is about to be stored, or a stored one read: the vault
+    // (no-keychain systems) must be unlocked first. saving: the Save button.
+    const needsSecretsFor = (saving: boolean) => auth === 'password' &&
+        ((hasSaved && remember && !password) || ((saving || save || !!profile) && remember && !!password))
+
+    const effectiveProxy = proxyMode === 'cloudflare' ? CLOUDFLARE_PROXY_CMD : proxyMode === 'custom' ? proxyCmd.trim() : ''
+    // The form as a profile, without ID or password; also the draft's shape.
+    const formProfile = () => ({
+        name: name.trim(), host: host.trim(), port, user: user.trim(), auth, keyPath: keyPath.trim(),
+        proxyCommand: effectiveProxy, forwards,
+    } as config.SSHProfile)
+
+    // New session: bring back the form the user closed last time.
+    useEffect(() => {
+        if (profile) return
+        let live = true
+        SSHDraft().then(d => {
+            if (!live || !d) return
+            setName(d.name ?? '')
+            setHost(d.host ?? '')
+            setPort(d.port || 22)
+            setUser(d.user ?? '')
+            setAuth(d.auth || 'password')
+            setKeyPath(d.keyPath ?? '')
+            const mode = proxyModeOf(d.proxyCommand)
+            setProxyMode(mode)
+            setProxyCmd(mode === 'custom' ? d.proxyCommand ?? '' : '')
+            setForwards((d.forwards ?? []).map(f => ({...f} as config.ForwardRule)))
+            setShowForwards((d.forwards?.length ?? 0) > 0)
+            setRestored(true)
+        }).catch(() => { /* no draft is fine */ })
+        return () => { live = false }
+    }, []) // once, on open
+
+    const discardDraft = () => {
+        setName(''); setHost(''); setPort(22); setUser(''); setAuth('password'); setKeyPath('')
+        setProxyMode('none'); setProxyCmd(''); setForwards([]); setShowForwards(false)
+        setRestored(false)
+        ClearSSHDraft().catch(() => {})
+    }
+
+    // Closing (×, Cancel, Esc, a click outside) never loses a new session's
+    // settings: unsaved ones become the draft, and later edits to a profile
+    // this dialog already created are written to it (password untouched).
+    // Editing an existing profile keeps the usual meaning: Cancel discards.
+    const close = () => {
+        if (!profile) {
+            const p = formProfile()
+            if (savedId.current) {
+                if (JSON.stringify(p) !== lastSaved.current) {
+                    SaveSSHProfile({...p, id: savedId.current, name: p.name || p.host} as config.SSHProfile, '', auth === 'password' && remember)
+                        .then(onSaved).catch(e => onNotify?.(`Changes not saved: ${String(e)}`))
+                }
+            } else if (isEmptyForm(p)) {
+                ClearSSHDraft().catch(() => {})
+            } else {
+                SaveSSHDraft(p).catch(e => onNotify?.(`Unfinished settings not kept: ${String(e)}`))
+            }
+        }
+        onClose()
+    }
+
+    // Writes the form to the sidebar profile (created on the first call).
+    const persist = async () => {
+        const p = formProfile()
+        const saved = await SaveSSHProfile({...p, id: savedId.current, name: p.name || p.host} as config.SSHProfile,
+            auth === 'password' ? password : '', auth === 'password' && remember)
+        savedId.current = saved.id
+        lastSaved.current = JSON.stringify(p)
+        ClearSSHDraft().catch(() => {})
+        onSaved()
+    }
+
+    // Returns false when the master-password prompt was shown instead.
+    const secretsReady = async (saving: boolean, retry: () => void) => {
+        if (!needsSecretsFor(saving)) return true
+        const st = await SecretsStatus()
+        if (!st.locked) return true
+        afterUnlock.current = retry
+        setUnlock({initialized: st.initialized})
+        return false
+    }
+
+    // The Save button: keep the settings in the sidebar without connecting.
+    const saveOnly = async () => {
+        setBusy(true)
+        setErr('')
+        try {
+            if (!await secretsReady(true, saveOnly)) return
+            await persist()
+            onNotify?.(`Saved "${name.trim() || host.trim()}" to the sidebar.`)
+            onClose()
+        } catch (e) {
+            setErr(String(e))
+        } finally {
+            setBusy(false)
+        }
+    }
 
     const connect = async (acceptHostKey = '', replaceHostKey = '') => {
         setBusy(true)
         setErr('')
         try {
-            if (needsSecrets) {
-                const st = await SecretsStatus()
-                if (st.locked) {
-                    setUnlock({initialized: st.initialized})
-                    return
-                }
-            }
+            if (!await secretsReady(false, () => connect(acceptHostKey, replaceHostKey))) return
             const displayName = name.trim() || host.trim()
-            const effectiveProxy =
-                proxyMode === 'cloudflare' ? CLOUDFLARE_PROXY_CMD :
-                proxyMode === 'custom' ? proxyCmd.trim() : ''
             // Saved before connecting (see sshsave.ts), so a failed attempt
             // keeps the settings; savedId makes retries update that profile.
-            const saveProfile = (save || profile) ? async () => {
-                const saved = await SaveSSHProfile({
-                    id: savedId.current, name: displayName,
-                    host: host.trim(), port, user: user.trim(), auth, keyPath: keyPath.trim(),
-                    proxyCommand: effectiveProxy,
-                    forwards,
-                } as config.SSHProfile, auth === 'password' ? password : '', auth === 'password' && remember)
-                savedId.current = saved.id
-                onSaved()
-            } : null
-            const {result: res, saveError} = await saveThenConnect(saveProfile, () => SSHConnect({
+            const {result: res, saveError} = await saveThenConnect((save || profile) ? persist : null, () => SSHConnect({
                 profileId: hasSaved && remember ? profile!.id : '',
                 name: displayName,
                 host: host.trim(), port, user: user.trim(), auth, password, keyPath: keyPath.trim(), passphrase,
@@ -346,6 +429,7 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
                 return
             }
             const sess = res.session!
+            ClearSSHDraft().catch(() => {}) // connected: nothing left unfinished
             onOpen({info: sess})
             // Start any profile forwards marked autoStart (failures are non-fatal).
             for (const rule of forwards) {
@@ -375,7 +459,7 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
             setMaster2('')
             setErr('')
             setBusy(false)
-            connect()
+            afterUnlock.current()
         } catch (e) {
             setErr(String(e))
             setBusy(false)
@@ -384,7 +468,7 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
 
     if (unlock) {
         return (
-            <Modal title={unlock.initialized ? 'Unlock saved passwords' : 'Create a master password'} onClose={onClose}>
+            <Modal title={unlock.initialized ? 'Unlock saved passwords' : 'Create a master password'} onClose={close}>
                 <form className="form" onSubmit={e => { e.preventDefault(); doUnlock() }}>
                     <div className="hint">
                         {unlock.initialized
@@ -406,7 +490,7 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
 
     if (hostKey) {
         return (
-            <Modal title={hostKey.changed ? 'Host key changed!' : 'Unknown host'} onClose={onClose}>
+            <Modal title={hostKey.changed ? 'Host key changed!' : 'Unknown host'} onClose={close}>
                 <div className="form">
                     {hostKey.changed ? (
                         <div className="form-error">
@@ -442,8 +526,14 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     }
 
     return (
-        <Modal title={profile ? `SSH — ${profile.name}` : 'New SSH session'} onClose={onClose}>
+        <Modal title={profile ? `SSH — ${profile.name}` : 'New SSH session'} onClose={close}>
             <form className="form" onSubmit={e => { e.preventDefault(); connect() }}>
+                {restored && (
+                    <div className="hint draft-note">
+                        Restored the settings you didn't finish last time (passwords are never kept).
+                        <button type="button" className="link" onClick={discardDraft}>Discard</button>
+                    </div>
+                )}
                 <Row label="Name"><input {...NO_AUTOTEXT} value={name} onChange={e => setName(e.target.value)} placeholder={host.trim() || 'optional (defaults to host)'}/></Row>
                 <Row label="Host"><input {...NO_AUTOTEXT} autoFocus={!profile} value={host} onChange={e => setHost(e.target.value)} placeholder="192.168.1.10"/></Row>
                 <Row label="Port"><input type="number" value={port} onChange={e => setPort(+e.target.value)}/></Row>
@@ -556,7 +646,9 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
                 )}
                 {err && <div className="form-error">{err}</div>}
                 <div className="buttons">
-                    <button type="button" onClick={onClose}>Cancel</button>
+                    <button type="button" onClick={close}>Cancel</button>
+                    <button type="button" disabled={busy || !host.trim()} onClick={saveOnly}
+                            title="Save to the sidebar without connecting">Save</button>
                     <button className="primary" type="submit" disabled={busy || !host || !user}>{busy ? 'Connecting…' : 'Connect'}</button>
                 </div>
             </form>

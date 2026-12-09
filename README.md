@@ -125,7 +125,7 @@ docs/plugins.md           Plugin developer guide
 ## Roadmap
 
 - [x] P1: Core skeleton, runtime module toggles, local shell, live Serial/ADB device detection
-- [x] P1: SSH sessions (password/key, ProxyCommand/Cloudflare Access, host key confirmation) & saved profiles
+- [x] P1: SSH sessions (password/key, ProxyCommand/Cloudflare Access, host key confirmation) & saved profiles (saved even when connecting fails; an unfinished new session is kept as a draft)
 - [x] P3 (early): Serial Console & ADB shell
 - [x] P1: SFTP sidebar (concurrent transfers, drag-and-drop upload, transfer queue, sorting/filtering, file icons)
 - [x] P2 (partial): SSH passwords in OS keychain, falling back to master-password encrypted vault
