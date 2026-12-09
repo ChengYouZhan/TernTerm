@@ -331,12 +331,14 @@
     position: absolute;
     top: 0;
     bottom: 0;
+    overflow: hidden;
 }
 
 .term-host {
     position: absolute;
     inset: 0;
     padding: 6px 0 0 8px;
+    transition: transform .14s ease-out;
     /* xterm's FitAddon sizes the terminal from this element's computed
        height/width. With the global border-box those include the padding
        (and the timestamp gutter), so it picked one row/columns too many and

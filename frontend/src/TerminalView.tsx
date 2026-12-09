@@ -1,4 +1,4 @@
-import {CSSProperties, useCallback, useEffect, useRef, useState} from 'react'
+import {CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
 import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import {SearchAddon} from '@xterm/addon-search'
@@ -127,7 +127,10 @@ export default function TerminalView({
     const [regex, setRegex] = useState(false)
     const [menu, setMenu] = useState<{ x: number, y: number } | null>(null)
     const [pasteDraft, setPasteDraft] = useState<string | null>(null)
+    const [pasteAnchor, setPasteAnchor] = useState<{ top: number, availH: number }>({top: 0, availH: 0})
+    const [pasteBoxH, setPasteBoxH] = useState(0)
     const pasteRef = useRef<HTMLTextAreaElement>(null)
+    const pasteBoxRef = useRef<HTMLDivElement>(null)
 
     // Received bytes go through a formatter (timestamps, hex dump). Serial
     // tabs keep the last 1 MB so switching Text/Hex can redraw what came in.
@@ -186,6 +189,18 @@ export default function TerminalView({
     }, [id, localEcho])
 
     const openPasteEditor = useCallback((text: string) => {
+        const term = termRef.current
+        const hostEl = host.current
+        if (term && hostEl) {
+            const screenEl = hostEl.querySelector<HTMLElement>('.xterm-screen')
+            const rowH = screenEl && term.rows > 0
+                ? screenEl.getBoundingClientRect().height / term.rows
+                : fontSizeRef.current * 1.25
+            // Place directly underneath the current cursor row (+6px host top padding + 4px gap).
+            const top = Math.round(6 + (term.buffer.active.cursorY + 1) * rowH + 4)
+            const availH = hostEl.getBoundingClientRect().height
+            setPasteAnchor({top, availH})
+        }
         setPasteDraft(text.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
         requestAnimationFrame(() => {
             const el = pasteRef.current
@@ -195,6 +210,21 @@ export default function TerminalView({
             }
         })
     }, [])
+
+    // Measure the paste editor box whenever it opens, grows/shrinks with lines,
+    // or is manually resized by the user, so we know how far to shift the canvas up.
+    useLayoutEffect(() => {
+        const el = pasteBoxRef.current
+        if (pasteDraft === null || !el) {
+            setPasteBoxH(0)
+            return
+        }
+        const update = () => setPasteBoxH(el.offsetHeight)
+        update()
+        const ro = new ResizeObserver(update)
+        ro.observe(el)
+        return () => ro.disconnect()
+    }, [pasteDraft])
 
     const pasteClipboard = useCallback(() => {
         navigator.clipboard.readText().then(text => {
@@ -557,13 +587,19 @@ export default function TerminalView({
         else searchRef.current?.findPrevious(query, opts)
     }
 
+    const pasteShift = pasteDraft !== null && pasteAnchor.availH > 0
+        ? Math.max(0, pasteAnchor.top + pasteBoxH + 10 - pasteAnchor.availH)
+        : 0
+    const pasteTop = Math.max(8, pasteAnchor.top - pasteShift)
+    const termBg = theme === 'light' ? LIGHT_TERM_THEME.background : DARK_TERM_THEME.background
+
     return (
         <div className={'term-wrap' + (gutter ? ' stamps' : '')} onMouseDown={onFocus}
              onContextMenu={e => {
                  e.preventDefault()
                  setMenu({x: e.clientX, y: e.clientY})
              }}
-             style={{...style, display: visible ? 'block' : 'none', '--term-fs': `${fontSize}px`} as CSSProperties}>
+             style={{...style, display: visible ? 'block' : 'none', background: termBg, '--term-fs': `${fontSize}px`} as CSSProperties}>
             <div className="term-host" ref={host}
                  onPasteCapture={e => {
                      const text = e.clipboardData?.getData('text')
@@ -577,6 +613,7 @@ export default function TerminalView({
                 bottom: isSerial ? 'var(--serial-bar-h)' : undefined,
                 // "12:34:56.789" at the gutter's 0.85em monospace, plus a gap.
                 paddingLeft: gutter ? Math.round(fontSize * 0.85 * 0.62 * 12) + 18 : undefined,
+                transform: pasteShift > 0 ? `translateY(-${pasteShift}px)` : undefined,
             }}/>
             {isSerial && (
                 <div className="serial-bar">
@@ -593,8 +630,12 @@ export default function TerminalView({
                 </div>
             )}
             {pasteDraft !== null && (
-                <div className={'term-paste-editor ' + theme}
-                     style={{bottom: isSerial ? 'calc(var(--serial-bar-h) + 10px)' : '10px'}}
+                <div ref={pasteBoxRef}
+                     className={'term-paste-editor ' + theme}
+                     style={{
+                         top: `${pasteTop}px`,
+                         left: gutter ? `${Math.round(fontSize * 0.85 * 0.62 * 12) + 18}px` : '8px',
+                     }}
                      onMouseDown={e => e.stopPropagation()}
                      onContextMenu={e => e.stopPropagation()}>
                     <div className="term-paste-head">
