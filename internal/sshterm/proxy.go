@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ternterm/internal/osutil"
 )
 
 // splitCommandLine parses a ProxyCommand string into executable + arguments,
@@ -143,9 +145,11 @@ func dialProxyCommand(ctx context.Context, tmpl, host string, port int) (*proxyC
 		return nil, err
 	}
 	exe := expandProxyArg(parts[0], host, port)
-	resolved, err := exec.LookPath(exe)
+	// osutil.LookPath also checks Homebrew & co.: apps launched from the
+	// macOS Dock don't inherit the shell's PATH (no /opt/homebrew/bin).
+	resolved, err := osutil.LookPath(exe)
 	if err != nil {
-		return nil, fmt.Errorf("proxy command %q not found in PATH: %w", exe, err)
+		return nil, fmt.Errorf("proxy command %q not found in PATH or common install folders (use its full path in a custom ProxyCommand): %w", exe, err)
 	}
 	args := make([]string, len(parts)-1)
 	for i, a := range parts[1:] {
