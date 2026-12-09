@@ -12,9 +12,10 @@ const POLL_MS = 2000
 
 type Props = {
     sessionId: string | null
-    visible: boolean // right dock is open
+    visible: boolean // panel is shown in the right rail
     styleMode: SysMonStyle
     onToggleStyle: () => void
+    onHide: () => void
 }
 
 function fmtBytes(b: number): string {
@@ -140,7 +141,7 @@ function DualNetSparkline({rx, tx, height = 40}: { rx: number[], tx: number[], h
     )
 }
 
-export default function SysMonPanel({sessionId, visible, styleMode, onToggleStyle}: Props) {
+export default function SysMonPanel({sessionId, visible, styleMode, onToggleStyle, onHide}: Props) {
     const {t} = useI18n()
     const [open, setOpen] = useState(() => localStorage.getItem('fx:sysmonOpen') !== 'false')
     const [snap, setSnap] = useState<sysmon.Snapshot | null>(null)
@@ -194,7 +195,7 @@ export default function SysMonPanel({sessionId, visible, styleMode, onToggleStyl
     const txArr = pts.map(p => p.tx)
 
     return (
-        <div className={'sysmon' + (open ? ' open' : '')}>
+        <div className={'sysmon' + (open ? ' open' : '')} style={{display: visible ? 'block' : 'none'}}>
             <div className="sysmon-head" onClick={toggleOpen}>
                 <span className="history-caret">{open ? '▾' : '▸'}</span>
                 <span className="history-title">{t('sysmon.title')}</span>
@@ -213,6 +214,8 @@ export default function SysMonPanel({sessionId, visible, styleMode, onToggleStyl
                         onClick={e => { e.stopPropagation(); onToggleStyle() }}>
                     {styleMode === 'rings' ? '∿' : '◎'}
                 </button>
+                <button className="sysmon-style-btn" title={t('plugins.hide')}
+                        onClick={e => { e.stopPropagation(); onHide() }}>×</button>
             </div>
 
             {open && (

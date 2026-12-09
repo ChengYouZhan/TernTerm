@@ -1880,3 +1880,10 @@ button.link:hover { text-decoration: underline; }
     transition: width .35s ease;
 }
 .sysmon-disk-pct { width: 32px; text-align: right; color: var(--fg); }
+
+.dock-plugins {
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    overflow: hidden;
+}

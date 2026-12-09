@@ -15,6 +15,8 @@ export type MenuBarProps = {
     pluginsEnabled: boolean
     activePluginCount: number
     dockOpen: boolean
+    sysmonEnabled: boolean
+    sysmonOpen: boolean
     fontSize: number
     theme: 'dark' | 'light'
     wheelZoom: boolean
@@ -26,6 +28,7 @@ export type MenuBarProps = {
     onEditorAction: (a: EditorAction) => void
     onTermAction: (a: 'copy' | 'paste' | 'selectAll' | 'find') => void
     onToggleDock: () => void
+    onToggleSysmon: () => void
     onToggleTheme: () => void
     onToggleWheelZoom: () => void
     onToggleTimestamps: () => void
@@ -124,6 +127,7 @@ export default function MenuBar(p: MenuBarProps) {
             label: t('menu.view'),
             items: [
                 {label: t('menu.moveOtherPane'), disabled: !p.canSplit, onClick: p.onSplitTab},
+                {label: t('menu.sysmonPanel'), checked: p.sysmonOpen, disabled: !p.sysmonEnabled, onClick: p.onToggleSysmon},
                 {label: t('menu.pluginPanel'), checked: p.dockOpen, disabled: !p.pluginsEnabled, onClick: p.onToggleDock},
                 {sep: true},
                 {label: t('menu.zoomIn'), shortcut: 'Ctrl++', onClick: p.onZoomIn},
@@ -186,6 +190,13 @@ export default function MenuBar(p: MenuBarProps) {
             <div className="menubar-drag" onDoubleClick={toggleMax}/>
 
             <div className="menubar-right">
+                {p.sysmonEnabled && (
+                    <button className={'menubar-plugin-btn' + (p.sysmonOpen ? ' on' : '')}
+                            title={t('win.sysmonTip')}
+                            onClick={p.onToggleSysmon}>
+                        📊 {t('win.sysmon')}
+                    </button>
+                )}
                 {p.pluginsEnabled && (
                     <button className={'menubar-plugin-btn' + (p.dockOpen ? ' on' : '')}
                             title={t('win.pluginsTip')}

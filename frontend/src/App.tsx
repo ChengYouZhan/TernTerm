@@ -86,6 +86,7 @@ export default function App() {
     const [error, setError] = useState<string>('')
     const [plugins, setPlugins] = useState<plugin.Info[]>([])
     const [dockOpen, setDockOpen] = useState(false)
+    const [sysmonOpen, setSysmonOpen] = useState(false)
     const [toast, setToast] = useState('')
     const [fontSize, setFontSize] = useState(DEFAULT_FONT_SIZE)
     const [theme, setTheme] = useState<'dark' | 'light'>('dark')
@@ -404,6 +405,27 @@ export default function App() {
         window.addEventListener('mouseup', onUp)
     }
 
+    const startDockResize = (e: React.MouseEvent) => {
+        e.preventDefault()
+        const startX = e.clientX
+        const startW = dockWidth
+        let latest = startW
+        document.body.classList.add('resizing')
+        const onMove = (ev: MouseEvent) => {
+            const maxW = Math.max(320, Math.min(1200, window.innerWidth - 320))
+            latest = Math.max(240, Math.min(maxW, Math.round(startW + (startX - ev.clientX))))
+            setDockWidth(latest)
+        }
+        const onUp = () => {
+            document.body.classList.remove('resizing')
+            window.removeEventListener('mousemove', onMove)
+            window.removeEventListener('mouseup', onUp)
+            persistUI({...uiRef.current, dockWidth: latest})
+        }
+        window.addEventListener('mousemove', onMove)
+        window.addEventListener('mouseup', onUp)
+    }
+
     const startSplitResize = (e: React.MouseEvent) => {
         e.preventDefault()
         const rect = mainRef.current?.getBoundingClientRect()
@@ -436,7 +458,9 @@ export default function App() {
     const currentTerm = termTabs.some(t => t.id === lastTerm) ? lastTerm : null
     const pluginsOn = enabled('plugins')
     const sysmonOn = enabled('sysmon')
-    const rightDockOn = pluginsOn || sysmonOn
+    const showSysmonPanel = sysmonOn && sysmonOpen
+    const showPluginsPanel = pluginsOn && dockOpen
+    const rightRailVisible = showSysmonPanel || showPluginsPanel
     const activePlugins = pluginsOn ? plugins.filter(p => p.enabled) : []
 
     // One file panel per SSH tab (needs the SFTP module) and per ADB device
@@ -597,9 +621,11 @@ export default function App() {
                 canSplit={focusedTab !== null}
                 editorFocused={focusedTab?.kind === 'editor'}
                 termFocused={focusedTab !== null && focusedTab.kind !== 'editor'}
-                pluginsEnabled={rightDockOn}
+                pluginsEnabled={pluginsOn}
                 activePluginCount={activePlugins.length}
                 dockOpen={dockOpen}
+                sysmonEnabled={sysmonOn}
+                sysmonOpen={sysmonOpen}
                 fontSize={fontSize}
                 theme={theme}
                 wheelZoom={wheelZoom}
@@ -612,6 +638,7 @@ export default function App() {
                 onEditorAction={a => { if (focusedTab?.kind === 'editor') editorActions.current.get(focusedTab.id)?.(a) }}
                 onTermAction={a => { if (focusedTab && focusedTab.kind !== 'editor') termActions.current.get(focusedTab.id)?.(a) }}
                 onToggleDock={() => setDockOpen(o => !o)}
+                onToggleSysmon={() => setSysmonOpen(o => !o)}
                 onToggleTheme={() => applyTheme(theme === 'dark' ? 'light' : 'dark')}
                 onToggleWheelZoom={() => updateWheelZoom(!wheelZoom)}
                 onZoomIn={() => applyFontSize(fontSize + 1)}
@@ -835,27 +862,37 @@ export default function App() {
                     )}
                 </main>
 
-                {rightDockOn && (
-                    <PluginDock plugins={activePlugins} pluginsEnabled={pluginsOn}
-                                topSlot={sysmonOn ? (
-                                    <SysMonPanel sessionId={focusedSSHSession} visible={dockOpen}
-                                                 styleMode={sysmonStyle}
-                                                 onToggleStyle={() => updateSysmonStyle(sysmonStyle === 'rings' ? 'cards' : 'rings')}/>
-                                ) : null}
-                                visible={dockOpen} fontSize={fontSize} lang={lang} theme={theme} width={dockWidth}
-                                onResize={setDockWidth}
-                                onResizeEnd={w => persistUI({...uiRef.current, dockWidth: w})}
-                                onResetWidth={() => {
-                                    setDockWidth(DEFAULT_DOCK_WIDTH)
-                                    persistUI({...uiRef.current, dockWidth: DEFAULT_DOCK_WIDTH})
-                                }}
-                                onWheelZoom={delta => { if (uiRef.current.wheelZoom) applyFontSize(uiRef.current.fontSize + delta) }}
-                                onHide={() => setDockOpen(false)}
-                                sessions={termTabs.map(t => ({id: t.id, kind: t.kind, title: t.title, exited: t.exited}))}
-                                activeId={currentTerm}
-                                onOpenLLMSettings={() => setDialog({type: 'llm'})}
-                                onOpenPluginSettings={() => setDialog({type: 'settings', tab: 'plugins'})}
-                                notify={setToast}/>
+                {(pluginsOn || sysmonOn) && (
+                    <aside className="dock" style={{display: rightRailVisible ? 'flex' : 'none', width: dockWidth}}>
+                        <div className="resize-handle left" title={t('resize.tip')}
+                             onMouseDown={startDockResize}
+                             onDoubleClick={() => {
+                                 setDockWidth(DEFAULT_DOCK_WIDTH)
+                                 persistUI({...uiRef.current, dockWidth: DEFAULT_DOCK_WIDTH})
+                             }}/>
+                        {sysmonOn && (
+                            <SysMonPanel sessionId={focusedSSHSession} visible={showSysmonPanel}
+                                         styleMode={sysmonStyle}
+                                         onToggleStyle={() => updateSysmonStyle(sysmonStyle === 'rings' ? 'cards' : 'rings')}
+                                         onHide={() => setSysmonOpen(false)}/>
+                        )}
+                        {pluginsOn && (
+                            <PluginDock plugins={activePlugins} visible={showPluginsPanel} fontSize={fontSize} lang={lang} theme={theme} width={dockWidth}
+                                        onResize={setDockWidth}
+                                        onResizeEnd={w => persistUI({...uiRef.current, dockWidth: w})}
+                                        onResetWidth={() => {
+                                            setDockWidth(DEFAULT_DOCK_WIDTH)
+                                            persistUI({...uiRef.current, dockWidth: DEFAULT_DOCK_WIDTH})
+                                        }}
+                                        onWheelZoom={delta => { if (uiRef.current.wheelZoom) applyFontSize(uiRef.current.fontSize + delta) }}
+                                        onHide={() => setDockOpen(false)}
+                                        sessions={termTabs.map(t => ({id: t.id, kind: t.kind, title: t.title, exited: t.exited}))}
+                                        activeId={currentTerm}
+                                        onOpenLLMSettings={() => setDialog({type: 'llm'})}
+                                        onOpenPluginSettings={() => setDialog({type: 'settings', tab: 'plugins'})}
+                                        notify={setToast}/>
+                        )}
+                    </aside>
                 )}
             </div>
 
