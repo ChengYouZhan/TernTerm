@@ -23,7 +23,9 @@ type Auto struct {
 
 func NewAuto(vaultPath string, keychain Store) *Auto {
 	a := &Auto{vault: NewVault(vaultPath)}
-	if os.Getenv("TERNTERM_SECRETS") != "vault" && probe(keychain) {
+	// keychainAvailable comes first: on macOS the probe itself would pop up
+	// a dialog when the user has no keychain (see keychain_darwin.go).
+	if os.Getenv("TERNTERM_SECRETS") != "vault" && keychainAvailable() && probe(keychain) {
 		a.Store = keychain
 	} else {
 		log.Printf("secrets: OS keychain not available, using master-password vault %s", vaultPath)
