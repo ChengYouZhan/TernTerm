@@ -109,7 +109,9 @@ function draftToRule(d: Draft): trigger.Rule {
     } as trigger.Rule
 }
 
-export default function TriggersPanel({enabled, onOpenModules}: { enabled: boolean, onOpenModules: () => void }) {
+export default function TriggersPanel({enabled, compact = false, onOpenModules}: {
+    enabled: boolean, compact?: boolean, onOpenModules: () => void
+}) {
     const {t} = useI18n()
     const [rules, setRules] = useState<trigger.Rule[]>([])
     const [editing, setEditing] = useState<Draft | null>(null)
@@ -170,7 +172,7 @@ export default function TriggersPanel({enabled, onOpenModules}: { enabled: boole
             set({kinds: editing.kinds.includes(k) ? editing.kinds.filter(x => x !== k) : [...editing.kinds, k]})
         }
         return (
-            <div className="settings-section trigger-editor">
+            <div className={'settings-section trigger-editor' + (compact ? ' compact' : '')}>
                 <h4>{editing.id ? t('triggers.edit') : t('triggers.new')}</h4>
                 <label className="row">
                     <span>{t('triggers.name')}</span>
@@ -269,7 +271,7 @@ export default function TriggersPanel({enabled, onOpenModules}: { enabled: boole
     }
 
     return (
-        <div className="settings-section">
+        <div className={'settings-section' + (compact ? ' compact' : '')}>
             <div className="trigger-header">
                 <div className="hint">{t('triggers.hint')}</div>
                 <button className="primary" onClick={() => setEditing(emptyDraft())}>{t('triggers.add')}</button>

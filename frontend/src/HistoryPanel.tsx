@@ -80,8 +80,8 @@ export default function HistoryPanel({machine, onType}: Props) {
                                         onClick={ev => { ev.stopPropagation(); act(HistorySetFavorite(machine!, e.cmd, !e.fav)) }}>
                                     {e.fav ? '★' : '☆'}
                                 </button>
-                                {!!e.fav && e.fav <= 9 && <span className="history-key" title={`Ctrl+${e.fav}`}>{e.fav}</span>}
                                 <span className="history-cmd">{e.cmd}</span>
+                                {!!e.fav && e.fav <= 9 && <span className="history-shortcut">Ctrl+{e.fav}</span>}
                                 <button className="history-del" title={t('history.delete')}
                                         onClick={ev => { ev.stopPropagation(); act(HistoryDelete(machine!, e.cmd)) }}>×</button>
                             </div>

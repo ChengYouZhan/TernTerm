@@ -126,6 +126,8 @@ export default function TerminalView({
     const [caseSens, setCaseSens] = useState(false)
     const [regex, setRegex] = useState(false)
     const [menu, setMenu] = useState<{ x: number, y: number } | null>(null)
+    const [pasteDraft, setPasteDraft] = useState<string | null>(null)
+    const pasteRef = useRef<HTMLTextAreaElement>(null)
 
     // Received bytes go through a formatter (timestamps, hex dump). Serial
     // tabs keep the last 1 MB so switching Text/Hex can redraw what came in.
@@ -174,16 +176,48 @@ export default function TerminalView({
         return true
     }, [])
 
+    const sendPastedText = useCallback((text: string) => {
+        if (!text) return
+        const normalized = text.replace(/\r?\n/g, '\r')
+        if (localEcho) termRef.current?.write(normalized.replace(/\r/g, '\r\n'))
+        TermWrite(id, normalized).catch(() => {})
+        emitTerminalInput(id, normalized)
+        termRef.current?.focus()
+    }, [id, localEcho])
+
+    const openPasteEditor = useCallback((text: string) => {
+        setPasteDraft(text.replace(/\r\n/g, '\n').replace(/\r/g, '\n'))
+        requestAnimationFrame(() => {
+            const el = pasteRef.current
+            if (el) {
+                el.focus()
+                el.selectionStart = el.selectionEnd = el.value.length
+            }
+        })
+    }, [])
+
     const pasteClipboard = useCallback(() => {
         navigator.clipboard.readText().then(text => {
             if (!text) return
-            const normalized = text.replace(/\r?\n/g, '\r')
-            if (localEcho) termRef.current?.write(normalized.replace(/\r/g, '\r\n'))
-            TermWrite(id, normalized).catch(() => {})
-            emitTerminalInput(id, normalized)
-            termRef.current?.focus()
+            if (text.includes('\n') || text.includes('\r')) {
+                openPasteEditor(text)
+                return
+            }
+            sendPastedText(text)
         }).catch(() => {})
-    }, [id, localEcho])
+    }, [openPasteEditor, sendPastedText])
+
+    const confirmPaste = useCallback(() => {
+        if (pasteDraft === null) return
+        const text = pasteDraft
+        setPasteDraft(null)
+        sendPastedText(text)
+    }, [pasteDraft, sendPastedText])
+
+    const cancelPaste = useCallback(() => {
+        setPasteDraft(null)
+        termRef.current?.focus()
+    }, [])
 
     const openSearch = useCallback(() => {
         setSearchOpen(true)
@@ -530,7 +564,16 @@ export default function TerminalView({
                  setMenu({x: e.clientX, y: e.clientY})
              }}
              style={{...style, display: visible ? 'block' : 'none', '--term-fs': `${fontSize}px`} as CSSProperties}>
-            <div className="term-host" ref={host} style={{
+            <div className="term-host" ref={host}
+                 onPasteCapture={e => {
+                     const text = e.clipboardData?.getData('text')
+                     if (text && (text.includes('\n') || text.includes('\r'))) {
+                         e.preventDefault()
+                         e.stopPropagation()
+                         openPasteEditor(text)
+                     }
+                 }}
+                 style={{
                 bottom: isSerial ? 'var(--serial-bar-h)' : undefined,
                 // "12:34:56.789" at the gutter's 0.85em monospace, plus a gap.
                 paddingLeft: gutter ? Math.round(fontSize * 0.85 * 0.62 * 12) + 18 : undefined,
@@ -547,6 +590,49 @@ export default function TerminalView({
                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); sendHex() } }}/>
                     <button onClick={sendHex} disabled={!hexInput.trim()}>{t('serial.sendHex')}</button>
                     {hexErr && <span className="serial-err">{hexErr}</span>}
+                </div>
+            )}
+            {pasteDraft !== null && (
+                <div className={'term-paste-editor ' + theme}
+                     style={{bottom: isSerial ? 'calc(var(--serial-bar-h) + 10px)' : '10px'}}
+                     onMouseDown={e => e.stopPropagation()}
+                     onContextMenu={e => e.stopPropagation()}>
+                    <div className="term-paste-head">
+                        <span className="term-paste-badge">{t('term.pasteEditMode')}</span>
+                        <span className="term-paste-meta">
+                            {t('term.pasteLines', {count: pasteDraft.split('\n').length})}
+                        </span>
+                        <span className="grow"/>
+                        <button type="button" onClick={cancelPaste}>{t('triggers.cancel')} (Esc)</button>
+                        <button type="button" className="primary" onClick={confirmPaste}>
+                            {t('term.pasteSend')} (Ctrl+Enter)
+                        </button>
+                    </div>
+                    <textarea
+                        ref={pasteRef}
+                        className="term-paste-area"
+                        spellCheck={false}
+                        style={{fontSize: `${fontSize}px`}}
+                        rows={Math.min(12, Math.max(3, pasteDraft.split('\n').length))}
+                        value={pasteDraft}
+                        onChange={e => setPasteDraft(e.target.value)}
+                        onKeyDown={e => {
+                            if (e.key === 'Escape') {
+                                e.preventDefault()
+                                cancelPaste()
+                            } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                                e.preventDefault()
+                                confirmPaste()
+                            } else if (e.key === 'Tab') {
+                                e.preventDefault()
+                                const el = e.currentTarget
+                                const s = el.selectionStart, end = el.selectionEnd
+                                const next = pasteDraft.slice(0, s) + '  ' + pasteDraft.slice(end)
+                                setPasteDraft(next)
+                                requestAnimationFrame(() => { el.selectionStart = el.selectionEnd = s + 2 })
+                            }
+                        }}
+                    />
                 </div>
             )}
             {searchOpen && (

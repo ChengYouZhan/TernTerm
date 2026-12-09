@@ -5,6 +5,7 @@ import EditorTab, {EditorAction} from './EditorTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import TunnelPanel from './TunnelPanel'
+import TriggersPanel, {TriggerHitEvent} from './TriggersPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
 import {getShell} from './shellstate'
@@ -21,7 +22,6 @@ import {
 } from '../wailsjs/go/main/App'
 import {EventsOn, OnFileDrop, OnFileDropOff} from '../wailsjs/runtime/runtime'
 import {config, device, module, plugin, sshfwd} from '../wailsjs/go/models'
-import {TriggerHitEvent} from './TriggersPanel'
 
 const DEFAULT_DOCK_WIDTH = 380
 const DEFAULT_SIDEBAR_WIDTH = 280
@@ -76,7 +76,7 @@ export default function App() {
     const [devices, setDevices] = useState<device.Device[]>([])
     const [busySerial, setBusySerial] = useState<string[]>([])
     const [tunnels, setTunnels] = useState<sshfwd.TunnelStatus[]>([])
-    const [sshSideMode, setSSHSideMode] = useState<'files' | 'tunnels'>('files')
+    const [sideMode, setSideMode] = useState<'main' | 'tunnels' | 'triggers'>('main')
     const [pausedTriggers, setPausedTriggers] = useState<string[]>([])
     const [toastTabId, setToastTabId] = useState<string | null>(null)
     const [modules, setModules] = useState<module.Info[]>([])
@@ -460,9 +460,16 @@ export default function App() {
         return id && tabs.some(x => x.id === id && x.kind === 'ssh' && !x.exited) ? id : null
     })()
     const fwdOn = enabled('sshfwd')
-    const showSSHTunnels = !!focusedSSHSession && fwdOn && (!shownPanel || sshSideMode === 'tunnels')
-    const showSideTabs = !!focusedSSHSession && !!shownPanel && fwdOn
-    const showHomePane = !shownPanel && !showSSHTunnels
+    const triggersOn = enabled('trigger')
+    const canTunnels = !!focusedSSHSession && fwdOn
+    const effectiveSideMode: 'main' | 'tunnels' | 'triggers' =
+        sideMode === 'tunnels' && !canTunnels ? 'main' :
+        sideMode === 'triggers' && !triggersOn ? 'main' :
+        sideMode
+    const showSSHTunnels = canTunnels && effectiveSideMode === 'tunnels'
+    const showTriggers = triggersOn && effectiveSideMode === 'triggers'
+    const showHomePane = !shownPanel && !showSSHTunnels && !showTriggers
+    const showSideTabs = canTunnels || triggersOn
     const focusedTunnelCount = focusedSSHSession ? tunnels.filter(x => x.sessionId === focusedSSHSession).length : 0
 
     const markSerialBusy = useCallback((portId: string, busy: boolean) => {
@@ -601,27 +608,44 @@ export default function App() {
                 onZoomOut={() => applyFontSize(fontSize - 1)}
                 onZoomReset={() => applyFontSize(DEFAULT_FONT_SIZE)}
                 onOpenSettings={tab => setDialog({type: 'settings', tab})}
+                onOpenTriggers={() => { if (triggersOn) setSideMode('triggers'); else setDialog({type: 'settings', tab: 'modules'}) }}
             />
 
             <div className="layout">
                 <aside className="sidebar" style={{width: sidebarWidth}}>
                     {showSideTabs && (
                         <div className="sidebar-mode-tabs">
-                            <button className={sshSideMode === 'files' ? 'active' : ''}
-                                    onClick={() => setSSHSideMode('files')}>{t('side.files')}</button>
-                            <button className={sshSideMode === 'tunnels' ? 'active' : ''}
-                                    onClick={() => setSSHSideMode('tunnels')}>
-                                {t('side.tunnels')} {focusedTunnelCount > 0 && <span className="count">{focusedTunnelCount}</span>}
+                            <button className={effectiveSideMode === 'main' ? 'active' : ''}
+                                    onClick={() => setSideMode('main')}>
+                                {shownPanel ? t('side.files') : t('home.tab')}
                             </button>
+                            {canTunnels && (
+                                <button className={effectiveSideMode === 'tunnels' ? 'active' : ''}
+                                        onClick={() => setSideMode('tunnels')}>
+                                    {t('side.tunnels')} {focusedTunnelCount > 0 && <span className="count">{focusedTunnelCount}</span>}
+                                </button>
+                            )}
+                            {triggersOn && (
+                                <button className={effectiveSideMode === 'triggers' ? 'active' : ''}
+                                        onClick={() => setSideMode('triggers')}>
+                                    {t('settings.tab.triggers')}
+                                </button>
+                            )}
                         </div>
                     )}
                     {[...panels].map(([fsId, title]) => (
                         <FilePanel key={fsId} fsId={fsId} title={title} terminalId={panelTerm(fsId)}
-                                   visible={shownPanel === fsId && !showSSHTunnels} onEdit={openEditor}/>
+                                   visible={shownPanel === fsId && effectiveSideMode === 'main'} onEdit={openEditor}/>
                     ))}
-                    {focusedSSHSession && fwdOn && (
-                        <TunnelPanel sessionId={focusedSSHSession} tunnels={tunnels}
+                    {canTunnels && (
+                        <TunnelPanel sessionId={focusedSSHSession!} tunnels={tunnels}
                                      visible={showSSHTunnels} onNotify={setToast}/>
+                    )}
+                    {triggersOn && (
+                        <div className="trigger-sidebar-pane" style={{display: showTriggers ? 'flex' : 'none'}}>
+                            <TriggersPanel enabled={triggersOn} compact
+                                           onOpenModules={() => setDialog({type: 'settings', tab: 'modules'})}/>
+                        </div>
                     )}
 
                     <div className="home-pane" style={{display: showHomePane ? 'flex' : 'none'}}>
@@ -850,7 +874,6 @@ export default function App() {
                     modules={modules}
                     plugins={plugins}
                     pluginsEnabled={pluginsOn}
-                    triggersEnabled={enabled('trigger')}
                     onFontSizeChange={applyFontSize}
                     onThemeChange={applyTheme}
                     onWheelZoomChange={updateWheelZoom}
