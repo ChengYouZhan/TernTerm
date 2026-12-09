@@ -261,6 +261,10 @@ export function ADBDialog({dev, onOpen, onClose}: {
 
 // ---------------- SSH ----------------
 
+// Host names, user names, paths and commands are not prose: stop macOS
+// (WebKit) from capitalising the first letter or autocorrecting them.
+const NO_AUTOTEXT = {autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false} as const
+
 const CLOUDFLARE_PROXY_CMD = 'cloudflared access ssh --hostname %h'
 
 export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
@@ -440,10 +444,10 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     return (
         <Modal title={profile ? `SSH — ${profile.name}` : 'New SSH session'} onClose={onClose}>
             <form className="form" onSubmit={e => { e.preventDefault(); connect() }}>
-                <Row label="Name"><input value={name} onChange={e => setName(e.target.value)} placeholder={host.trim() || 'optional (defaults to host)'}/></Row>
-                <Row label="Host"><input autoFocus={!profile} value={host} onChange={e => setHost(e.target.value)} placeholder="192.168.1.10"/></Row>
+                <Row label="Name"><input {...NO_AUTOTEXT} value={name} onChange={e => setName(e.target.value)} placeholder={host.trim() || 'optional (defaults to host)'}/></Row>
+                <Row label="Host"><input {...NO_AUTOTEXT} autoFocus={!profile} value={host} onChange={e => setHost(e.target.value)} placeholder="192.168.1.10"/></Row>
                 <Row label="Port"><input type="number" value={port} onChange={e => setPort(+e.target.value)}/></Row>
-                <Row label="User"><input value={user} onChange={e => setUser(e.target.value)} placeholder="root"/></Row>
+                <Row label="User"><input {...NO_AUTOTEXT} value={user} onChange={e => setUser(e.target.value)} placeholder="root"/></Row>
                 <Row label="Auth">
                     <select value={auth} onChange={e => setAuth(e.target.value)}>
                         <option value="password">Password</option>
@@ -457,7 +461,7 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
                                placeholder={hasSaved && remember ? 'Saved — leave blank to use it' : ''}/>
                     </Row>
                 ) : (<>
-                    <Row label="Key file"><input value={keyPath} onChange={e => setKeyPath(e.target.value)} placeholder="default: ~/.ssh/id_ed25519, id_rsa"/></Row>
+                    <Row label="Key file"><input {...NO_AUTOTEXT} value={keyPath} onChange={e => setKeyPath(e.target.value)} placeholder="default: ~/.ssh/id_ed25519, id_rsa"/></Row>
                     <Row label="Passphrase"><input type="password" value={passphrase} onChange={e => setPassphrase(e.target.value)} placeholder="if the key has one"/></Row>
                 </>)}
                 <Row label={t('ssh.proxy')}>
@@ -470,7 +474,7 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
                 {proxyMode === 'cloudflare' && <div className="hint">{t('ssh.proxyCFHint')}</div>}
                 {proxyMode === 'custom' && (<>
                     <Row label={t('ssh.proxyCmd')}>
-                        <input value={proxyCmd} onChange={e => setProxyCmd(e.target.value)} spellCheck={false}
+                        <input {...NO_AUTOTEXT} value={proxyCmd} onChange={e => setProxyCmd(e.target.value)}
                                placeholder="cloudflared access ssh --hostname %h"/>
                     </Row>
                     <div className="hint">{t('ssh.proxyCustomHint')}</div>
@@ -508,7 +512,7 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
                                 <input type="number" placeholder={t('fwd.bindPort')} value={newFwdBind}
                                        onChange={e => setNewFwdBind(e.target.value)} min={1} max={65535}/>
                                 {newFwdKind !== 'dynamic' && (<>
-                                    <input placeholder="127.0.0.1" value={newFwdTargetHost}
+                                    <input {...NO_AUTOTEXT} placeholder="127.0.0.1" value={newFwdTargetHost}
                                            onChange={e => setNewFwdTargetHost(e.target.value)}/>
                                     <input type="number" placeholder={t('fwd.targetPort')} value={newFwdTargetPort}
                                            onChange={e => setNewFwdTargetPort(e.target.value)} min={1} max={65535}/>
