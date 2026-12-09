@@ -21,7 +21,7 @@ Stack: **Go + [Wails v2](https://wails.io)** (backend), **React + TypeScript + x
 
 ## Download
 
-**[Download Ternterm 1.0.0 for Windows (x64)](https://github.com/ChengYouZhan/TernTerm/releases/download/v1.0.0/Ternterm-1.0.0-windows-amd64.zip)**
+**[Download Ternterm 1.1.0 for Windows (x64)](https://github.com/ChengYouZhan/TernTerm/releases/download/v1.1.0/Ternterm-1.1.0-windows-amd64.zip)**
 · [All releases](https://github.com/ChengYouZhan/TernTerm/releases)
 
 Unzip and run `ternterm.exe` (Windows 10/11; needs the WebView2 runtime, which Windows 11 already has).
