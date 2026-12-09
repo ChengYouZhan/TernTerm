@@ -58,6 +58,10 @@ export function ADBWriteText(arg1, arg2, arg3) {
   return window['go']['main']['App']['ADBWriteText'](arg1, arg2, arg3);
 }
 
+export function CheckSerialPort(arg1) {
+  return window['go']['main']['App']['CheckSerialPort'](arg1);
+}
+
 export function DeleteSSHProfile(arg1) {
   return window['go']['main']['App']['DeleteSSHProfile'](arg1);
 }
@@ -266,12 +270,20 @@ export function SaveSSHProfile(arg1, arg2, arg3) {
   return window['go']['main']['App']['SaveSSHProfile'](arg1, arg2, arg3);
 }
 
+export function SaveSerialPreset(arg1, arg2) {
+  return window['go']['main']['App']['SaveSerialPreset'](arg1, arg2);
+}
+
 export function SecretsStatus() {
   return window['go']['main']['App']['SecretsStatus']();
 }
 
 export function SerialDefaults(arg1) {
   return window['go']['main']['App']['SerialDefaults'](arg1);
+}
+
+export function SerialPreset(arg1) {
+  return window['go']['main']['App']['SerialPreset'](arg1);
 }
 
 export function SetLLMSettings(arg1, arg2, arg3) {

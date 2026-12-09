@@ -103,6 +103,34 @@ export namespace config {
 		    return a;
 		}
 	}
+	export class SerialPreset {
+	    baud: number;
+	    dataBits: number;
+	    parity: string;
+	    stopBits: string;
+	    enter: string;
+	    dtr: boolean;
+	    rts: boolean;
+	    localEcho?: boolean;
+	    reconnect: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new SerialPreset(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.baud = source["baud"];
+	        this.dataBits = source["dataBits"];
+	        this.parity = source["parity"];
+	        this.stopBits = source["stopBits"];
+	        this.enter = source["enter"];
+	        this.dtr = source["dtr"];
+	        this.rts = source["rts"];
+	        this.localEcho = source["localEcho"];
+	        this.reconnect = source["reconnect"];
+	    }
+	}
 	export class UIConfig {
 	    fontSize?: number;
 	    dockWidth?: number;
@@ -405,6 +433,20 @@ export namespace serialconsole {
 	        this.dtr = source["dtr"];
 	        this.rts = source["rts"];
 	        this.reconnect = source["reconnect"];
+	    }
+	}
+	export class PortStatus {
+	    status: string;
+	    detail?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new PortStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.detail = source["detail"];
 	    }
 	}
 

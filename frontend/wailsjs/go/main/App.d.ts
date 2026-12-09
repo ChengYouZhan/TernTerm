@@ -3,6 +3,7 @@
 import {adb} from '../models';
 import {textfile} from '../models';
 import {xfer} from '../models';
+import {serialconsole} from '../models';
 import {plugin} from '../models';
 import {history} from '../models';
 import {llm} from '../models';
@@ -10,7 +11,6 @@ import {device} from '../models';
 import {module} from '../models';
 import {config} from '../models';
 import {terminal} from '../models';
-import {serialconsole} from '../models';
 import {jsontext} from '../models';
 import {sftpfs} from '../models';
 import {sshterm} from '../models';
@@ -45,6 +45,8 @@ export function ADBUpload(arg1:string,arg2:Array<string>,arg3:string):Promise<Ar
 export function ADBUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function ADBWriteText(arg1:string,arg2:textfile.TextFile,arg3:boolean):Promise<textfile.TextFile>;
+
+export function CheckSerialPort(arg1:string):Promise<serialconsole.PortStatus>;
 
 export function DeleteSSHProfile(arg1:string):Promise<void>;
 
@@ -150,9 +152,13 @@ export function SSHForwardRemove(arg1:string):Promise<void>;
 
 export function SaveSSHProfile(arg1:config.SSHProfile,arg2:string,arg3:boolean):Promise<config.SSHProfile>;
 
+export function SaveSerialPreset(arg1:string,arg2:config.SerialPreset):Promise<void>;
+
 export function SecretsStatus():Promise<secrets.Status>;
 
 export function SerialDefaults(arg1:string):Promise<serialconsole.Options>;
+
+export function SerialPreset(arg1:string):Promise<config.SerialPreset>;
 
 export function SetLLMSettings(arg1:llm.Settings,arg2:string,arg3:boolean):Promise<void>;
 

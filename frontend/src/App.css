@@ -1469,3 +1469,88 @@ button.link:hover { text-decoration: underline; }
     font-size: 0.82rem;
     user-select: text;
 }
+
+/* ---------- Serial pre-check & baud ComboBox ---------- */
+
+.serial-probe {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    font-size: 0.857rem;
+}
+.serial-probe.busy, .serial-probe.missing {
+    border-color: rgba(210, 153, 34, .45);
+    background: rgba(210, 153, 34, .1);
+    color: var(--warn-dot);
+}
+.serial-probe.open_here {
+    border-color: rgba(88, 166, 255, .4);
+    background: rgba(88, 166, 255, .1);
+    color: var(--accent);
+}
+.serial-recheck {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: inherit;
+    padding: 1px 6px;
+    cursor: pointer;
+    font: inherit;
+}
+.serial-recheck:hover:not(:disabled) { background: var(--hover); }
+
+.combobox {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+}
+.combobox input {
+    flex: 1;
+    min-width: 0;
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+}
+.combobox-btn {
+    padding: 0 9px;
+    background: var(--bg);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-left: none;
+    border-radius: 0 4px 4px 0;
+    cursor: pointer;
+    font: inherit;
+}
+.combobox-btn:hover { color: var(--fg); background: var(--hover); }
+.combobox-menu {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 2px);
+    max-height: 220px;
+    overflow-y: auto;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    box-shadow: 0 10px 26px rgba(0, 0, 0, .45);
+    z-index: 40;
+    padding: 3px 0;
+    display: flex;
+    flex-direction: column;
+}
+.combobox-item {
+    text-align: left;
+    background: none;
+    border: none;
+    color: var(--fg);
+    padding: 5px 10px;
+    font: inherit;
+    font-size: 0.857rem;
+    cursor: pointer;
+}
+.combobox-item:hover { background: var(--hover); }
+.combobox-item.active { color: var(--accent); font-weight: 600; background: var(--bg); }

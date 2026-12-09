@@ -21,6 +21,8 @@ type Config struct {
 	Shell string `json:"shell,omitempty"`
 	// SSH holds saved SSH connections. Passwords are never stored here.
 	SSH []SSHProfile `json:"ssh,omitempty"`
+	// Serial holds remembered serial port settings keyed by device ID (or "_last").
+	Serial map[string]SerialPreset `json:"serial,omitempty"`
 	// Plugins holds each plugin's on/off state and the permissions the user
 	// granted it. Plugins missing from the map are off.
 	Plugins map[string]PluginState `json:"plugins,omitempty"`
@@ -60,6 +62,18 @@ type LLMConfig struct {
 	Model   string `json:"model"`
 	// Think controls reasoning effort for reasoning models: "" (auto), "off", "low", "medium", "high".
 	Think string `json:"think,omitempty"`
+}
+
+type SerialPreset struct {
+	Baud      int    `json:"baud"`
+	DataBits  int    `json:"dataBits"`
+	Parity    string `json:"parity"`
+	StopBits  string `json:"stopBits"`
+	Enter     string `json:"enter"`
+	DTR       bool   `json:"dtr"`
+	RTS       bool   `json:"rts"`
+	LocalEcho bool   `json:"localEcho,omitempty"`
+	Reconnect bool   `json:"reconnect"`
 }
 
 type ForwardRule struct {
@@ -185,6 +199,39 @@ func (s *Store) DeleteSSHProfile(id string) error {
 		}
 	}
 	s.cfg.SSH = out
+	return s.saveLocked()
+}
+
+// SerialPreset returns the saved preset for key, falling back to "_last".
+func (s *Store) SerialPreset(key string) (SerialPreset, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.Serial == nil {
+		return SerialPreset{}, false
+	}
+	if key != "" {
+		if p, ok := s.cfg.Serial[key]; ok {
+			return p, true
+		}
+	}
+	if p, ok := s.cfg.Serial["_last"]; ok {
+		return p, true
+	}
+	return SerialPreset{}, false
+}
+
+// SaveSerialPreset stores the settings for key and updates "_last" as the
+// default for newly seen ports.
+func (s *Store) SaveSerialPreset(key string, p SerialPreset) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.Serial == nil {
+		s.cfg.Serial = map[string]SerialPreset{}
+	}
+	if key != "" {
+		s.cfg.Serial[key] = p
+	}
+	s.cfg.Serial["_last"] = p
 	return s.saveLocked()
 }
 

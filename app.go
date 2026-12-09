@@ -144,6 +144,20 @@ func (a *App) TriggerIsPaused(sessionID string) bool {
 
 func (a *App) SerialDefaults(port string) serialconsole.Options { return serialconsole.Defaults(port) }
 
+func (a *App) CheckSerialPort(port string) serialconsole.PortStatus { return a.serial.CheckPort(port) }
+
+func (a *App) SerialPreset(key string) *config.SerialPreset {
+	p, ok := a.store.SerialPreset(key)
+	if !ok {
+		return nil
+	}
+	return &p
+}
+
+func (a *App) SaveSerialPreset(key string, p config.SerialPreset) error {
+	return a.store.SaveSerialPreset(key, p)
+}
+
 func (a *App) OpenSerial(o serialconsole.Options) (terminal.Info, error) { return a.serial.Open(o) }
 
 // --- adb ---

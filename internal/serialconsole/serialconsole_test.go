@@ -4,6 +4,10 @@ import (
 	"testing"
 
 	"go.bug.st/serial"
+
+	"ternterm/internal/device"
+	"ternterm/internal/events"
+	"ternterm/internal/terminal"
 )
 
 func TestModeMapping(t *testing.T) {
@@ -31,5 +35,28 @@ func TestEnterSeq(t *testing.T) {
 		if got := enterSeq(in); got != want {
 			t.Errorf("enterSeq(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestCheckPortOpenHereAndLoopback(t *testing.T) {
+	terms := terminal.NewManager(events.Nop{})
+	reg := device.NewRegistry(events.Nop{})
+	m := New(reg, terms)
+	m.addLoopback()
+
+	if st := m.CheckPort("LOOP0"); st.Status != "available" {
+		t.Fatalf("expected LOOP0 available, got %+v", st)
+	}
+	m.mu.Lock()
+	m.on = true
+	m.mu.Unlock()
+	info, err := m.Open(Defaults("LOOP0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer terms.Close(info.ID)
+
+	if st := m.CheckPort("LOOP0"); st.Status != "open_here" {
+		t.Fatalf("expected LOOP0 open_here, got %+v", st)
 	}
 }

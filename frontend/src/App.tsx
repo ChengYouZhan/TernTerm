@@ -465,8 +465,8 @@ export default function App() {
     const showHomePane = !shownPanel && !showSSHTunnels
     const focusedTunnelCount = focusedSSHSession ? tunnels.filter(x => x.sessionId === focusedSSHSession).length : 0
 
-    const markSerialBusy = useCallback((portId: string) => {
-        setBusySerial(prev => prev.includes(portId) ? prev : [...prev, portId])
+    const markSerialBusy = useCallback((portId: string, busy: boolean) => {
+        setBusySerial(prev => busy ? (prev.includes(portId) ? prev : [...prev, portId]) : prev.filter(id => id !== portId))
     }, [])
 
     // Clicking an active status pill focuses one of that device/profile's live

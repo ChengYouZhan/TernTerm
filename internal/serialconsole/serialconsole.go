@@ -36,8 +36,31 @@ type Options struct {
 	Reconnect bool `json:"reconnect"`
 }
 
+// PortStatus reports whether a serial port is free or already in use before
+// attempting to open it.
+type PortStatus struct {
+	Status string `json:"status"` // available | open_here | busy | missing
+	Detail string `json:"detail,omitempty"`
+}
+
 func Defaults(port string) Options {
 	return Options{Port: port, Baud: 115200, DataBits: 8, Parity: "none", StopBits: "1", Enter: "cr", DTR: true, RTS: true, Reconnect: true}
+}
+
+// CheckPort reports whether port is already open in Ternterm or held by another
+// application, without changing serial line settings.
+func (m *Module) CheckPort(port string) PortStatus {
+	if port == "" {
+		return PortStatus{Status: "missing"}
+	}
+	// Check if Ternterm itself already holds an active session on this port.
+	prefix := port + " @ "
+	for _, s := range m.terms.List() {
+		if s.Kind == Kind && strings.HasPrefix(s.Title, prefix) {
+			return PortStatus{Status: "open_here", Detail: "Already open in Ternterm"}
+		}
+	}
+	return probePortBusy(port)
 }
 
 // opener opens a serial port; tests replace serial.Open with a fake.

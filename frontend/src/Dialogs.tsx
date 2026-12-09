@@ -1,6 +1,7 @@
-import {ReactNode, useEffect, useState} from 'react'
+import {ReactNode, useCallback, useEffect, useRef, useState} from 'react'
 import {
-    OpenADBShell, OpenSerial, SaveSSHProfile, SecretsStatus, SerialDefaults, SSHConnect, SSHForwardAdd, UnlockSecrets,
+    CheckSerialPort, OpenADBShell, OpenSerial, SaveSerialPreset, SaveSSHProfile, SecretsStatus,
+    SerialDefaults, SerialPreset, SSHConnect, SSHForwardAdd, UnlockSecrets,
 } from '../wailsjs/go/main/App'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
 import {adbFsId} from './fileApi'
@@ -43,35 +44,131 @@ function isPortBusyError(msg: string): boolean {
 }
 
 export function SerialDialog({dev, onOpen, onBusy, onClose}: {
-    dev: device.Device, onOpen: (o: Opened) => void, onBusy?: (portId: string) => void, onClose: () => void
+    dev: device.Device, onOpen: (o: Opened) => void, onBusy?: (portId: string, busy: boolean) => void, onClose: () => void
 }) {
+    const {t} = useI18n()
     const [o, setO] = useState<serialconsole.Options | null>(null)
     const [echo, setEcho] = useState(false)
     const [err, setErr] = useState('')
     const [busy, setBusy] = useState(false)
-    useEffect(() => { SerialDefaults(dev.id).then(setO) }, [dev.id])
+    const [portStatus, setPortStatus] = useState<serialconsole.PortStatus | null>(null)
+    const [checking, setChecking] = useState(false)
+    const [baudOpen, setBaudOpen] = useState(false)
+    const baudBoxRef = useRef<HTMLDivElement>(null)
+
+    const presetKey = dev.props?.serial ? `serial:${dev.props.serial}` : dev.id
+
+    const runCheck = useCallback(() => {
+        setChecking(true)
+        CheckSerialPort(dev.id).then(st => {
+            setPortStatus(st)
+            onBusy?.(dev.id, st.status === 'busy')
+        }).catch(() => {}).finally(() => setChecking(false))
+    }, [dev.id, onBusy])
+
+    useEffect(() => {
+        let alive = true
+        Promise.all([SerialDefaults(dev.id), SerialPreset(presetKey).catch(() => null)]).then(([def, saved]) => {
+            if (!alive) return
+            if (saved) {
+                setO({
+                    ...def,
+                    baud: saved.baud || def.baud,
+                    dataBits: saved.dataBits || def.dataBits,
+                    parity: saved.parity || def.parity,
+                    stopBits: saved.stopBits || def.stopBits,
+                    enter: saved.enter || def.enter,
+                    dtr: saved.dtr,
+                    rts: saved.rts,
+                    reconnect: saved.reconnect,
+                } as serialconsole.Options)
+                setEcho(!!saved.localEcho)
+            } else {
+                setO(def)
+                setEcho(false)
+            }
+        })
+        runCheck()
+        return () => { alive = false }
+    }, [dev.id, presetKey, runCheck])
+
+    useEffect(() => {
+        if (!baudOpen) return
+        const onDocClick = (e: MouseEvent) => {
+            if (baudBoxRef.current && !baudBoxRef.current.contains(e.target as Node)) {
+                setBaudOpen(false)
+            }
+        }
+        window.addEventListener('mousedown', onDocClick)
+        return () => window.removeEventListener('mousedown', onDocClick)
+    }, [baudOpen])
+
     if (!o) return null
     const set = (patch: Partial<serialconsole.Options>) => setO({...o, ...patch} as serialconsole.Options)
 
     const connect = async () => {
         setBusy(true)
+        setErr('')
+        // Persist user's serial preferences right away so they are remembered next time.
+        SaveSerialPreset(presetKey, {
+            baud: o.baud,
+            dataBits: o.dataBits,
+            parity: o.parity,
+            stopBits: o.stopBits,
+            enter: o.enter,
+            dtr: o.dtr,
+            rts: o.rts,
+            localEcho: echo,
+            reconnect: o.reconnect,
+        } as config.SerialPreset).catch(() => {})
         try {
             onOpen({info: await OpenSerial(o), localEcho: echo, deviceId: dev.id})
         } catch (e) {
             const msg = String(e)
-            if (isPortBusyError(msg)) onBusy?.(dev.id)
+            if (isPortBusyError(msg)) {
+                onBusy?.(dev.id, true)
+                setPortStatus({status: 'busy', detail: msg} as serialconsole.PortStatus)
+            }
             setErr(msg)
         } finally {
             setBusy(false)
         }
     }
 
+    const statusKind = portStatus?.status ?? 'available'
+    const statusLabel =
+        statusKind === 'busy' ? (portStatus?.detail || t('serial.statusBusy')) :
+        statusKind === 'open_here' ? t('serial.statusOpenHere') :
+        statusKind === 'missing' ? t('serial.statusMissing') :
+        t('serial.statusAvailable')
+
     return (
         <Modal title={`Serial — ${dev.name}`} onClose={onClose}>
             <div className="form">
+                <div className={'serial-probe ' + statusKind}>
+                    <span className={'dot ' + (statusKind === 'available' ? 'ok' : 'warn')}/>
+                    <span className="grow">{checking ? t('serial.checking') : statusLabel}</span>
+                    <button type="button" className="serial-recheck" disabled={checking} onClick={runCheck}
+                            title={t('serial.recheck')}>↻</button>
+                </div>
                 <Row label="Baud rate">
-                    <input list="bauds" value={o.baud} onChange={e => set({baud: parseInt(e.target.value) || 0})}/>
-                    <datalist id="bauds">{BAUDS.map(b => <option key={b} value={b}/>)}</datalist>
+                    <div className="combobox" ref={baudBoxRef}>
+                        <input type="number" value={o.baud || ''} onChange={e => set({baud: parseInt(e.target.value, 10) || 0})}
+                               min={1} placeholder="115200"/>
+                        <button type="button" className="combobox-btn" aria-label="Show baud rates"
+                                onClick={() => setBaudOpen(v => !v)}>▾</button>
+                        {baudOpen && (
+                            <div className="combobox-menu">
+                                {BAUDS.map(b => (
+                                    <button type="button" key={b}
+                                            className={'combobox-item' + (o.baud === b ? ' active' : '')}
+                                            onClick={() => { set({baud: b}); setBaudOpen(false) }}>
+                                        {b}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+                    </div>
                 </Row>
                 <Row label="Data bits">
                     <select value={o.dataBits} onChange={e => set({dataBits: +e.target.value})}>
