@@ -144,6 +144,8 @@ export default function MenuBar(p: MenuBarProps) {
                 {label: t('menu.modules'), onClick: () => p.onOpenSettings('modules')},
                 {label: t('menu.triggers'), onClick: () => p.onOpenTriggers()},
                 {label: t('menu.plugins'), onClick: () => p.onOpenSettings('plugins')},
+                {sep: true},
+                {label: t('menu.about'), onClick: () => p.onOpenSettings('about')},
             ],
         },
     ]

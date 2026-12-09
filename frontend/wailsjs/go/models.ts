@@ -793,6 +793,35 @@ export namespace trigger {
 
 }
 
+export namespace version {
+	
+	export class Info {
+	    version: string;
+	    commit?: string;
+	    buildTime?: string;
+	    dirty?: boolean;
+	    goVersion: string;
+	    os: string;
+	    arch: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Info(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.version = source["version"];
+	        this.commit = source["commit"];
+	        this.buildTime = source["buildTime"];
+	        this.dirty = source["dirty"];
+	        this.goVersion = source["goVersion"];
+	        this.os = source["os"];
+	        this.arch = source["arch"];
+	    }
+	}
+
+}
+
 export namespace xfer {
 	
 	export class Transfer {

@@ -3,6 +3,7 @@
 import {adb} from '../models';
 import {textfile} from '../models';
 import {xfer} from '../models';
+import {version} from '../models';
 import {serialconsole} from '../models';
 import {plugin} from '../models';
 import {history} from '../models';
@@ -45,6 +46,8 @@ export function ADBUpload(arg1:string,arg2:Array<string>,arg3:string):Promise<Ar
 export function ADBUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function ADBWriteText(arg1:string,arg2:textfile.TextFile,arg3:boolean):Promise<textfile.TextFile>;
+
+export function AppVersion():Promise<version.Info>;
 
 export function CheckSerialPort(arg1:string):Promise<serialconsole.PortStatus>;
 

@@ -1661,3 +1661,34 @@ button.link:hover { text-decoration: underline; }
     max-height: 45vh;
     user-select: text;
 }
+
+/* ---------- About / Version panel ---------- */
+
+.settings-nav-ver {
+    margin-top: auto;
+    padding: 8px 10px 4px;
+    font-size: 0.786rem;
+    color: var(--muted);
+    font-family: "Cascadia Mono", Consolas, monospace;
+}
+.about-panel { gap: 12px; }
+.about-hero {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.about-name {
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: var(--fg);
+}
+.about-ver {
+    font-size: 0.9rem;
+    color: var(--accent);
+    font-family: "Cascadia Mono", Consolas, monospace;
+}
+.about-actions {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}

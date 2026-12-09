@@ -58,6 +58,10 @@ export function ADBWriteText(arg1, arg2, arg3) {
   return window['go']['main']['App']['ADBWriteText'](arg1, arg2, arg3);
 }
 
+export function AppVersion() {
+  return window['go']['main']['App']['AppVersion']();
+}
+
 export function CheckSerialPort(arg1) {
   return window['go']['main']['App']['CheckSerialPort'](arg1);
 }

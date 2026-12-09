@@ -26,6 +26,7 @@ import (
 	"ternterm/internal/terminal"
 	"ternterm/internal/textfile"
 	"ternterm/internal/trigger"
+	"ternterm/internal/version"
 	"ternterm/internal/xfer"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
@@ -92,6 +93,10 @@ func (a *App) startup(ctx context.Context) {
 func (a *App) shutdown(context.Context) {
 	a.modules.StopAll()
 }
+
+// --- version ---
+
+func (a *App) AppVersion() version.Info { return version.Current() }
 
 // --- terminals ---
 

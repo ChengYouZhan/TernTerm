@@ -1,9 +1,12 @@
 import {useEffect, useState} from 'react'
-import {module, plugin} from '../wailsjs/go/models'
+import {AppVersion} from '../wailsjs/go/main/App'
+import {BrowserOpenURL} from '../wailsjs/runtime/runtime'
+import {module, plugin, version} from '../wailsjs/go/models'
 import {PluginsPanel} from './plugins/PluginSettings'
 import {Lang, LANG_LABELS, useI18n} from './i18n'
+import logo from './assets/logo.svg'
 
-export type SettingsTab = 'appearance' | 'modules' | 'plugins'
+export type SettingsTab = 'appearance' | 'modules' | 'plugins' | 'about'
 
 export const DEFAULT_FONT_SIZE = 14
 export const MIN_FONT_SIZE = 8
@@ -40,8 +43,11 @@ export default function SettingsDialog({
 }: Props) {
     const {lang, setLang, t} = useI18n()
     const [tab, setTab] = useState<SettingsTab>(initialTab)
+    const [ver, setVer] = useState<version.Info | null>(null)
+    const [copied, setCopied] = useState(false)
 
     useEffect(() => { setTab(initialTab) }, [initialTab])
+    useEffect(() => { AppVersion().then(setVer).catch(() => {}) }, [])
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -53,7 +59,22 @@ export default function SettingsDialog({
         {id: 'appearance', label: t('settings.tab.appearance')},
         {id: 'modules', label: t('settings.tab.modules')},
         {id: 'plugins', label: t('settings.tab.plugins')},
+        {id: 'about', label: t('settings.tab.about')},
     ]
+
+    const copyVersion = () => {
+        if (!ver) return
+        const lines = [
+            `Ternterm v${ver.version}`,
+            ver.commit ? `Commit: ${ver.commit}${ver.dirty ? ' (dirty)' : ''}` : '',
+            ver.buildTime ? `Build: ${ver.buildTime}` : '',
+            `Runtime: ${ver.goVersion} (${ver.os}/${ver.arch})`,
+        ].filter(Boolean).join('\n')
+        navigator.clipboard?.writeText(lines).then(() => {
+            setCopied(true)
+            setTimeout(() => setCopied(false), 2000)
+        }).catch(() => {})
+    }
 
     return (
         <div className="backdrop" onMouseDown={onClose}>
@@ -70,6 +91,7 @@ export default function SettingsDialog({
                                 {x.label}
                             </button>
                         ))}
+                        {ver && <div className="settings-nav-ver">v{ver.version}</div>}
                     </nav>
                     <div className="settings-pane">
                         {tab === 'appearance' && (
@@ -164,6 +186,44 @@ export default function SettingsDialog({
                                     </div>
                                 </div>
                             )
+                        )}
+
+                        {tab === 'about' && (
+                            <div className="settings-section about-panel">
+                                <div className="about-hero">
+                                    <img src={logo} alt="Ternterm" width={48} height={48} draggable={false}/>
+                                    <div>
+                                        <div className="about-name">Ternterm</div>
+                                        <div className="about-ver">v{ver?.version ?? '…'}</div>
+                                    </div>
+                                </div>
+                                <div className="hint">{t('about.desc')}</div>
+                                {ver && (
+                                    <table className="props">
+                                        <tbody>
+                                        <tr><td>{t('about.version')}</td><td className="mono">v{ver.version}</td></tr>
+                                        {ver.commit && (
+                                            <tr><td>{t('about.commit')}</td><td className="mono">{ver.commit}{ver.dirty ? ' (modified)' : ''}</td></tr>
+                                        )}
+                                        {ver.buildTime && (
+                                            <tr><td>{t('about.buildTime')}</td><td className="mono">{ver.buildTime}</td></tr>
+                                        )}
+                                        <tr><td>{t('about.runtime')}</td><td className="mono">{ver.goVersion}</td></tr>
+                                        <tr><td>{t('about.platform')}</td><td className="mono">{ver.os} / {ver.arch}</td></tr>
+                                        <tr><td>{t('about.license')}</td><td>Apache-2.0</td></tr>
+                                        </tbody>
+                                    </table>
+                                )}
+                                <div className="about-actions">
+                                    <button className="settings-btn" onClick={copyVersion}>
+                                        {copied ? t('about.copied') : t('about.copy')}
+                                    </button>
+                                    <button className="settings-btn"
+                                            onClick={() => BrowserOpenURL('https://github.com/ChengYouZhan/TernTerm/releases')}>
+                                        {t('about.releases')}
+                                    </button>
+                                </div>
+                            </div>
                         )}
                     </div>
                 </div>
