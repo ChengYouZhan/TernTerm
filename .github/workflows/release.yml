@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Release tag (e.g. v1.1.0)"
         required: true
 
 permissions:
@@ -17,13 +17,13 @@ jobs:
   build-windows:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install Wails CLI
@@ -38,7 +38,7 @@ jobs:
         run: |
           go test ./...
           go vet ./...
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: windows-release
           path: |
@@ -48,13 +48,13 @@ jobs:
   build-linux:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install WebKit2GTK & GTK3
@@ -69,7 +69,7 @@ jobs:
           if [ -z "$TAG" ]; then TAG="${{ github.ref_name }}"; fi
           chmod +x scripts/release.sh
           ./scripts/release.sh "${TAG#v}" --skip-tests
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: linux-release
           path: |
@@ -79,13 +79,13 @@ jobs:
   build-macos:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install Wails CLI
@@ -102,7 +102,7 @@ jobs:
           OUT_ZIP="build/bin/Ternterm-${VER}-macos-universal.zip"
           ditto -c -k --sequesterRsrc --keepParent build/bin/ternterm.app "$OUT_ZIP"
           (cd build/bin && shasum -a 256 "$(basename "$OUT_ZIP")" > "$(basename "$OUT_ZIP").sha256")
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: macos-release
           path: |
@@ -113,7 +113,10 @@ jobs:
     needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
@@ -123,6 +126,11 @@ jobs:
         run: |
           TAG="${{ inputs.tag }}"
           if [ -z "$TAG" ]; then TAG="${{ github.ref_name }}"; fi
+          PREV_TAG="$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)"
+          START_ARGS=()
+          if [ -n "$PREV_TAG" ]; then
+            START_ARGS=(--notes-start-tag "$PREV_TAG")
+          fi
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber --repo "${{ github.repository }}"
           else
@@ -130,5 +138,6 @@ jobs:
               --repo "${{ github.repository }}" \
               --title "Ternterm $TAG" \
               --generate-notes \
+              "${START_ARGS[@]}" \
               --draft
           fi
