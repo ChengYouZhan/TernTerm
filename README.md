@@ -49,9 +49,6 @@ $env:TERNTERM_DEV_SERIAL = '1'   # lists a fake LOOP0 serial port (echo + tick l
 go run ./cmd/genicon   # regenerate icons (build/appicon.png, build/windows/icon.ico, docs/ternterm.svg)
 ```
 
-> Formerly named **FreeXtern**. On first launch, Ternterm automatically copies the legacy `FreeXtern` config
-> folder to `Ternterm`, and migrates saved keychain passwords on first read without deleting old data.
-
 On Linux, install `libgtk-3-dev libwebkit2gtk-4.1-dev` (and build with `-tags webkit2_41`).
 
 ## Architecture

@@ -38,9 +38,6 @@ $env:TERNTERM_DEV_SERIAL = '1'   # 列出假的 LOOP0 序列埠（回顯 + 每�
 go run ./cmd/genicon   # 重新產生圖示（build/appicon.png、build/windows/icon.ico、docs/ternterm.svg）
 ```
 
-> 本專案原名 FreeXtern。第一次啟動 Ternterm 時，會把舊的設定資料夾（`FreeXtern`）複製成 `Ternterm`，
-> 鑰匙圈裡存的密碼也會在第一次讀取時自動搬過去；舊資料不會被刪除。
-
 Linux 另需：`libgtk-3-dev libwebkit2gtk-4.1-dev`（build 時加 `-tags webkit2_41`）。
 
 ## 架構
