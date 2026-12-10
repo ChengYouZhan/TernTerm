@@ -672,11 +672,27 @@ export namespace sysmon {
 	        this.pct = source["pct"];
 	    }
 	}
+	export class TempReading {
+	    label: string;
+	    tempC: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new TempReading(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.label = source["label"];
+	        this.tempC = source["tempC"];
+	    }
+	}
 	export class Snapshot {
 	    hostname: string;
 	    distro?: string;
 	    cpuCores: number;
 	    cpuPct: number;
+	    cpuTemp?: TempReading;
+	    gpuTemp?: TempReading;
 	    memUsed: number;
 	    memTotal: number;
 	    memPct: number;
@@ -697,6 +713,8 @@ export namespace sysmon {
 	        this.distro = source["distro"];
 	        this.cpuCores = source["cpuCores"];
 	        this.cpuPct = source["cpuPct"];
+	        this.cpuTemp = this.convertValues(source["cpuTemp"], TempReading);
+	        this.gpuTemp = this.convertValues(source["gpuTemp"], TempReading);
 	        this.memUsed = source["memUsed"];
 	        this.memTotal = source["memTotal"];
 	        this.memPct = source["memPct"];

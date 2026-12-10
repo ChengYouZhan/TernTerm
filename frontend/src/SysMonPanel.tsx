@@ -1,4 +1,4 @@
-import {useEffect, useId, useRef, useState} from 'react'
+import {type ReactNode, useEffect, useId, useRef, useState} from 'react'
 import {SysMonSample} from '../wailsjs/go/main/App'
 import {sysmon} from '../wailsjs/go/models'
 import {useI18n} from './i18n'
@@ -47,7 +47,37 @@ function toneColor(pct: number, base: string): string {
     return base
 }
 
-function DonutRing({pct, color, label, sub}: { pct: number, color: string, label: string, sub: string }) {
+function tempColor(c: number): string {
+    if (c >= 80) return '#f85149'
+    if (c >= 65) return '#d29922'
+    return '#3fb950'
+}
+
+function TempBadges({cpu, gpu, centered = false}: {
+    cpu?: sysmon.TempReading, gpu?: sysmon.TempReading, centered?: boolean
+}) {
+    if (!cpu && !gpu) return null
+    return (
+        <div className={'sysmon-temps mono' + (centered ? ' centered' : '')}>
+            {cpu && (
+                <span className="sysmon-temp-item" title={`CPU: ${cpu.label} (${cpu.tempC.toFixed(1)}°C)`}>
+                    <span className="sysmon-temp-dot" style={{background: tempColor(cpu.tempC)}}/>
+                    <span style={{color: tempColor(cpu.tempC)}}>{Math.round(cpu.tempC)}°C</span>
+                </span>
+            )}
+            {gpu && (
+                <span className="sysmon-temp-item" title={`GPU: ${gpu.label} (${gpu.tempC.toFixed(1)}°C)`}>
+                    <span className="sysmon-temp-tag">GPU</span>
+                    <span style={{color: tempColor(gpu.tempC)}}>{Math.round(gpu.tempC)}°C</span>
+                </span>
+            )}
+        </div>
+    )
+}
+
+function DonutRing({pct, color, label, sub, extra}: {
+    pct: number, color: string, label: string, sub: string, extra?: ReactNode
+}) {
     const r = 28
     const c = 2 * Math.PI * r
     const clamped = Math.max(0, Math.min(100, pct))
@@ -67,6 +97,7 @@ function DonutRing({pct, color, label, sub}: { pct: number, color: string, label
             </div>
             <div className="sysmon-ring-label">{label}</div>
             <div className="sysmon-ring-sub mono">{sub}</div>
+            {extra}
         </div>
     )
 }
@@ -201,7 +232,7 @@ export default function SysMonPanel({sessionId, visible, styleMode, onToggleStyl
                 <span className="history-title">{t('sysmon.title')}</span>
                 {!open && snap && (
                     <span className="sysmon-summary mono">
-                        CPU {Math.round(snap.cpuPct)}% · RAM {Math.round(snap.memPct)}%
+                        CPU {Math.round(snap.cpuPct)}%{snap.cpuTemp ? ` ${Math.round(snap.cpuTemp.tempC)}°` : ''} · RAM {Math.round(snap.memPct)}%
                     </span>
                 )}
                 {open && snap && (
@@ -237,7 +268,8 @@ export default function SysMonPanel({sessionId, visible, styleMode, onToggleStyl
                             {styleMode === 'rings' ? (
                                 <div className="sysmon-rings-grid">
                                     <DonutRing pct={snap.cpuPct} color="#58a6ff" label="CPU"
-                                               sub={`${snap.cpuCores} cores`}/>
+                                               sub={`${snap.cpuCores} cores`}
+                                               extra={<TempBadges cpu={snap.cpuTemp} gpu={snap.gpuTemp} centered/>}/>
                                     <DonutRing pct={snap.memPct} color="#a371f7" label="RAM"
                                                sub={`${fmtBytes(snap.memUsed)} / ${fmtBytes(snap.memTotal)}`}/>
                                 </div>
@@ -252,6 +284,7 @@ export default function SysMonPanel({sessionId, visible, styleMode, onToggleStyl
                                             </span>
                                         </div>
                                         <AreaSparkline values={cpuArr} max={100} color={toneColor(snap.cpuPct, '#58a6ff')}/>
+                                        <TempBadges cpu={snap.cpuTemp} gpu={snap.gpuTemp}/>
                                     </div>
                                     <div className="sysmon-card">
                                         <div className="sysmon-card-top">

@@ -86,4 +86,64 @@ func TestParseProbeDeltas(t *testing.T) {
 	if s2.NetRxBps != 1000000 || s2.NetTxBps != 200000 {
 		t.Fatalf("Net rx=%.0f tx=%.0f, want 1000000 / 200000", s2.NetRxBps, s2.NetTxBps)
 	}
+	if s2.CPUTemp != nil || s2.GPUTemp != nil {
+		t.Fatalf("expected nil temps when sensors absent, got cpu=%+v gpu=%+v", s2.CPUTemp, s2.GPUTemp)
+	}
+}
+
+func TestParseTemps(t *testing.T) {
+	t.Run("coretemp_package_and_nvidia_multi_gpu", func(t *testing.T) {
+		hwmon := "nvme\tComposite\t38000\n" +
+			"coretemp\tCore 0\t54000\n" +
+			"coretemp\tPackage id 0\t51200\n" +
+			"acpitz\t\t42000\n"
+		thermal := "x86_pkg_temp\t50000\n"
+		gpu := "NVIDIA GeForce RTX 4090, 62\nNVIDIA GeForce RTX 4090, 58\n"
+
+		cpu, g := parseTemps(hwmon, thermal, gpu)
+		if cpu == nil || cpu.TempC != 51.2 || cpu.Label != "coretemp · Package id 0" {
+			t.Fatalf("cpu = %+v, want 51.2 coretemp Package id 0", cpu)
+		}
+		if g == nil || g.TempC != 62.0 || g.Label != "NVIDIA GeForce RTX 4090" {
+			t.Fatalf("gpu = %+v, want 62.0 NVIDIA GeForce RTX 4090", g)
+		}
+	})
+
+	t.Run("amd_k10temp_and_amdgpu", func(t *testing.T) {
+		hwmon := "k10temp\tTctl\t58500\n" +
+			"k10temp\tTccd1\t60000\n" +
+			"amdgpu\tmem\t64000\n" +
+			"amdgpu\tedge\t47300\n"
+
+		cpu, g := parseTemps(hwmon, "", "")
+		if cpu == nil || cpu.TempC != 58.5 {
+			t.Fatalf("cpu = %+v, want 58.5", cpu)
+		}
+		if g == nil || g.TempC != 47.3 || g.Label != "amdgpu · edge" {
+			t.Fatalf("gpu = %+v, want 47.3 amdgpu edge", g)
+		}
+	})
+
+	t.Run("arm_thermal_zone_fallback", func(t *testing.T) {
+		thermal := "cpu-thermal\t49250\ngpu-thermal\t48100\n"
+		cpu, g := parseTemps("", thermal, "")
+		if cpu == nil || cpu.TempC != 49.3 || cpu.Label != "cpu-thermal" {
+			t.Fatalf("cpu = %+v, want 49.3 cpu-thermal", cpu)
+		}
+		if g == nil || g.TempC != 48.1 || g.Label != "gpu-thermal" {
+			t.Fatalf("gpu = %+v, want 48.1 gpu-thermal", g)
+		}
+	})
+
+	t.Run("ignore_bogus_and_non_cpu_sensors", func(t *testing.T) {
+		hwmon := "nvme\tComposite\t41000\n" +
+			"iwlwifi_1\t\t39000\n" +
+			"coretemp\tPackage id 0\t0\n" +
+			"coretemp\tCore 0\t-273000\n" +
+			"coretemp\tCore 1\t255000\n"
+		cpu, g := parseTemps(hwmon, "", "")
+		if cpu != nil || g != nil {
+			t.Fatalf("expected nil temps, got cpu=%+v gpu=%+v", cpu, g)
+		}
+	})
 }

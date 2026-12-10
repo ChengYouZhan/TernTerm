@@ -1799,6 +1799,24 @@ button.link:hover { text-decoration: underline; }
 .sysmon-ring-val span { font-size: 0.7rem; font-weight: 500; color: var(--muted); margin-left: 1px; }
 .sysmon-ring-label { font-size: 0.78rem; font-weight: 600; color: var(--fg); margin-top: 2px; }
 .sysmon-ring-sub { font-size: 0.7rem; color: var(--muted); text-align: center; }
+.sysmon-temps {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-top: 2px;
+}
+.sysmon-temps.centered { justify-content: center; }
+.sysmon-temp-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+.sysmon-temp-dot { width: 5px; height: 5px; border-radius: 50%; flex-shrink: 0; }
+.sysmon-temp-tag { font-size: 0.65rem; color: var(--muted); }
 
 /* Style A: Sparkline Cards */
 .sysmon-cards-grid {

@@ -31,20 +31,27 @@ type DiskInfo struct {
 	Pct       float64 `json:"pct"`
 }
 
+type TempReading struct {
+	Label string  `json:"label"`
+	TempC float64 `json:"tempC"`
+}
+
 type Snapshot struct {
-	Hostname   string     `json:"hostname"`
-	Distro     string     `json:"distro,omitempty"`
-	CPUCores   int        `json:"cpuCores"`
-	CPUPct     float64    `json:"cpuPct"`
-	MemUsed    uint64     `json:"memUsed"`
-	MemTotal   uint64     `json:"memTotal"`
-	MemPct     float64    `json:"memPct"`
-	NetRxBps   float64    `json:"netRxBps"` // bytes/sec
-	NetTxBps   float64    `json:"netTxBps"` // bytes/sec
-	UptimeSec  int64      `json:"uptimeSec"`
-	Users      int        `json:"users"`
-	Disks      []DiskInfo `json:"disks,omitempty"`
-	SampledAt  int64      `json:"sampledAt"` // unix ms
+	Hostname  string       `json:"hostname"`
+	Distro    string       `json:"distro,omitempty"`
+	CPUCores  int          `json:"cpuCores"`
+	CPUPct    float64      `json:"cpuPct"`
+	CPUTemp   *TempReading `json:"cpuTemp,omitempty"`
+	GPUTemp   *TempReading `json:"gpuTemp,omitempty"`
+	MemUsed   uint64       `json:"memUsed"`
+	MemTotal  uint64       `json:"memTotal"`
+	MemPct    float64      `json:"memPct"`
+	NetRxBps  float64      `json:"netRxBps"` // bytes/sec
+	NetTxBps  float64      `json:"netTxBps"` // bytes/sec
+	UptimeSec int64        `json:"uptimeSec"`
+	Users     int          `json:"users"`
+	Disks     []DiskInfo   `json:"disks,omitempty"`
+	SampledAt int64        `json:"sampledAt"` // unix ms
 }
 
 type prevSample struct {
@@ -98,7 +105,7 @@ func (m *Module) ForgetSession(sessionID string) {
 	m.mu.Unlock()
 }
 
-// Single lightweight POSIX shell probe reading /proc + df + who in one exec.
+// Single lightweight POSIX shell probe reading /proc + df + who + thermal sensors in one exec.
 const probeCmd = `printf '===HOST===\n'; hostname 2>/dev/null || true; ` +
 	`printf '===OS===\n'; grep -m1 '^ID=' /etc/os-release 2>/dev/null || true; ` +
 	`printf '===CPU===\n'; head -n1 /proc/stat 2>/dev/null || true; ` +
@@ -107,7 +114,10 @@ const probeCmd = `printf '===HOST===\n'; hostname 2>/dev/null || true; ` +
 	`printf '===NET===\n'; cat /proc/net/dev 2>/dev/null || true; ` +
 	`printf '===UP===\n'; cat /proc/uptime 2>/dev/null || true; ` +
 	`printf '===USERS===\n'; who 2>/dev/null | wc -l || echo 0; ` +
-	`printf '===DF===\n'; df -P -k 2>/dev/null || true`
+	`printf '===DF===\n'; df -P -k 2>/dev/null || true; ` +
+	`printf '===HWMON===\n'; for d in /sys/class/hwmon/hwmon*; do [ -d "$d" ] || continue; n=$(cat "$d/name" 2>/dev/null || true); for f in "$d"/temp*_input; do [ -r "$f" ] || continue; v=$(cat "$f" 2>/dev/null || true); l=$(cat "${f%_input}_label" 2>/dev/null || true); printf '%s\t%s\t%s\n' "$n" "$l" "$v"; done; done 2>/dev/null || true; ` +
+	`printf '===THERMAL===\n'; for d in /sys/class/thermal/thermal_zone*; do [ -d "$d" ] || continue; t=$(cat "$d/type" 2>/dev/null || true); v=$(cat "$d/temp" 2>/dev/null || true); printf '%s\t%s\n' "$t" "$v"; done 2>/dev/null || true; ` +
+	`printf '===GPU===\n'; command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name,temperature.gpu --format=csv,noheader,nounits 2>/dev/null || true`
 
 // Sample collects a fresh resource snapshot for an open SSH session.
 func (m *Module) Sample(sessionID string) (Snapshot, error) {
@@ -239,6 +249,9 @@ func parseProbe(out string, prev *prevSample, now time.Time) (Snapshot, *prevSam
 
 	// Disks (df -P -k)
 	snap.Disks = parseDF(sec["DF"])
+
+	// Temperatures (hwmon + thermal_zone + nvidia-smi)
+	snap.CPUTemp, snap.GPUTemp = parseTemps(sec["HWMON"], sec["THERMAL"], sec["GPU"])
 
 	return snap, next, nil
 }
@@ -397,4 +410,151 @@ func clamp(v, lo, hi float64) float64 {
 		return hi
 	}
 	return v
+}
+
+type tempCandidate struct {
+	prio  int
+	label string
+	tempC float64
+}
+
+func pickBetterTemp(cur *tempCandidate, prio int, label string, tempC float64) *tempCandidate {
+	if prio <= 0 {
+		return cur
+	}
+	if cur == nil || prio > cur.prio || (prio == cur.prio && tempC > cur.tempC) {
+		return &tempCandidate{prio: prio, label: label, tempC: tempC}
+	}
+	return cur
+}
+
+func parseSysfsTemp(raw string) (float64, bool) {
+	v, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil {
+		return 0, false
+	}
+	if v >= 1000 || v <= -1000 {
+		v /= 1000.0
+	}
+	if v <= 0 || v >= 150 {
+		return 0, false
+	}
+	return math.Round(v*10) / 10, true
+}
+
+func parseTemps(hwmonSec, thermalSec, gpuSec string) (cpu, gpu *TempReading) {
+	var bestCPU, bestGPU *tempCandidate
+
+	// 1. /sys/class/hwmon/hwmon* (tab-separated: name \t label \t millidegrees)
+	for _, line := range strings.Split(hwmonSec, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) < 3 {
+			continue
+		}
+		name := strings.TrimSpace(parts[0])
+		label := strings.TrimSpace(parts[1])
+		tempC, ok := parseSysfsTemp(parts[2])
+		if !ok {
+			continue
+		}
+		nl := strings.ToLower(name)
+		ll := strings.ToLower(label)
+		disp := name
+		if label != "" {
+			disp = name + " · " + label
+		}
+
+		// CPU sensors
+		switch {
+		case nl == "coretemp":
+			if strings.Contains(ll, "package") {
+				bestCPU = pickBetterTemp(bestCPU, 4, disp, tempC)
+			} else {
+				bestCPU = pickBetterTemp(bestCPU, 3, disp, tempC)
+			}
+		case nl == "k10temp" || nl == "zenpower" || nl == "fam15h_power":
+			if ll == "" || strings.Contains(ll, "tctl") || strings.Contains(ll, "tdie") {
+				bestCPU = pickBetterTemp(bestCPU, 4, disp, tempC)
+			} else {
+				bestCPU = pickBetterTemp(bestCPU, 3, disp, tempC)
+			}
+		case nl == "cpu_thermal" || nl == "cputemp" || nl == "soc_thermal" || nl == "bcm2835_thermal":
+			bestCPU = pickBetterTemp(bestCPU, 4, disp, tempC)
+		case strings.Contains(ll, "cpu") || strings.Contains(ll, "package") || strings.Contains(ll, "tctl"):
+			bestCPU = pickBetterTemp(bestCPU, 3, disp, tempC)
+		case nl == "acpitz":
+			bestCPU = pickBetterTemp(bestCPU, 1, disp, tempC)
+		}
+
+		// GPU sensors
+		switch nl {
+		case "amdgpu", "nouveau", "radeon", "i915", "xe", "nvidia":
+			switch {
+			case ll == "" || strings.Contains(ll, "edge"):
+				bestGPU = pickBetterTemp(bestGPU, 3, disp, tempC)
+			case strings.Contains(ll, "junction") || strings.Contains(ll, "hotspot") || strings.Contains(ll, "gpu"):
+				bestGPU = pickBetterTemp(bestGPU, 2, disp, tempC)
+			default:
+				bestGPU = pickBetterTemp(bestGPU, 1, disp, tempC)
+			}
+		}
+	}
+
+	// 2. /sys/class/thermal/thermal_zone* (tab-separated: type \t millidegrees)
+	for _, line := range strings.Split(thermalSec, "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		parts := strings.Split(line, "\t")
+		if len(parts) < 2 {
+			continue
+		}
+		ztype := strings.TrimSpace(parts[0])
+		tempC, ok := parseSysfsTemp(parts[1])
+		if !ok {
+			continue
+		}
+		zl := strings.ToLower(ztype)
+		switch {
+		case zl == "x86_pkg_temp" || strings.Contains(zl, "cpu") || strings.Contains(zl, "soc") || strings.Contains(zl, "bcm2835"):
+			bestCPU = pickBetterTemp(bestCPU, 2, ztype, tempC)
+		case zl == "acpitz":
+			bestCPU = pickBetterTemp(bestCPU, 1, ztype, tempC)
+		}
+		if strings.Contains(zl, "gpu") {
+			bestGPU = pickBetterTemp(bestGPU, 2, ztype, tempC)
+		}
+	}
+
+	// 3. nvidia-smi (CSV: name, temperature.gpu)
+	for _, line := range strings.Split(gpuSec, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		idx := strings.LastIndex(line, ",")
+		if idx < 0 {
+			continue
+		}
+		name := strings.TrimSpace(line[:idx])
+		tempC, ok := parseSysfsTemp(line[idx+1:])
+		if !ok {
+			continue
+		}
+		if name == "" {
+			name = "NVIDIA GPU"
+		}
+		bestGPU = pickBetterTemp(bestGPU, 4, name, tempC)
+	}
+
+	if bestCPU != nil {
+		cpu = &TempReading{Label: bestCPU.label, TempC: bestCPU.tempC}
+	}
+	if bestGPU != nil {
+		gpu = &TempReading{Label: bestGPU.label, TempC: bestGPU.tempC}
+	}
+	return cpu, gpu
 }
