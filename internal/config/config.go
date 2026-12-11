@@ -104,6 +104,10 @@ type SSHProfile struct {
 	ProxyCommand string `json:"proxyCommand,omitempty"`
 	// HasPassword says a password for this profile is in the OS keychain.
 	HasPassword bool `json:"hasPassword,omitempty"`
+	// Group puts the profile under a collapsible folder in the sidebar.
+	Group string `json:"group,omitempty"`
+	// Tags are optional labels used for filtering and badges.
+	Tags []string `json:"tags,omitempty"`
 	// Forwards holds saved port-forwarding rules for this SSH profile.
 	Forwards []ForwardRule `json:"forwards,omitempty"`
 }

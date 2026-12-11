@@ -351,6 +351,14 @@ func (a *App) SaveSSHProfile(p config.SSHProfile, password string, remember bool
 
 func (a *App) DeleteSSHProfile(id string) error { return a.ssh.DeleteProfile(id) }
 
+func (a *App) SSHConfigPreview() ([]config.SSHProfile, error) {
+	return sshterm.ReadDefaultSSHConfig()
+}
+
+func (a *App) SSHConfigImport(profiles []config.SSHProfile, group string, overwrite bool) (int, error) {
+	return a.ssh.ImportProfiles(profiles, group, overwrite)
+}
+
 // SSHDraft returns the unfinished "new SSH session" form, or nil.
 func (a *App) SSHDraft() *config.SSHProfile {
 	p, ok := a.store.SSHDraft()

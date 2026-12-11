@@ -358,6 +358,14 @@ export function SFTPWriteTextSudo(arg1, arg2, arg3, arg4) {
   return window['go']['main']['App']['SFTPWriteTextSudo'](arg1, arg2, arg3, arg4);
 }
 
+export function SSHConfigImport(arg1, arg2, arg3) {
+  return window['go']['main']['App']['SSHConfigImport'](arg1, arg2, arg3);
+}
+
+export function SSHConfigPreview() {
+  return window['go']['main']['App']['SSHConfigPreview']();
+}
+
 export function SSHConnect(arg1) {
   return window['go']['main']['App']['SSHConnect'](arg1);
 }

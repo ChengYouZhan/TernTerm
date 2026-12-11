@@ -2213,3 +2213,128 @@ button.link:hover { text-decoration: underline; }
     color: var(--muted);
     white-space: nowrap;
 }
+
+/* ---------- Saved SSH groups, tags & import ---------- */
+
+.sec-head-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.sec-head-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    border-radius: 4px;
+    padding: 1px 6px;
+    font: inherit;
+    font-size: 0.714rem;
+    cursor: pointer;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.sec-head-btn:hover {
+    color: var(--accent);
+    border-color: var(--accent);
+}
+
+.ssh-search {
+    width: 100%;
+    box-sizing: border-box;
+    margin-bottom: 6px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--fg);
+    font: inherit;
+    font-size: 0.82rem;
+}
+
+.ssh-group-block {
+    margin-top: 4px;
+}
+
+.ssh-group-head {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: none;
+    border: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.786rem;
+    font-weight: 600;
+    padding: 3px 4px;
+    cursor: pointer;
+    text-align: left;
+    border-radius: 4px;
+}
+
+.ssh-group-head:hover {
+    background: var(--hover);
+    color: var(--fg);
+}
+
+.ssh-group-items {
+    padding-left: 10px;
+}
+
+.ssh-item-label {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.ssh-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+    margin-top: 2px;
+}
+
+.ssh-tag {
+    font-size: 0.68rem;
+    color: var(--muted);
+    background: var(--hover);
+    padding: 0 4px;
+    border-radius: 3px;
+}
+
+.ssh-import-list {
+    max-height: 220px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 6px;
+    background: var(--bg);
+}
+
+.ssh-import-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 6px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.857rem;
+}
+
+.ssh-import-row:hover {
+    background: var(--hover);
+}
+
+.ssh-import-chk {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.857rem;
+    color: var(--muted);
+    cursor: pointer;
+}

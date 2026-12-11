@@ -1,7 +1,7 @@
 import {ReactNode, useCallback, useEffect, useRef, useState} from 'react'
 import {
     CheckSerialPort, ClearSSHDraft, OpenADBShell, OpenSerial, SaveSerialPreset, SaveSSHDraft, SaveSSHProfile, SecretsStatus,
-    SerialDefaults, SerialPreset, SSHConnect, SSHDraft, SSHForwardAdd, UnlockSecrets,
+    SerialDefaults, SerialPreset, SSHConfigImport, SSHConfigPreview, SSHConnect, SSHDraft, SSHForwardAdd, UnlockSecrets,
 } from '../wailsjs/go/main/App'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
 import {adbFsId} from './fileApi'
@@ -295,6 +295,8 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     // ID of the profile this dialog saves to; set by the first save of a new one.
     const savedId = useRef(profile?.id ?? '')
     const [name, setName] = useState(profile?.name ?? '')
+    const [group, setGroup] = useState(profile?.group ?? '')
+    const [tagsText, setTagsText] = useState((profile?.tags ?? []).join(', '))
     const [hostKey, setHostKey] = useState<sshterm.HostKeyPrompt | null>(null)
     const [err, setErr] = useState('')
     const [busy, setBusy] = useState(false)
@@ -315,10 +317,11 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
         ((hasSaved && remember && !password) || ((saving || save || !!profile) && remember && !!password))
 
     const effectiveProxy = proxyMode === 'cloudflare' ? CLOUDFLARE_PROXY_CMD : proxyMode === 'custom' ? proxyCmd.trim() : ''
+    const parsedTags = tagsText.split(',').map(s => s.trim()).filter(Boolean)
     // The form as a profile, without ID or password; also the draft's shape.
     const formProfile = () => ({
         name: name.trim(), host: host.trim(), port, user: user.trim(), auth, keyPath: keyPath.trim(),
-        proxyCommand: effectiveProxy, forwards,
+        proxyCommand: effectiveProxy, group: group.trim(), tags: parsedTags, forwards,
     } as config.SSHProfile)
 
     // New session: bring back the form the user closed last time.
@@ -328,6 +331,8 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
         SSHDraft().then(d => {
             if (!live || !d) return
             setName(d.name ?? '')
+            setGroup(d.group ?? '')
+            setTagsText((d.tags ?? []).join(', '))
             setHost(d.host ?? '')
             setPort(d.port || 22)
             setUser(d.user ?? '')
@@ -344,7 +349,7 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     }, []) // once, on open
 
     const discardDraft = () => {
-        setName(''); setHost(''); setPort(22); setUser(''); setAuth('password'); setKeyPath('')
+        setName(''); setGroup(''); setTagsText(''); setHost(''); setPort(22); setUser(''); setAuth('password'); setKeyPath('')
         setProxyMode('none'); setProxyCmd(''); setForwards([]); setShowForwards(false)
         setRestored(false)
         ClearSSHDraft().catch(() => {})
@@ -535,6 +540,8 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
                     </div>
                 )}
                 <Row label="Name"><input {...NO_AUTOTEXT} value={name} onChange={e => setName(e.target.value)} placeholder={host.trim() || 'optional (defaults to host)'}/></Row>
+                <Row label={t('ssh.group')}><input {...NO_AUTOTEXT} value={group} onChange={e => setGroup(e.target.value)} placeholder={t('ssh.groupPh')}/></Row>
+                <Row label={t('ssh.tags')}><input {...NO_AUTOTEXT} value={tagsText} onChange={e => setTagsText(e.target.value)} placeholder={t('ssh.tagsPh')}/></Row>
                 <Row label="Host"><input {...NO_AUTOTEXT} autoFocus={!profile} value={host} onChange={e => setHost(e.target.value)} placeholder="192.168.1.10"/></Row>
                 <Row label="Port"><input type="number" value={port} onChange={e => setPort(+e.target.value)}/></Row>
                 <Row label="User"><input {...NO_AUTOTEXT} value={user} onChange={e => setUser(e.target.value)} placeholder="root"/></Row>
@@ -652,6 +659,98 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
                     <button className="primary" type="submit" disabled={busy || !host || !user}>{busy ? 'Connecting…' : 'Connect'}</button>
                 </div>
             </form>
+        </Modal>
+    )
+}
+
+// ---------------- Import ~/.ssh/config ----------------
+
+export function SSHImportDialog({existingNames, onImported, onClose}: {
+    existingNames: Set<string>
+    onImported: (count: number) => void
+    onClose: () => void
+}) {
+    const {t} = useI18n()
+    const [items, setItems] = useState<config.SSHProfile[]>([])
+    const [checked, setChecked] = useState<Set<string>>(new Set())
+    const [group, setGroup] = useState('')
+    const [overwrite, setOverwrite] = useState(false)
+    const [loading, setLoading] = useState(true)
+    const [busy, setBusy] = useState(false)
+    const [err, setErr] = useState('')
+
+    useEffect(() => {
+        SSHConfigPreview().then(list => {
+            const arr = list ?? []
+            setItems(arr)
+            setChecked(new Set(arr.filter(p => !existingNames.has(p.name.toLowerCase())).map(p => p.name)))
+        }).catch(e => setErr(String(e))).finally(() => setLoading(false))
+    }, [existingNames])
+
+    const toggle = (name: string) => {
+        setChecked(prev => {
+            const next = new Set(prev)
+            if (next.has(name)) next.delete(name)
+            else next.add(name)
+            return next
+        })
+    }
+
+    const doImport = async () => {
+        const picked = items.filter(p => checked.has(p.name))
+        if (!picked.length) return
+        setBusy(true)
+        setErr('')
+        try {
+            const n = await SSHConfigImport(picked, group.trim(), overwrite)
+            onImported(n)
+            onClose()
+        } catch (e) {
+            setErr(String(e))
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    return (
+        <Modal title={t('ssh.importTitle')} onClose={onClose}>
+            <div className="form">
+                {loading && <div className="hint">{t('sysmon.loading')}</div>}
+                {err && <div className="form-error">{err}</div>}
+                {!loading && !err && items.length === 0 && <div className="hint">{t('ssh.importEmpty')}</div>}
+                {items.length > 0 && (
+                    <>
+                        <div className="ssh-import-list">
+                            {items.map(p => {
+                                const exists = existingNames.has(p.name.toLowerCase())
+                                return (
+                                    <label key={p.name} className="ssh-import-row">
+                                        <input type="checkbox" checked={checked.has(p.name)} onChange={() => toggle(p.name)}/>
+                                        <span className="grow">
+                                            <b>{p.name}</b>
+                                            <span className="muted small mono"> — {p.user ? `${p.user}@` : ''}{p.host}:{p.port || 22}</span>
+                                        </span>
+                                        {exists && <span className="status-pill warn">{t('ssh.importExists')}</span>}
+                                    </label>
+                                )
+                            })}
+                        </div>
+                        <Row label={t('ssh.group')}>
+                            <input {...NO_AUTOTEXT} value={group} onChange={e => setGroup(e.target.value)} placeholder={t('ssh.importGroupPh')}/>
+                        </Row>
+                        <label className="ssh-import-chk">
+                            <input type="checkbox" checked={overwrite} onChange={e => setOverwrite(e.target.checked)}/>
+                            {t('ssh.importOverwrite')}
+                        </label>
+                    </>
+                )}
+                <div className="buttons">
+                    <button type="button" onClick={onClose}>{t('triggers.cancel')}</button>
+                    <button type="button" className="primary" disabled={busy || checked.size === 0} onClick={doImport}>
+                        {t('ssh.importBtn', {count: checked.size})}
+                    </button>
+                </div>
+            </div>
         </Modal>
     )
 }

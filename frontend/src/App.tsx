@@ -3,7 +3,7 @@ import './App.css'
 import TerminalView, {closeSession, TermAction} from './TerminalView'
 import EditorTab, {EditorAction} from './EditorTab'
 import ImageTab from './ImageTab'
-import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
+import {ADBDialog, Opened, SerialDialog, SSHDialog, SSHImportDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import TunnelPanel from './TunnelPanel'
 import TriggersPanel, {TriggerHitEvent} from './TriggersPanel'
@@ -55,6 +55,7 @@ type DialogState =
     | { type: 'serial', dev: device.Device }
     | { type: 'adb', dev: device.Device }
     | { type: 'ssh', profile?: config.SSHProfile }
+    | { type: 'sshImport' }
     | { type: 'settings', tab: SettingsTab }
     | { type: 'llm' }
     | null
@@ -86,6 +87,18 @@ export default function App() {
     const [toastTabId, setToastTabId] = useState<string | null>(null)
     const [modules, setModules] = useState<module.Info[]>([])
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
+    const [sshFilter, setSshFilter] = useState('')
+    const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => {
+        try { return new Set(JSON.parse(localStorage.getItem('fx:sshCollapsed') || '[]')) }
+        catch { return new Set() }
+    })
+    const toggleSshGroup = (g: string) => setCollapsedGroups(prev => {
+        const next = new Set(prev)
+        if (next.has(g)) next.delete(g)
+        else next.add(g)
+        localStorage.setItem('fx:sshCollapsed', JSON.stringify([...next]))
+        return next
+    })
     const [dialog, setDialog] = useState<DialogState>(null)
     const [error, setError] = useState<string>('')
     const [plugins, setPlugins] = useState<plugin.Info[]>([])
@@ -762,37 +775,88 @@ export default function App() {
                             <button className="action" disabled={!enabled('ssh')} onClick={() => setDialog({type: 'ssh'})}>{t('home.ssh')}</button>
                         </section>
 
-                        {enabled('ssh') && profiles.length > 0 && (
+                        {enabled('ssh') && (
                             <section>
-                                <h3>{t('home.savedSSH')} <span className="count">{profiles.length}</span></h3>
-                                {profiles.map(p => {
-                                    const machine = `${p.user}@${p.host}:${p.port || 22}`
-                                    const live = tabs.filter(x => x.kind === 'ssh' && !x.exited && x.machine === machine)
-                                    const liveIds = new Set(live.map(x => x.id))
-                                    const fwdCount = tunnels.filter(x => liveIds.has(x.sessionId)).length
-                                    return (
-                                        <div className={'device clickable' + (live.length > 0 ? ' is-active' : '')}
-                                             key={p.id} title={`${p.user}@${p.host}:${p.port || 22} — ${t('home.clickNewTab')}`}
-                                             onClick={() => setDialog({type: 'ssh', profile: p})}>
-                                            <ServerIcon/>
-                                            <span className="grow">{p.name}</span>
-                                            {fwdCount > 0 && (
-                                                <span className="status-pill tunnel" title={t('fwd.activeTip', {count: fwdCount})}>
-                                                    <TunnelIcon/>{fwdCount}
+                                <h3 className="sec-head-row">
+                                    <span>{t('home.savedSSH')} <span className="count">{profiles.length}</span></span>
+                                    <button className="sec-head-btn" title={t('ssh.importTip')}
+                                            onClick={() => setDialog({type: 'sshImport'})}>{t('ssh.importShort')}</button>
+                                </h3>
+                                {profiles.length > 4 && (
+                                    <input className="ssh-search" value={sshFilter} onChange={e => setSshFilter(e.target.value)}
+                                           placeholder={t('ssh.searchPh')} spellCheck={false}/>
+                                )}
+                                {(() => {
+                                    const q = sshFilter.trim().toLowerCase()
+                                    const shown = q ? profiles.filter(p =>
+                                        p.name.toLowerCase().includes(q) ||
+                                        p.host.toLowerCase().includes(q) ||
+                                        (p.user ?? '').toLowerCase().includes(q) ||
+                                        (p.group ?? '').toLowerCase().includes(q) ||
+                                        (p.tags ?? []).some(tag => tag.toLowerCase().includes(q))
+                                    ) : profiles
+                                    const groups = new Map<string, config.SSHProfile[]>()
+                                    for (const p of shown) {
+                                        const g = p.group?.trim() || ''
+                                        const arr = groups.get(g) ?? []
+                                        arr.push(p)
+                                        groups.set(g, arr)
+                                    }
+                                    const ordered = [...groups.entries()].sort((a, b) => {
+                                        if (a[0] === '') return -1
+                                        if (b[0] === '') return 1
+                                        return a[0].localeCompare(b[0])
+                                    })
+                                    const renderProfile = (p: config.SSHProfile) => {
+                                        const machine = `${p.user}@${p.host}:${p.port || 22}`
+                                        const live = tabs.filter(x => x.kind === 'ssh' && !x.exited && x.machine === machine)
+                                        const liveIds = new Set(live.map(x => x.id))
+                                        const fwdCount = tunnels.filter(x => liveIds.has(x.sessionId)).length
+                                        return (
+                                            <div className={'device clickable' + (live.length > 0 ? ' is-active' : '')}
+                                                 key={p.id} title={`${p.user}@${p.host}:${p.port || 22} — ${t('home.clickNewTab')}`}
+                                                 onClick={() => setDialog({type: 'ssh', profile: p})}>
+                                                <ServerIcon/>
+                                                <span className="grow ssh-item-label">
+                                                    <span>{p.name}</span>
+                                                    {p.tags && p.tags.length > 0 && (
+                                                        <span className="ssh-tags">
+                                                            {p.tags.map(tag => <span key={tag} className="ssh-tag">{tag}</span>)}
+                                                        </span>
+                                                    )}
                                                 </span>
-                                            )}
-                                            {live.length > 0 && (
-                                                <button className="status-pill active"
-                                                        title={t('home.activeTabsTip', {count: live.length})}
-                                                        onClick={e => { e.stopPropagation(); focusLiveTab(live) }}>
-                                                    <span className="dot ok"/>{live.length}
+                                                {fwdCount > 0 && (
+                                                    <span className="status-pill tunnel" title={t('fwd.activeTip', {count: fwdCount})}>
+                                                        <TunnelIcon/>{fwdCount}
+                                                    </span>
+                                                )}
+                                                {live.length > 0 && (
+                                                    <button className="status-pill active"
+                                                            title={t('home.activeTabsTip', {count: live.length})}
+                                                            onClick={e => { e.stopPropagation(); focusLiveTab(live) }}>
+                                                        <span className="dot ok"/>{live.length}
+                                                    </button>
+                                                )}
+                                                <button className="close small" title={t('home.remove')}
+                                                        onClick={e => { e.stopPropagation(); deleteProfile(p) }}>×</button>
+                                            </div>
+                                        )
+                                    }
+                                    return ordered.map(([g, list]) => {
+                                        if (!g) return <div key="__ungrouped">{list.map(renderProfile)}</div>
+                                        const closed = !q && collapsedGroups.has(g)
+                                        return (
+                                            <div key={g} className="ssh-group-block">
+                                                <button className="ssh-group-head" onClick={() => toggleSshGroup(g)}>
+                                                    <span>{closed ? '▸' : '▾'}</span>
+                                                    <span className="grow">{g}</span>
+                                                    <span className="count">{list.length}</span>
                                                 </button>
-                                            )}
-                                            <button className="close small" title={t('home.remove')}
-                                                    onClick={e => { e.stopPropagation(); deleteProfile(p) }}>×</button>
-                                        </div>
-                                    )
-                                })}
+                                                {!closed && <div className="ssh-group-items">{list.map(renderProfile)}</div>}
+                                            </div>
+                                        )
+                                    })
+                                })()}
                             </section>
                         )}
 
@@ -1000,6 +1064,13 @@ export default function App() {
             {dialog?.type === 'serial' && <SerialDialog dev={dialog.dev} onOpen={addTab} onBusy={markSerialBusy} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'adb' && <ADBDialog dev={dialog.dev} onOpen={addTab} onClose={() => setDialog(null)}/>}
             {dialog?.type === 'ssh' && <SSHDialog profile={dialog.profile} onOpen={addTab} onSaved={loadProfiles} onNotify={setToast} onClose={() => setDialog(null)}/>}
+            {dialog?.type === 'sshImport' && (
+                <SSHImportDialog
+                    existingNames={new Set(profiles.map(p => p.name.toLowerCase()))}
+                    onImported={n => { loadProfiles(); setToast(t('ssh.importedToast', {count: n})) }}
+                    onClose={() => setDialog(null)}
+                />
+            )}
             {dialog?.type === 'llm' && <LLMSettingsDialog onClose={() => setDialog(null)}/>}
             {dialog?.type === 'settings' && (
                 <SettingsDialog

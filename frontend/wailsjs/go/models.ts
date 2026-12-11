@@ -65,6 +65,8 @@ export namespace config {
 	    keyPath?: string;
 	    proxyCommand?: string;
 	    hasPassword?: boolean;
+	    group?: string;
+	    tags?: string[];
 	    forwards?: ForwardRule[];
 	
 	    static createFrom(source: any = {}) {
@@ -82,6 +84,8 @@ export namespace config {
 	        this.keyPath = source["keyPath"];
 	        this.proxyCommand = source["proxyCommand"];
 	        this.hasPassword = source["hasPassword"];
+	        this.group = source["group"];
+	        this.tags = source["tags"];
 	        this.forwards = this.convertValues(source["forwards"], ForwardRule);
 	    }
 	

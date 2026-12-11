@@ -202,6 +202,10 @@ export function SFTPWriteText(arg1:string,arg2:textfile.TextFile,arg3:boolean):P
 
 export function SFTPWriteTextSudo(arg1:string,arg2:textfile.TextFile,arg3:boolean,arg4:string):Promise<textfile.TextFile>;
 
+export function SSHConfigImport(arg1:Array<config.SSHProfile>,arg2:string,arg3:boolean):Promise<number>;
+
+export function SSHConfigPreview():Promise<Array<config.SSHProfile>>;
+
 export function SSHConnect(arg1:sshterm.Options):Promise<sshterm.ConnectResult>;
 
 export function SSHDraft():Promise<config.SSHProfile>;
