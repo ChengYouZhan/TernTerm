@@ -801,6 +801,24 @@ export namespace terminal {
 
 export namespace textfile {
 	
+	export class BinaryFile {
+	    path: string;
+	    mime: string;
+	    data: string;
+	    size: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new BinaryFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.path = source["path"];
+	        this.mime = source["mime"];
+	        this.data = source["data"];
+	        this.size = source["size"];
+	    }
+	}
 	export class TextFile {
 	    path: string;
 	    content: string;
@@ -912,6 +930,43 @@ export namespace trigger {
 	        this.matched = source["matched"];
 	        this.lines = source["lines"];
 	        this.error = source["error"];
+	    }
+	}
+
+}
+
+export namespace updater {
+	
+	export class CheckResult {
+	    currentVersion: string;
+	    latestVersion: string;
+	    hasUpdate: boolean;
+	    releaseUrl: string;
+	    releaseNotes: string;
+	    publishedAt: string;
+	    assetName?: string;
+	    assetUrl?: string;
+	    assetSize?: number;
+	    sha256Url?: string;
+	    canAutoApply: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new CheckResult(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.currentVersion = source["currentVersion"];
+	        this.latestVersion = source["latestVersion"];
+	        this.hasUpdate = source["hasUpdate"];
+	        this.releaseUrl = source["releaseUrl"];
+	        this.releaseNotes = source["releaseNotes"];
+	        this.publishedAt = source["publishedAt"];
+	        this.assetName = source["assetName"];
+	        this.assetUrl = source["assetUrl"];
+	        this.assetSize = source["assetSize"];
+	        this.sha256Url = source["sha256Url"];
+	        this.canAutoApply = source["canAutoApply"];
 	    }
 	}
 

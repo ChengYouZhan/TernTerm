@@ -49,6 +49,35 @@ func (m *Module) ReadText(sessionID, p string) (TextFile, error) {
 	return textfile.Decode(p, b, st.Size(), st.ModTime().Unix())
 }
 
+// ReadBinary loads a remote file (e.g. an image) for the built-in preview tab.
+func (m *Module) ReadBinary(sessionID, p string) (textfile.BinaryFile, error) {
+	c, err := m.client(sessionID)
+	if err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	st, err := c.Stat(p)
+	if err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	if st.IsDir() {
+		return textfile.BinaryFile{}, fmt.Errorf("%s is a folder", p)
+	}
+	if st.Size() > textfile.MaxPreviewSize {
+		return textfile.BinaryFile{}, fmt.Errorf("file is %s, too large to preview (max %s)",
+			textfile.Human(st.Size()), textfile.Human(textfile.MaxPreviewSize))
+	}
+	f, err := c.Open(p)
+	if err != nil {
+		return textfile.BinaryFile{}, permErr(err, p)
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, textfile.MaxPreviewSize+1))
+	if err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	return textfile.EncodeBinary(p, b), nil
+}
+
 // WriteText saves the editor's content. Unless force is set it first checks
 // that the server copy is still the one that was loaded (ErrConflict).
 //

@@ -1,0 +1,519 @@
+// Package updater checks GitHub Releases for newer Ternterm versions and can
+// download, verify (SHA256), extract, swap the binary, and relaunch on demand.
+package updater
+
+import (
+	"archive/tar"
+	"archive/zip"
+	"compress/gzip"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"ternterm/internal/events"
+	"ternterm/internal/version"
+)
+
+const (
+	DefaultRepo   = "ChengYouZhan/TernTerm"
+	EventProgress = "updater:progress"
+)
+
+type CheckResult struct {
+	CurrentVersion string `json:"currentVersion"`
+	LatestVersion  string `json:"latestVersion"`
+	HasUpdate      bool   `json:"hasUpdate"`
+	ReleaseURL     string `json:"releaseUrl"`
+	ReleaseNotes   string `json:"releaseNotes"`
+	PublishedAt    string `json:"publishedAt"`
+	AssetName      string `json:"assetName,omitempty"`
+	AssetURL       string `json:"assetUrl,omitempty"`
+	AssetSize      int64  `json:"assetSize,omitempty"`
+	SHA256URL      string `json:"sha256Url,omitempty"`
+	CanAutoApply   bool   `json:"canAutoApply"`
+}
+
+type Progress struct {
+	Stage   string `json:"stage"` // downloading | verifying | extracting | applying | restarting | error
+	Bytes   int64  `json:"bytes"`
+	Total   int64  `json:"total"`
+	Message string `json:"message,omitempty"`
+}
+
+type Updater struct {
+	repo       string
+	apiBase    string
+	client     *http.Client
+	emit       events.Emitter
+	curVersion func() string
+	goos       string
+	goarch     string
+
+	mu       sync.Mutex
+	applying bool
+}
+
+func New(emit events.Emitter) *Updater {
+	return &Updater{
+		repo:       DefaultRepo,
+		apiBase:    "https://api.github.com",
+		client:     &http.Client{Timeout: 0}, // per-request context controls timeout
+		emit:       emit,
+		curVersion: func() string { return version.Current().Version },
+		goos:       runtime.GOOS,
+		goarch:     runtime.GOARCH,
+	}
+}
+
+type ghRelease struct {
+	TagName     string    `json:"tag_name"`
+	HTMLURL     string    `json:"html_url"`
+	Body        string    `json:"body"`
+	PublishedAt string    `json:"published_at"`
+	Assets      []ghAsset `json:"assets"`
+}
+
+type ghAsset struct {
+	Name               string `json:"name"`
+	Size               int64  `json:"size"`
+	BrowserDownloadURL string `json:"browser_download_url"`
+}
+
+func (u *Updater) userAgent() string {
+	return "Ternterm/" + strings.TrimPrefix(u.curVersion(), "v")
+}
+
+// Check queries GitHub Releases for the latest published release.
+func (u *Updater) Check(ctx context.Context) (CheckResult, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	url := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(u.apiBase, "/"), u.repo)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	req.Header.Set("Accept", "application/vnd.github+json")
+	req.Header.Set("User-Agent", u.userAgent())
+
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return CheckResult{}, fmt.Errorf("check update: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return CheckResult{}, errors.New("no published releases found on GitHub")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return CheckResult{}, fmt.Errorf("GitHub API returned %s", resp.Status)
+	}
+
+	var rel ghRelease
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 2<<20)).Decode(&rel); err != nil {
+		return CheckResult{}, fmt.Errorf("decode release: %w", err)
+	}
+
+	cur := strings.TrimPrefix(strings.TrimSpace(u.curVersion()), "v")
+	latest := strings.TrimPrefix(strings.TrimSpace(rel.TagName), "v")
+	res := CheckResult{
+		CurrentVersion: cur,
+		LatestVersion:  latest,
+		HasUpdate:      CompareVersions(latest, cur) > 0,
+		ReleaseURL:     rel.HTMLURL,
+		ReleaseNotes:   strings.TrimSpace(rel.Body),
+		PublishedAt:    rel.PublishedAt,
+	}
+
+	if asset, shaURL := matchAsset(rel.Assets, u.goos, u.goarch); asset != nil {
+		res.AssetName = asset.Name
+		res.AssetURL = asset.BrowserDownloadURL
+		res.AssetSize = asset.Size
+		res.SHA256URL = shaURL
+		res.CanAutoApply = u.goos == "windows" || u.goos == "linux"
+	}
+	return res, nil
+}
+
+// Apply downloads the release archive, verifies its SHA256 checksum (when a
+// .sha256 sidecar is provided), extracts the binary, replaces the current
+// executable, and launches the updated binary. The caller should quit the app
+// once Apply returns nil.
+func (u *Updater) Apply(ctx context.Context, res CheckResult) error {
+	if !res.CanAutoApply || res.AssetURL == "" {
+		return errors.New("automatic update is not available for this platform")
+	}
+	u.mu.Lock()
+	if u.applying {
+		u.mu.Unlock()
+		return errors.New("an update is already in progress")
+	}
+	u.applying = true
+	u.mu.Unlock()
+	defer func() {
+		u.mu.Lock()
+		u.applying = false
+		u.mu.Unlock()
+	}()
+
+	tmpDir, err := os.MkdirTemp("", "ternterm-update-*")
+	if err != nil {
+		return err
+	}
+	// Clean up temp files on failure; on success the relaunched process does not need them.
+	defer os.RemoveAll(tmpDir)
+
+	archiveName := res.AssetName
+	if archiveName == "" {
+		archiveName = path.Base(res.AssetURL)
+	}
+	archivePath := filepath.Join(tmpDir, archiveName)
+
+	// 1. Download archive
+	u.progress(Progress{Stage: "downloading", Total: res.AssetSize})
+	if err := u.downloadFile(ctx, res.AssetURL, archivePath, res.AssetSize); err != nil {
+		u.progress(Progress{Stage: "error", Message: err.Error()})
+		return err
+	}
+
+	// 2. Verify SHA256 if sidecar is available
+	if res.SHA256URL != "" {
+		u.progress(Progress{Stage: "verifying"})
+		if err := u.verifySHA256(ctx, res.SHA256URL, archivePath); err != nil {
+			u.progress(Progress{Stage: "error", Message: err.Error()})
+			return err
+		}
+	}
+
+	// 3. Extract executable
+	u.progress(Progress{Stage: "extracting"})
+	wantBin := "ternterm"
+	if u.goos == "windows" {
+		wantBin = "ternterm.exe"
+	}
+	extractedBin, err := extractBinary(archivePath, tmpDir, wantBin)
+	if err != nil {
+		u.progress(Progress{Stage: "error", Message: err.Error()})
+		return err
+	}
+
+	// 4. Swap binary & relaunch
+	u.progress(Progress{Stage: "applying"})
+	if err := replaceAndRelaunch(extractedBin); err != nil {
+		u.progress(Progress{Stage: "error", Message: err.Error()})
+		return err
+	}
+	u.progress(Progress{Stage: "restarting"})
+	return nil
+}
+
+func (u *Updater) progress(p Progress) {
+	if u.emit != nil {
+		u.emit.Emit(EventProgress, p)
+	}
+}
+
+func (u *Updater) downloadFile(ctx context.Context, url, dst string, expectedSize int64) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", u.userAgent())
+
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("download update: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("download failed: %s", resp.Status)
+	}
+
+	total := expectedSize
+	if resp.ContentLength > 0 {
+		total = resp.ContentLength
+	}
+
+	f, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	buf := make([]byte, 32*1024)
+	var written int64
+	lastEmit := time.Now()
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				return werr
+			}
+			written += int64(n)
+			if time.Since(lastEmit) >= 120*time.Millisecond {
+				u.progress(Progress{Stage: "downloading", Bytes: written, Total: total})
+				lastEmit = time.Now()
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			return rerr
+		}
+	}
+	u.progress(Progress{Stage: "downloading", Bytes: written, Total: total})
+	return f.Close()
+}
+
+func (u *Updater) verifySHA256(ctx context.Context, shaURL, archivePath string) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, shaURL, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", u.userAgent())
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("fetch sha256: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("fetch sha256: %s", resp.Status)
+	}
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return err
+	}
+	fields := strings.Fields(string(raw))
+	if len(fields) == 0 {
+		return errors.New("empty sha256 checksum file")
+	}
+	want := strings.ToLower(fields[0])
+
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return err
+	}
+	got := hex.EncodeToString(h.Sum(nil))
+	if got != want {
+		return fmt.Errorf("checksum mismatch: got %s, want %s", got, want)
+	}
+	return nil
+}
+
+func extractBinary(archivePath, dstDir, wantName string) (string, error) {
+	lower := strings.ToLower(archivePath)
+	switch {
+	case strings.HasSuffix(lower, ".zip"):
+		return extractFromZip(archivePath, dstDir, wantName)
+	case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
+		return extractFromTarGz(archivePath, dstDir, wantName)
+	default:
+		return "", fmt.Errorf("unsupported archive format: %s", filepath.Base(archivePath))
+	}
+}
+
+func extractFromZip(zipPath, dstDir, wantName string) (string, error) {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+
+	wantLower := strings.ToLower(wantName)
+	for _, f := range r.File {
+		if f.FileInfo().IsDir() {
+			continue
+		}
+		base := filepath.Base(strings.ReplaceAll(f.Name, "\\", "/"))
+		if strings.ToLower(base) != wantLower {
+			continue
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return "", err
+		}
+		outPath := filepath.Join(dstDir, wantName)
+		out, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			rc.Close()
+			return "", err
+		}
+		_, err = io.Copy(out, rc)
+		rc.Close()
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return "", err
+		}
+		return outPath, nil
+	}
+	return "", fmt.Errorf("%s not found in %s", wantName, filepath.Base(zipPath))
+}
+
+func extractFromTarGz(tgzPath, dstDir, wantName string) (string, error) {
+	f, err := os.Open(tgzPath)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		return "", err
+	}
+	defer gz.Close()
+
+	tr := tar.NewReader(gz)
+	wantLower := strings.ToLower(wantName)
+	for {
+		hdr, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return "", err
+		}
+		if hdr.Typeflag != tar.TypeReg {
+			continue
+		}
+		base := filepath.Base(strings.ReplaceAll(hdr.Name, "\\", "/"))
+		if strings.ToLower(base) != wantLower {
+			continue
+		}
+		outPath := filepath.Join(dstDir, wantName)
+		out, err := os.OpenFile(outPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+		if err != nil {
+			return "", err
+		}
+		_, err = io.Copy(out, tr)
+		if cerr := out.Close(); err == nil {
+			err = cerr
+		}
+		if err != nil {
+			return "", err
+		}
+		return outPath, nil
+	}
+	return "", fmt.Errorf("%s not found in %s", wantName, filepath.Base(tgzPath))
+}
+
+func matchAsset(assets []ghAsset, goos, goarch string) (*ghAsset, string) {
+	var suffix string
+	switch goos {
+	case "windows":
+		suffix = fmt.Sprintf("-windows-%s.zip", goarch)
+	case "linux":
+		suffix = fmt.Sprintf("-linux-%s.tar.gz", goarch)
+	case "darwin":
+		suffix = "-macos-universal.zip"
+	default:
+		return nil, ""
+	}
+	var found *ghAsset
+	for i := range assets {
+		if strings.HasSuffix(strings.ToLower(assets[i].Name), strings.ToLower(suffix)) {
+			found = &assets[i]
+			break
+		}
+	}
+	if found == nil {
+		return nil, ""
+	}
+	shaName := strings.ToLower(found.Name + ".sha256")
+	for _, a := range assets {
+		if strings.ToLower(a.Name) == shaName {
+			return found, a.BrowserDownloadURL
+		}
+	}
+	return found, ""
+}
+
+// CompareVersions compares two semver strings (with optional leading "v").
+// Returns 1 if a > b, -1 if a < b, 0 if equal.
+func CompareVersions(a, b string) int {
+	pa, preA := parseVer(a)
+	pb, preB := parseVer(b)
+	for i := 0; i < 3; i++ {
+		if pa[i] != pb[i] {
+			if pa[i] > pb[i] {
+				return 1
+			}
+			return -1
+		}
+	}
+	// Release beats pre-release (1.2.0 > 1.2.0-rc1).
+	if preA == "" && preB != "" {
+		return 1
+	}
+	if preA != "" && preB == "" {
+		return -1
+	}
+	if preA != preB {
+		if preA > preB {
+			return 1
+		}
+		return -1
+	}
+	return 0
+}
+
+func parseVer(s string) ([3]int, string) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
+	var pre string
+	if i := strings.IndexByte(s, '-'); i >= 0 {
+		pre = s[i+1:]
+		s = s[:i]
+	}
+	var out [3]int
+	parts := strings.Split(s, ".")
+	for i := 0; i < len(parts) && i < 3; i++ {
+		if n, err := strconv.Atoi(parts[i]); err == nil {
+			out[i] = n
+		}
+	}
+	return out, pre
+}
+
+func copyFile(src, dst string, perm os.FileMode) error {
+	r, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	w, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(w, r); err != nil {
+		w.Close()
+		os.Remove(dst)
+		return err
+	}
+	return w.Close()
+}

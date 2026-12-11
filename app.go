@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"ternterm/internal/adb"
 	"ternterm/internal/config"
@@ -27,6 +28,7 @@ import (
 	"ternterm/internal/terminal"
 	"ternterm/internal/textfile"
 	"ternterm/internal/trigger"
+	"ternterm/internal/updater"
 	"ternterm/internal/version"
 	"ternterm/internal/xfer"
 
@@ -53,6 +55,7 @@ type App struct {
 	plugins *plugin.Module
 	history *history.Module
 	trigger *trigger.Module
+	updater *updater.Updater
 	llm     *llm.Client
 }
 
@@ -79,6 +82,7 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.sftp = sftpfs.New(a.ssh, emit)
 	a.sftp.SetOpener(osutil.OpenDefault)
 	a.llm = llm.New(store, a.secrets, emit)
+	a.updater = updater.New(emit)
 	a.plugins = plugin.New(bundledPlugins, filepath.Join(store.Dir(), "plugins"), filepath.Join(store.Dir(), "plugin-data"), store)
 	a.plugins.OnStop(a.llm.CancelAll)
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
@@ -98,9 +102,24 @@ func (a *App) shutdown(context.Context) {
 	a.modules.StopAll()
 }
 
-// --- version ---
+// --- version & updates ---
 
 func (a *App) AppVersion() version.Info { return version.Current() }
+
+func (a *App) CheckForUpdate() (updater.CheckResult, error) {
+	return a.updater.Check(a.ctx)
+}
+
+func (a *App) ApplyUpdate(res updater.CheckResult) error {
+	if err := a.updater.Apply(a.ctx, res); err != nil {
+		return err
+	}
+	go func() {
+		time.Sleep(150 * time.Millisecond)
+		runtime.Quit(a.ctx)
+	}()
+	return nil
+}
 
 // --- terminals ---
 
@@ -120,6 +139,10 @@ func (a *App) LocalOpenExternal(p string) error                { return a.local.
 
 func (a *App) LocalReadText(p string) (textfile.TextFile, error) {
 	return a.local.ReadText(p)
+}
+
+func (a *App) LocalReadBinary(p string) (textfile.BinaryFile, error) {
+	return a.local.ReadBinary(p)
 }
 
 func (a *App) LocalWriteText(tf textfile.TextFile, force bool) (textfile.TextFile, error) {
@@ -229,6 +252,10 @@ func (a *App) ADBReadText(serial, p string) (textfile.TextFile, error) {
 	return a.adb.ReadText(serial, p)
 }
 
+func (a *App) ADBReadBinary(serial, p string) (textfile.BinaryFile, error) {
+	return a.adb.ReadBinary(serial, p)
+}
+
 func (a *App) ADBWriteText(serial string, tf textfile.TextFile, force bool) (textfile.TextFile, error) {
 	return a.adb.WriteText(serial, tf, force)
 }
@@ -313,6 +340,10 @@ func (a *App) UnlockSecrets(password string) error { return a.secrets.Unlock(pas
 
 func (a *App) SFTPReadText(sessionID, p string) (sftpfs.TextFile, error) {
 	return a.sftp.ReadText(sessionID, p)
+}
+
+func (a *App) SFTPReadBinary(sessionID, p string) (textfile.BinaryFile, error) {
+	return a.sftp.ReadBinary(sessionID, p)
 }
 
 // SFTPReadTextSudo / SFTPWriteTextSudo do the same as root through sudo.

@@ -2,6 +2,7 @@ import {CSSProperties, useCallback, useEffect, useMemo, useRef, useState} from '
 import './App.css'
 import TerminalView, {closeSession, TermAction} from './TerminalView'
 import EditorTab, {EditorAction} from './EditorTab'
+import ImageTab from './ImageTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import TunnelPanel from './TunnelPanel'
@@ -297,7 +298,7 @@ export default function App() {
         }
     }, [addTab])
 
-    // Opens (or focuses) the built-in editor for a remote file.
+    // Opens (or focuses) the built-in editor for a file.
     const openEditor = useCallback((sessionId: string, path: string, sudo = false) => {
         const existing = tabs.find(x => x.kind === 'editor' && x.sessionId === sessionId && x.path === path && !!x.sudo === sudo)
         if (existing) {
@@ -307,6 +308,20 @@ export default function App() {
         const id = 'ed' + (++editorSeq)
         const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
         setTabs(t => [...t, {id, kind: 'editor', title: (sudo ? 'sudo ' : '') + baseName(path), pane, exited: false, localEcho: false, sessionId, path, sudo}])
+        setActivePane(prev => pane === 0 ? [id, prev[1]] : [prev[0], id])
+        setFocusedPane(pane)
+    }, [tabs, focusedPane, activateTab])
+
+    // Opens (or focuses) the built-in image preview tab.
+    const openPreview = useCallback((sessionId: string, path: string) => {
+        const existing = tabs.find(x => x.kind === 'image' && x.sessionId === sessionId && x.path === path)
+        if (existing) {
+            activateTab(existing.id, existing.pane)
+            return
+        }
+        const id = 'img' + (++editorSeq)
+        const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
+        setTabs(t => [...t, {id, kind: 'image', title: baseName(path), pane, exited: false, localEcho: false, sessionId, path}])
         setActivePane(prev => pane === 0 ? [id, prev[1]] : [prev[0], id])
         setFocusedPane(pane)
     }, [tabs, focusedPane, activateTab])
@@ -334,11 +349,11 @@ export default function App() {
     const closeTab = (id: string) => {
         const tab = tabs.find(x => x.id === id)
         if (!tab) return
-        // Closing the last session of a file panel also closes its editors.
+        // Closing the last session of a file panel also closes its editors & previews.
         const lastOfPanel = tab.fsId && !tabs.some(x => x.id !== id && x.fsId === tab.fsId && !x.exited)
-        const closing = tabs.filter(x => x.id === id || (lastOfPanel && x.kind === 'editor' && x.sessionId === tab.fsId))
+        const closing = tabs.filter(x => x.id === id || (lastOfPanel && (x.kind === 'editor' || x.kind === 'image') && x.sessionId === tab.fsId))
         if (closing.some(x => x.dirty) && !confirm(t('tab.discardConfirm'))) return
-        if (tab.kind !== 'editor') {
+        if (tab.kind !== 'editor' && tab.kind !== 'image') {
             closeSession(id)
             setPausedTriggers(prev => prev.filter(x => x !== id))
         }
@@ -453,10 +468,10 @@ export default function App() {
     const focusedTabId = activePane[focusedPane]
     const focusedTab = tabs.find(t => t.id === focusedTabId) ?? null
     useEffect(() => {
-        if (focusedTab && focusedTab.kind !== 'editor') setLastTerm(focusedTab.id)
+        if (focusedTab && focusedTab.kind !== 'editor' && focusedTab.kind !== 'image') setLastTerm(focusedTab.id)
     }, [focusedTab])
 
-    const termTabs = tabs.filter(t => t.kind !== 'editor')
+    const termTabs = tabs.filter(t => t.kind !== 'editor' && t.kind !== 'image')
     const currentTerm = termTabs.some(t => t.id === lastTerm) ? lastTerm : null
     const pluginsOn = enabled('plugins')
     const sysmonOn = enabled('sysmon')
@@ -487,23 +502,23 @@ export default function App() {
 
     // File panel follows whichever pane/tab currently has focus!
     const shownPanel = (() => {
-        const id = focusedTab?.kind === 'editor' ? focusedTab.sessionId : focusedTab?.fsId
+        const id = (focusedTab?.kind === 'editor' || focusedTab?.kind === 'image') ? focusedTab.sessionId : focusedTab?.fsId
         return id && panels.has(id) ? id : null
     })()
 
     // Live SSH session currently focused (for the Tunnels sidebar view).
     const focusedSSHSession = (() => {
-        const id = focusedTab?.kind === 'editor' ? focusedTab.sessionId : (focusedTab?.kind === 'ssh' && !focusedTab.exited ? focusedTab.id : null)
+        const id = (focusedTab?.kind === 'editor' || focusedTab?.kind === 'image') ? focusedTab.sessionId : (focusedTab?.kind === 'ssh' && !focusedTab.exited ? focusedTab.id : null)
         return id && tabs.some(x => x.id === id && x.kind === 'ssh' && !x.exited) ? id : null
     })()
 
     // Session shown in System Monitor: live SSH session, or "local" when on
-    // a Local Shell tab (or its editor) or Home.
+    // a Local Shell tab (or its editor/preview) or Home.
     const focusedMonitorSession = (() => {
         if (focusedSSHSession) return focusedSSHSession
         if (!focusedTab) return 'local'
         if (focusedTab.kind === 'local' && !focusedTab.exited) return 'local'
-        if (focusedTab.kind === 'editor' && focusedTab.sessionId?.startsWith('local:')) return 'local'
+        if ((focusedTab.kind === 'editor' || focusedTab.kind === 'image') && focusedTab.sessionId?.startsWith('local:')) return 'local'
         return null
     })()
     const fwdOn = enabled('sshfwd')
@@ -599,7 +614,7 @@ export default function App() {
                          }}
                          onDragEnd={() => { setDragTab(null); setDragOverTab(null); setDragOverSplit(false) }}
                          title={tab.path ?? tab.title}>
-                        <span className={'kind kind-' + tab.kind}>{tab.kind === 'editor' ? 'edit' : tab.kind}</span>
+                        <span className={'kind kind-' + tab.kind}>{tab.kind === 'editor' ? 'edit' : tab.kind === 'image' ? 'img' : tab.kind}</span>
                         {tab.title}
                         {tab.dirty && <span className="dirty" title={t('tab.unsaved')}>●</span>}
                         <button className="close" onClick={e => { e.stopPropagation(); closeTab(tab.id) }}>×</button>
@@ -633,7 +648,7 @@ export default function App() {
                 canCloseTab={focusedTab !== null}
                 canSplit={focusedTab !== null}
                 editorFocused={focusedTab?.kind === 'editor'}
-                termFocused={focusedTab !== null && focusedTab.kind !== 'editor'}
+                termFocused={focusedTab !== null && focusedTab.kind !== 'editor' && focusedTab.kind !== 'image'}
                 pluginsEnabled={pluginsOn}
                 activePluginCount={activePlugins.length}
                 dockOpen={dockOpen}
@@ -649,7 +664,7 @@ export default function App() {
                 onCloseTab={() => { if (focusedTab) closeTab(focusedTab.id) }}
                 onSplitTab={() => { if (focusedTab) moveTab(focusedTab.id, focusedTab.pane === 0 ? 1 : 0) }}
                 onEditorAction={a => { if (focusedTab?.kind === 'editor') editorActions.current.get(focusedTab.id)?.(a) }}
-                onTermAction={a => { if (focusedTab && focusedTab.kind !== 'editor') termActions.current.get(focusedTab.id)?.(a) }}
+                onTermAction={a => { if (focusedTab && focusedTab.kind !== 'editor' && focusedTab.kind !== 'image') termActions.current.get(focusedTab.id)?.(a) }}
                 onToggleDock={() => setDockOpen(o => !o)}
                 onToggleSysmon={() => setSysmonOpen(o => !o)}
                 onToggleTheme={() => applyTheme(theme === 'dark' ? 'light' : 'dark')}
@@ -685,7 +700,8 @@ export default function App() {
                     )}
                     {[...panels].map(([fsId, title]) => (
                         <FilePanel key={fsId} fsId={fsId} title={title} terminalId={panelTerm(fsId)}
-                                   visible={shownPanel === fsId && effectiveSideMode === 'main'} onEdit={openEditor}/>
+                                   visible={shownPanel === fsId && effectiveSideMode === 'main'}
+                                   onEdit={openEditor} onPreview={openPreview}/>
                     ))}
                     {canTunnels && (
                         <TunnelPanel sessionId={focusedSSHSession!} tunnels={tunnels}
@@ -837,6 +853,11 @@ export default function App() {
                                            onFocus={() => setFocusedPane(t.pane)}
                                            onRegisterActions={registerEditorActions}
                                            onDirty={setDirty}/>
+                            ) : t.kind === 'image' ? (
+                                <ImageTab key={t.id} sessionId={t.sessionId!} path={t.path!}
+                                          visible={visible} style={style}
+                                          onFocus={() => setFocusedPane(t.pane)}
+                                          onEditText={() => openEditor(t.sessionId!, t.path!)}/>
                             ) : (
                                 <TerminalView key={t.id} id={t.id} kind={t.kind} machine={t.machine} historyOn={enabled('history')} visible={visible} focused={focused}
                                               fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} timestamps={timestamps} style={style}

@@ -16,6 +16,7 @@ export type Entry = {
 }
 
 export type TextFile = textfile.TextFile
+export type BinaryFile = textfile.BinaryFile
 
 export type FileAPI = {
     kind: 'sftp' | 'adb' | 'local'
@@ -34,6 +35,7 @@ export type FileAPI = {
     clearFinished(): Promise<void>
     readText(p: string): Promise<TextFile>
     writeText(tf: TextFile, force: boolean): Promise<TextFile>
+    readBinary(p: string): Promise<BinaryFile>
     // Only SFTP downloads to a temp file and syncs external edits back.
     editExternal?(p: string): Promise<sftpfs.ExternalEdit>
     // Local files open directly in their OS-associated app or file manager.
@@ -68,6 +70,7 @@ export function apiFor(fsId: string): FileAPI {
             clearFinished: App.LocalClearFinished,
             readText: p => App.LocalReadText(p),
             writeText: (tf, f) => App.LocalWriteText(tf, f),
+            readBinary: p => App.LocalReadBinary(p),
             openExternal: p => App.LocalOpenExternal(p),
             reveal: p => App.RevealPath(p),
         }
@@ -90,6 +93,7 @@ export function apiFor(fsId: string): FileAPI {
             clearFinished: App.ADBClearFinished,
             readText: p => App.ADBReadText(s, p),
             writeText: (tf, f) => App.ADBWriteText(s, tf, f),
+            readBinary: p => App.ADBReadBinary(s, p),
         }
     }
     const s = fsId
@@ -109,6 +113,7 @@ export function apiFor(fsId: string): FileAPI {
         clearFinished: App.SFTPClearFinished,
         readText: p => App.SFTPReadText(s, p),
         writeText: (tf, f) => App.SFTPWriteText(s, tf, f),
+        readBinary: p => App.SFTPReadBinary(s, p),
         editExternal: p => App.SFTPEditExternal(s, p),
         readTextSudo: (p, pw) => App.SFTPReadTextSudo(s, p, pw),
         writeTextSudo: (tf, f, pw) => App.SFTPWriteTextSudo(s, tf, f, pw),

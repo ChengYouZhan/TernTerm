@@ -30,6 +30,10 @@ export function ADBMkdir(arg1, arg2) {
   return window['go']['main']['App']['ADBMkdir'](arg1, arg2);
 }
 
+export function ADBReadBinary(arg1, arg2) {
+  return window['go']['main']['App']['ADBReadBinary'](arg1, arg2);
+}
+
 export function ADBReadText(arg1, arg2) {
   return window['go']['main']['App']['ADBReadText'](arg1, arg2);
 }
@@ -60,6 +64,14 @@ export function ADBWriteText(arg1, arg2, arg3) {
 
 export function AppVersion() {
   return window['go']['main']['App']['AppVersion']();
+}
+
+export function ApplyUpdate(arg1) {
+  return window['go']['main']['App']['ApplyUpdate'](arg1);
+}
+
+export function CheckForUpdate() {
+  return window['go']['main']['App']['CheckForUpdate']();
 }
 
 export function CheckSerialPort(arg1) {
@@ -174,6 +186,10 @@ export function LocalOpenExternal(arg1) {
   return window['go']['main']['App']['LocalOpenExternal'](arg1);
 }
 
+export function LocalReadBinary(arg1) {
+  return window['go']['main']['App']['LocalReadBinary'](arg1);
+}
+
 export function LocalReadText(arg1) {
   return window['go']['main']['App']['LocalReadText'](arg1);
 }
@@ -272,6 +288,10 @@ export function SFTPList(arg1, arg2) {
 
 export function SFTPMkdir(arg1, arg2) {
   return window['go']['main']['App']['SFTPMkdir'](arg1, arg2);
+}
+
+export function SFTPReadBinary(arg1, arg2) {
+  return window['go']['main']['App']['SFTPReadBinary'](arg1, arg2);
 }
 
 export function SFTPReadText(arg1, arg2) {

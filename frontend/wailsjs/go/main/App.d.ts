@@ -4,6 +4,7 @@ import {adb} from '../models';
 import {textfile} from '../models';
 import {xfer} from '../models';
 import {version} from '../models';
+import {updater} from '../models';
 import {serialconsole} from '../models';
 import {plugin} from '../models';
 import {history} from '../models';
@@ -35,6 +36,8 @@ export function ADBList(arg1:string,arg2:string):Promise<Array<adb.Entry>>;
 
 export function ADBMkdir(arg1:string,arg2:string):Promise<void>;
 
+export function ADBReadBinary(arg1:string,arg2:string):Promise<textfile.BinaryFile>;
+
 export function ADBReadText(arg1:string,arg2:string):Promise<textfile.TextFile>;
 
 export function ADBRemove(arg1:string,arg2:string):Promise<void>;
@@ -50,6 +53,10 @@ export function ADBUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
 export function ADBWriteText(arg1:string,arg2:textfile.TextFile,arg3:boolean):Promise<textfile.TextFile>;
 
 export function AppVersion():Promise<version.Info>;
+
+export function ApplyUpdate(arg1:updater.CheckResult):Promise<void>;
+
+export function CheckForUpdate():Promise<updater.CheckResult>;
 
 export function CheckSerialPort(arg1:string):Promise<serialconsole.PortStatus>;
 
@@ -107,6 +114,8 @@ export function LocalMkdir(arg1:string):Promise<void>;
 
 export function LocalOpenExternal(arg1:string):Promise<void>;
 
+export function LocalReadBinary(arg1:string):Promise<textfile.BinaryFile>;
+
 export function LocalReadText(arg1:string):Promise<textfile.TextFile>;
 
 export function LocalRemove(arg1:string):Promise<void>;
@@ -156,6 +165,8 @@ export function SFTPHostname(arg1:string):Promise<string>;
 export function SFTPList(arg1:string,arg2:string):Promise<Array<sftpfs.Entry>>;
 
 export function SFTPMkdir(arg1:string,arg2:string):Promise<void>;
+
+export function SFTPReadBinary(arg1:string,arg2:string):Promise<textfile.BinaryFile>;
 
 export function SFTPReadText(arg1:string,arg2:string):Promise<textfile.TextFile>;
 

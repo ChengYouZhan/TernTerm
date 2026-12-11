@@ -1913,3 +1913,141 @@ button.link:hover { text-decoration: underline; }
     flex-direction: column;
     overflow: hidden;
 }
+
+/* ---------- Image preview tab ---------- */
+
+.imgview {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    flex-direction: column;
+    background: var(--bg);
+    overflow: hidden;
+}
+
+.imgview-path {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 0.857rem;
+    color: var(--fg);
+}
+
+.imgview-meta {
+    font-size: 0.786rem;
+    color: var(--muted);
+    white-space: nowrap;
+}
+
+.imgview-canvas {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.imgview-canvas.checker {
+    background-image:
+        linear-gradient(45deg, rgba(128, 128, 128, 0.14) 25%, transparent 25%),
+        linear-gradient(-45deg, rgba(128, 128, 128, 0.14) 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, rgba(128, 128, 128, 0.14) 75%),
+        linear-gradient(-45deg, transparent 75%, rgba(128, 128, 128, 0.14) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+.imgview-canvas img {
+    display: block;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.35);
+    cursor: zoom-in;
+}
+
+.imgview-canvas img.fit {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+}
+
+.imgview-canvas img.zoomed {
+    cursor: zoom-out;
+}
+
+.kind-image {
+    background: rgba(163, 113, 247, 0.18);
+    color: #c5a3ff;
+}
+
+/* ---------- About updater ---------- */
+
+.update-box {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+}
+
+.update-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-weight: 600;
+    color: var(--fg);
+}
+
+.update-notes {
+    margin: 0;
+    padding: 8px;
+    max-height: 120px;
+    overflow: auto;
+    font-family: inherit;
+    font-size: 0.857rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    color: var(--muted);
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+}
+
+.update-progress {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.update-progress-text {
+    font-size: 0.786rem;
+    color: var(--muted);
+}
+
+.update-bar {
+    height: 6px;
+    border-radius: 3px;
+    background: var(--hover);
+    overflow: hidden;
+}
+
+.update-bar-fill {
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.12s linear;
+}
+
+.settings-btn.primary {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+}
+
+.settings-btn.primary:hover:not(:disabled) {
+    color: #fff;
+    filter: brightness(1.08);
+}

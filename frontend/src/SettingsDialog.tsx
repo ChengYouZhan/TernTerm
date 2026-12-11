@@ -1,7 +1,8 @@
 import {useEffect, useState} from 'react'
-import {AppVersion} from '../wailsjs/go/main/App'
-import {BrowserOpenURL} from '../wailsjs/runtime/runtime'
-import {module, plugin, version} from '../wailsjs/go/models'
+import {ApplyUpdate, AppVersion, CheckForUpdate} from '../wailsjs/go/main/App'
+import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime'
+import {module, plugin, updater, version} from '../wailsjs/go/models'
+import {fmtBytes} from './Transfers'
 import {PluginsPanel} from './plugins/PluginSettings'
 import {SysMonStyle} from './SysMonPanel'
 import {Lang, LANG_LABELS, useI18n} from './i18n'
@@ -38,6 +39,13 @@ type Props = {
     onClose: () => void
 }
 
+type UpdateProgress = {
+    stage: string
+    bytes: number
+    total: number
+    message?: string
+}
+
 export default function SettingsDialog({
     initialTab, fontSize, theme, wheelZoom, copyOnSelect, sysmonStyle, sidebarWidth, dockWidth,
     modules, plugins, pluginsEnabled,
@@ -48,9 +56,41 @@ export default function SettingsDialog({
     const [tab, setTab] = useState<SettingsTab>(initialTab)
     const [ver, setVer] = useState<version.Info | null>(null)
     const [copied, setCopied] = useState(false)
+    const [checking, setChecking] = useState(false)
+    const [updateInfo, setUpdateInfo] = useState<updater.CheckResult | null>(null)
+    const [updateErr, setUpdateErr] = useState('')
+    const [updating, setUpdating] = useState(false)
+    const [updateProg, setUpdateProg] = useState<UpdateProgress | null>(null)
 
     useEffect(() => { setTab(initialTab) }, [initialTab])
     useEffect(() => { AppVersion().then(setVer).catch(() => {}) }, [])
+    useEffect(() => EventsOn('updater:progress', (p: UpdateProgress) => setUpdateProg(p)), [])
+
+    const checkUpdate = async () => {
+        setChecking(true)
+        setUpdateErr('')
+        setUpdateProg(null)
+        try {
+            const res = await CheckForUpdate()
+            setUpdateInfo(res)
+        } catch (e) {
+            setUpdateErr(String(e))
+        } finally {
+            setChecking(false)
+        }
+    }
+
+    const installUpdate = async () => {
+        if (!updateInfo) return
+        setUpdating(true)
+        setUpdateErr('')
+        try {
+            await ApplyUpdate(updateInfo)
+        } catch (e) {
+            setUpdateErr(String(e))
+            setUpdating(false)
+        }
+    }
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -230,6 +270,9 @@ export default function SettingsDialog({
                                     </table>
                                 )}
                                 <div className="about-actions">
+                                    <button className="settings-btn" disabled={checking || updating} onClick={checkUpdate}>
+                                        {checking ? t('about.checking') : t('about.checkUpdate')}
+                                    </button>
                                     <button className="settings-btn" onClick={copyVersion}>
                                         {copied ? t('about.copied') : t('about.copy')}
                                     </button>
@@ -238,6 +281,53 @@ export default function SettingsDialog({
                                         {t('about.releases')}
                                     </button>
                                 </div>
+
+                                {updateErr && <div className="settings-item-err">{updateErr}</div>}
+
+                                {updateInfo && !updateInfo.hasUpdate && (
+                                    <div className="hint ok">
+                                        {t('about.upToDate', {version: updateInfo.currentVersion})}
+                                    </div>
+                                )}
+
+                                {updateInfo && updateInfo.hasUpdate && (
+                                    <div className="update-box">
+                                        <div className="update-head">
+                                            <span>{t('about.newVersion', {version: updateInfo.latestVersion})}</span>
+                                            {(updateInfo.assetSize ?? 0) > 0 && (
+                                                <span className="muted small mono">{fmtBytes(updateInfo.assetSize!)}</span>
+                                            )}
+                                        </div>
+                                        {updateInfo.releaseNotes && (
+                                            <pre className="update-notes">{updateInfo.releaseNotes}</pre>
+                                        )}
+                                        {updateProg && updating && (
+                                            <div className="update-progress">
+                                                <div className="update-progress-text mono">
+                                                    {updateProg.stage === 'downloading' && updateProg.total > 0
+                                                        ? `${t('about.stage.downloading')} ${Math.min(100, Math.round((updateProg.bytes / updateProg.total) * 100))}% (${fmtBytes(updateProg.bytes)} / ${fmtBytes(updateProg.total)})`
+                                                        : t(`about.stage.${updateProg.stage}` as Parameters<typeof t>[0])}
+                                                </div>
+                                                {updateProg.stage === 'downloading' && updateProg.total > 0 && (
+                                                    <div className="update-bar">
+                                                        <div className="update-bar-fill" style={{width: `${Math.min(100, (updateProg.bytes / updateProg.total) * 100)}%`}}/>
+                                                    </div>
+                                                )}
+                                            </div>
+                                        )}
+                                        <div className="about-actions">
+                                            {updateInfo.canAutoApply ? (
+                                                <button className="settings-btn primary" disabled={updating} onClick={installUpdate}>
+                                                    {updating ? t('about.updating') : t('about.downloadRestart')}
+                                                </button>
+                                            ) : (
+                                                <button className="settings-btn" onClick={() => BrowserOpenURL(updateInfo.releaseUrl)}>
+                                                    {t('about.openRelease')}
+                                                </button>
+                                            )}
+                                        </div>
+                                    </div>
+                                )}
                             </div>
                         )}
                     </div>

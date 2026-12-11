@@ -17,8 +17,16 @@ type Props = {
     // The terminal tab the folder buttons talk to (none when all are closed).
     terminalId?: string
     visible: boolean
-    // Open a remote file in the built-in editor tab.
+    // Open a file in the built-in editor or image preview tab.
     onEdit: (fsId: string, path: string, sudo?: boolean) => void
+    onPreview: (fsId: string, path: string) => void
+}
+
+const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'bmp', 'ico', 'webp', 'svg'])
+
+export function looksImage(e: Entry): boolean {
+    const ext = e.name.includes('.') ? e.name.split('.').pop()!.toLowerCase() : ''
+    return IMAGE_EXT.has(ext) && e.size <= 20 * 1024 * 1024
 }
 
 // Extensions that are never text: double-click downloads them instead of editing.
@@ -47,7 +55,7 @@ function fmtTime(sec: number): string {
 // Remote file browser for one SSH session or ADB device. Files dropped from
 // the OS onto it are uploaded to the current folder (see App's OnFileDrop
 // handler, which reads data-fs-id / data-fs-cwd).
-export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Props) {
+export default function FilePanel({fsId, title, terminalId, visible, onEdit, onPreview}: Props) {
     const {t} = useI18n()
     const api = useMemo(() => apiFor(fsId), [fsId])
     const sessionId = fsId
@@ -198,10 +206,11 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
         await load(c.path)
     })
 
-    // Double-click: folders open, text files go to the built-in editor,
-    // everything else opens in the OS app (local) or is downloaded (remote).
+    // Double-click: folders open, images preview, text files go to the built-in
+    // editor, everything else opens in the OS app (local) or is downloaded (remote).
     const open = (e: Entry) => {
         if (e.isDir) load(e.path)
+        else if (looksImage(e)) onPreview(sessionId, e.path)
         else if (looksText(e)) onEdit(sessionId, e.path)
         else if (api.openExternal) run(() => api.openExternal!(e.path))
         else run(() => api.downloadPick([e.path]))
@@ -357,6 +366,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
             {menu && (
                 <ContextMenu x={menu.x} y={menu.y}>
                     {menu.entry.isDir && <div onClick={() => load(menu.entry.path)}>{t('file.open')}</div>}
+                    {!menu.entry.isDir && looksImage(menu.entry) && <div onClick={() => onPreview(sessionId, menu.entry.path)}>{t('file.preview')}</div>}
                     {!menu.entry.isDir && <div onClick={() => onEdit(sessionId, menu.entry.path)}>{t('file.edit')}</div>}
                     {!menu.entry.isDir && api.readTextSudo && <div onClick={() => onEdit(sessionId, menu.entry.path, true)}>{t('file.editSudo')}</div>}
                     {!menu.entry.isDir && api.editExternal && <div onClick={() => editExternal(menu.entry.path)}>{t('file.editExternal')}</div>}

@@ -205,6 +205,31 @@ func (m *Module) ReadText(serial, p string) (textfile.TextFile, error) {
 	return textfile.Decode(p, buf.Bytes(), int64(st.Size), int64(st.MTime))
 }
 
+// ReadBinary loads a device file (e.g. an image) for the built-in preview tab.
+func (m *Module) ReadBinary(serial, p string) (textfile.BinaryFile, error) {
+	s, err := m.sync(serial)
+	if err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	defer s.Close()
+	st, err := s.stat(p)
+	if err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	if st.isDir() {
+		return textfile.BinaryFile{}, fmt.Errorf("%s is a folder", p)
+	}
+	if int64(st.Size) > textfile.MaxPreviewSize {
+		return textfile.BinaryFile{}, fmt.Errorf("file is %s, too large to preview (max %s)",
+			textfile.Human(int64(st.Size)), textfile.Human(textfile.MaxPreviewSize))
+	}
+	var buf bytes.Buffer
+	if err := s.recv(p, &buf); err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	return textfile.EncodeBinary(p, buf.Bytes()), nil
+}
+
 // WriteText saves editor content; without force it refuses (ErrConflict) if
 // the device copy changed since it was loaded.
 func (m *Module) WriteText(serial string, tf textfile.TextFile, force bool) (textfile.TextFile, error) {

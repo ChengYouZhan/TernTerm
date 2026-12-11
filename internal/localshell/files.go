@@ -185,6 +185,29 @@ func (m *Module) ReadText(p string) (textfile.TextFile, error) {
 	return textfile.Decode(p, b, st.Size(), st.ModTime().Unix())
 }
 
+// ReadBinary loads a local file (e.g. an image) for the built-in preview tab.
+func (m *Module) ReadBinary(p string) (textfile.BinaryFile, error) {
+	if _, err := m.live(); err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	st, err := os.Stat(p)
+	if err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	if st.IsDir() {
+		return textfile.BinaryFile{}, fmt.Errorf("%s is a folder", p)
+	}
+	if st.Size() > textfile.MaxPreviewSize {
+		return textfile.BinaryFile{}, fmt.Errorf("file is %s, too large to preview (max %s)",
+			textfile.Human(st.Size()), textfile.Human(textfile.MaxPreviewSize))
+	}
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return textfile.BinaryFile{}, err
+	}
+	return textfile.EncodeBinary(p, b), nil
+}
+
 // WriteText saves editor content to a local file; without force it refuses
 // (ErrConflict) if the file changed on disk since it was loaded.
 func (m *Module) WriteText(tf textfile.TextFile, force bool) (textfile.TextFile, error) {
