@@ -99,11 +99,15 @@ internal/
   config/                 User configuration (<UserConfigDir>/Ternterm/config.json)
   events/                 Emitter: backend -> frontend events (decoupled from Wails runtime)
   terminal/               Terminal session manager; shared Backend interface (PTY/SSH/Serial/ADB)
-  localshell/             Module: local shell (Windows ConPTY / Unix PTY)
-  sshterm/                Module: SSH (password/key, ProxyCommand/Cloudflare Access, TOFU known_hosts, saved profiles)
+  localshell/             Module: local shell (Windows ConPTY / Unix PTY) + local file manager (drive listing, copy queue, editor)
+  sshterm/                Module: SSH (password/key, ProxyCommand/Cloudflare Access, TOFU known_hosts, saved profiles, ~/.ssh/config import)
   sshfwd/                 Module: SSH port forwarding (Local -L, Remote -R, Dynamic SOCKS5 -D; reuses SSH conn)
-  sysmon/                 Module: agentless Linux system resource monitor over SSH (/proc + df + who)
+  sysmon/                 Module: system monitor over SSH (/proc + df + who + temps) and locally on Windows (Win32 APIs) & Linux
   trigger/                Module: terminal output triggers (regex/substring match -> auto-send, notify, highlight)
+  sessionlog/             Module: live terminal log recording (optional ANSI stripping & timestamps)
+  macro/                  Module: multi-step macros & snippets (send / delay / wait-for-prompt)
+  backup/                 Export & import settings, SSH profiles (no passwords), triggers, macros & favorite commands as JSON
+  updater/                Manual GitHub Release update checker (SHA-256 verify, 403 web-redirect fallback, extract & restart)
   xfer/                   Shared transfer queue + tar pack/unpack (used by SFTP & ADB panels)
   sftpfs/                 Module: SFTP file panel (reuses SSH conn, concurrent R/W, tar over SSH for folders)
                           + remote editing (edit.go built-in editor, external.go auto-upload on save,
@@ -125,8 +129,10 @@ frontend/src/
   MenuBar.tsx             Frameless custom titlebar & menus (File / Edit / View / Settings)
   SettingsDialog.tsx      Unified Settings modal (Appearance & Language, Modules, Plugins)
   Dialogs.tsx             Serial / ADB / SSH connection dialogs (ProxyCommand, host key prompt, vault unlock)
-  FilePanel.tsx           File browser (shared by SFTP & ADB; file icons, sorting, quick filter, drag-drop, context menu)
-  fileApi.ts              File panel backend router (SFTP vs ADB by fsId)
+  FilePanel.tsx           File browser (shared by Local, SFTP & ADB; icons, sorting, filter, drag-drop, mouse side buttons & keyboard shortcuts)
+  fileApi.ts              File panel backend router (Local / SFTP / ADB by fsId)
+  ImageTab.tsx            Built-in image preview tab (zoom, fit, checkerboard transparency)
+  MacrosPanel.tsx         Multi-step macros & snippets sidebar panel
   Transfers.tsx           Transfer progress list (engine, progress, status)
   i18n.tsx                Internationalization (English / Traditional Chinese)
   HistoryPanel.tsx        Command history of the current terminal's machine (favorites, Ctrl+1…9)
@@ -154,6 +160,9 @@ docs/plugins.md           Plugin developer guide
 | `history:changed` | machine key whose command history changed |
 | `sshfwd:changed` | active SSH port-forward list (`[]sshfwd.TunnelStatus`) |
 | `trigger:hit` | trigger rule hit event (`sessionId`, `ruleName`, `action`, `color`, `message`, `line`) |
+| `sessionlog:changed` | active terminal log recordings (`[]sessionlog.Status`) |
+| `macro:state` | running macro step progress & completion (`macro.RunState`) |
+| `updater:progress` | update download/verify/extract/restart progress (`updater.Progress`) |
 
 ### Adding a Module
 
@@ -183,6 +192,11 @@ docs/plugins.md           Plugin developer guide
 - [x] P3: View → timestamp received lines
 - [x] P4: Triggers & SSH Port forwarding (-L / -R / -D)
 - [x] P4: Macros & Snippets (multi-step send / delay / wait-for-prompt sequences)
+- [x] P4: Local Shell file manager, mouse side-button history & keyboard shortcuts, built-in image preview (Local / SSH / ADB)
+- [x] P4: System Monitor for remote SSH & local Windows/Linux (with CPU/GPU temperatures)
+- [x] P4: Live terminal session logging (`.log` with ANSI stripping & timestamps) & scrollback export
+- [x] P4: `~/.ssh/config` import, collapsible Saved SSH folders/tags & search
+- [x] P4: Settings & profiles JSON backup/import (passwords excluded) & manual GitHub Release updater
 
 ## License
 

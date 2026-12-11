@@ -86,8 +86,15 @@ internal/
   config/                 使用者設定（<UserConfigDir>/Ternterm/config.json）
   events/                 Emitter：後端 → 前端事件（與 Wails runtime 解耦）
   terminal/               終端 session 管理；Backend 介面（PTY/SSH/Serial/ADB 共用）
-  localshell/             模組：本機 Shell（Windows ConPTY / Unix PTY）
-  sshterm/                模組：SSH（密碼/金鑰、ProxyCommand/Cloudflare Access、known_hosts 首次確認指紋、已存連線）
+  localshell/             模組：本機 Shell（Windows ConPTY / Unix PTY）+ 本地檔案管理（磁碟清單、複製佇列、編輯器）
+  sshterm/                模組：SSH（密碼/金鑰、ProxyCommand/Cloudflare Access、known_hosts 指紋確認、~/.ssh/config 匯入、分組與標籤）
+  sshfwd/                 模組：SSH 埠轉發（Local -L / Remote -R / Dynamic SOCKS5 -D，共用既有 SSH 連線）
+  sysmon/                 模組：系統監控（遠端 SSH Linux 與本機 Windows Win32 API / Linux，含 CPU/GPU 溫度）
+  trigger/                模組：終端機輸出觸發器（正規式/子字串匹配 → 自動送出、通知、高亮）
+  sessionlog/             模組：終端機即時日誌錄製（支援去除 ANSI 色碼與每行時間戳）
+  macro/                  模組：多步驟巨集與指令片段（送出、延遲、等待提示字元）
+  backup/                 設定與連線清單 JSON 匯出/匯入（自動排除所有密碼）
+  updater/                手動檢查 GitHub Release 更新（SHA-256 驗證、403 限流降級、自動解壓縮重啟）
   xfer/                   共用傳輸佇列 + tar 打包/解包（SFTP、ADB 面板共用）
   sftpfs/                 模組：SFTP 檔案面板（共用 SSH 連線、並行讀寫；資料夾走 tar over SSH）
                           + 遠端編輯（edit.go 內建編輯器讀寫、external.go 外部程式存檔自動上傳）
@@ -107,8 +114,10 @@ frontend/src/
   MenuBar.tsx             無邊框自訂標題列與選單（File / Edit / View / Settings）
   SettingsDialog.tsx      統一設定視窗（外觀與語言、模組、插件）
   Dialogs.tsx             Serial / ADB / SSH 設定對話框（含 ProxyCommand、host key 確認、主密碼解鎖）
-  FilePanel.tsx           檔案側欄（SFTP 與 ADB 共用；副檔名圖示、排序、快速篩選、拖放上傳、右鍵選單、傳輸進度）
-  fileApi.ts              檔案面板 API：依 fsId 選 SFTP 或 ADB 後端
+  FilePanel.tsx           檔案側欄（Local、SFTP 與 ADB 共用；副檔名圖示、排序、快速篩選、拖放、滑鼠側鍵上下頁與鍵盤快捷操作）
+  fileApi.ts              檔案面板 API：依 fsId 選 Local、SFTP 或 ADB 後端
+  ImageTab.tsx            內建圖片預覽分頁（縮放、符合視窗、透明棋盤格背景）
+  MacrosPanel.tsx         多步驟巨集與指令片段側欄面板
   Transfers.tsx           傳輸清單（引擎、進度、備註）
   i18n.tsx                多國語言支援（English / 繁體中文）
   HistoryPanel.tsx        目前終端機那台機器的命令歷史（收藏、Ctrl+1…9）
@@ -133,6 +142,11 @@ docs/plugins.md           插件開發說明
 | `llm:chunk` / `llm:done` | LLM 串流回覆片段 / 完成（依 request id） |
 | `edit:update` | 外部編輯的狀態（watching / uploading / synced / conflict / error / stopped） |
 | `history:changed` | 命令歷史有變動的機器 key |
+| `sshfwd:changed` | 使用中的 SSH 埠轉發清單（`[]sshfwd.TunnelStatus`） |
+| `trigger:hit` | 觸發器命中事件（`sessionId`、`ruleName`、`action`、`color`、`message`、`line`） |
+| `sessionlog:changed` | 進行中的終端機日誌錄製清單（`[]sessionlog.Status`） |
+| `macro:state` | 巨集執行步驟進度與狀態（`macro.RunState`） |
+| `updater:progress` | 更新下載／驗證／解壓縮／重啟進度（`updater.Progress`） |
 
 ### 新增一個模組
 
@@ -160,7 +174,12 @@ docs/plugins.md           插件開發說明
 - [x] P3：每台機器的命令歷史與收藏（點一下輸入命令、Ctrl+1…9 輸入第 1–9 個收藏；Enter 由你按）
 - [x] P3：檔案面板 ↔ 終端機目錄同步（讓終端機 cd 到這裡／跳到終端機目錄，透過 OSC 7）
 - [x] P3：檢視 → 接收行加上時間戳記
-- [ ] P4：巨集、Triggers、Port forwarding
+- [x] P4：Triggers、SSH 埠轉發（-L / -R / -D）、多步驟巨集與指令片段（送出／延遲／等待提示字元）
+- [x] P4：Local Shell 本地檔案管理、檔案面板滑鼠側鍵上下頁與鍵盤快捷操作、內建圖片預覽（Local / SSH / ADB）
+- [x] P4：系統監控（遠端 SSH Linux 與本機 Windows / Linux，含 CPU / GPU 溫度）
+- [x] P4：終端機即時日誌錄製（去 ANSI / 時間戳）與目前輸出匯出
+- [x] P4：`~/.ssh/config` 匯入、Saved SSH 可摺疊資料夾分組、標籤與搜尋
+- [x] P4：設定與連線清單 JSON 備份／還原（不含密碼）與手動 GitHub Release 自動更新重啟
 
 ## 授權
 
