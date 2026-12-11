@@ -21,6 +21,7 @@ import (
 	"ternterm/internal/plugin"
 	"ternterm/internal/secrets"
 	"ternterm/internal/serialconsole"
+	"ternterm/internal/sessionlog"
 	"ternterm/internal/sftpfs"
 	"ternterm/internal/sshfwd"
 	"ternterm/internal/sshterm"
@@ -53,9 +54,10 @@ type App struct {
 	sftp    *sftpfs.Module
 	secrets *secrets.Auto
 	plugins *plugin.Module
-	history *history.Module
-	trigger *trigger.Module
-	updater *updater.Updater
+	history    *history.Module
+	trigger    *trigger.Module
+	sessionlog *sessionlog.Module
+	updater    *updater.Updater
 	llm     *llm.Client
 }
 
@@ -87,8 +89,9 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.plugins.OnStop(a.llm.CancelAll)
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
 	a.trigger = trigger.New(filepath.Join(store.Dir(), "triggers.json"), terms, emit)
+	a.sessionlog = sessionlog.New(terms, emit)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.trigger, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.trigger, a.sessionlog, a.plugins)
 	return a
 }
 
@@ -212,6 +215,45 @@ func (a *App) TriggerSetPaused(sessionID string, paused bool) {
 }
 func (a *App) TriggerIsPaused(sessionID string) bool {
 	return a.trigger.IsSessionPaused(sessionID)
+}
+
+// --- session logging & export ---
+
+func (a *App) SessionLogStartPick(sessionID, defaultName string, stripANSI, timestamps bool) (sessionlog.Status, error) {
+	if defaultName == "" {
+		defaultName = "session.log"
+	}
+	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Record terminal output to log file",
+		DefaultFilename: defaultName,
+		Filters:         []runtime.FileFilter{{DisplayName: "Log files (*.log, *.txt)", Pattern: "*.log;*.txt"}, {DisplayName: "All files (*.*)", Pattern: "*.*"}},
+	})
+	if err != nil || p == "" {
+		return sessionlog.Status{}, err
+	}
+	return a.sessionlog.StartRecording(sessionID, sessionlog.Options{
+		Path:       p,
+		StripANSI:  stripANSI,
+		Timestamps: timestamps,
+	})
+}
+
+func (a *App) SessionLogStop(sessionID string) error { return a.sessionlog.StopRecording(sessionID) }
+func (a *App) SessionLogList() []sessionlog.Status   { return a.sessionlog.List() }
+
+func (a *App) SessionExportText(defaultName, content string) (string, error) {
+	if defaultName == "" {
+		defaultName = "terminal-output.log"
+	}
+	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Export terminal output",
+		DefaultFilename: defaultName,
+		Filters:         []runtime.FileFilter{{DisplayName: "Log files (*.log, *.txt)", Pattern: "*.log;*.txt"}, {DisplayName: "All files (*.*)", Pattern: "*.*"}},
+	})
+	if err != nil || p == "" {
+		return "", err
+	}
+	return p, os.WriteFile(p, []byte(content), 0o644)
 }
 
 // --- serial ---

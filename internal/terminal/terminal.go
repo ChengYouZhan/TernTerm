@@ -36,6 +36,11 @@ type Info struct {
 //
 //	term:data:<id>  base64-encoded output bytes
 //	term:exit:<id>  string reason ("" on clean exit)
+type tapEntry struct {
+	onOutput func(info Info, data []byte)
+	onExit   func(sessionID string)
+}
+
 type Manager struct {
 	emit      events.Emitter
 	mu        sync.Mutex
@@ -43,6 +48,8 @@ type Manager struct {
 	nextID    atomic.Uint64
 	outputTap func(info Info, data []byte)
 	exitTap   func(sessionID string)
+	nextTapID uint64
+	taps      map[uint64]tapEntry
 }
 
 // SetTaps registers optional callbacks for terminal output and session exit
@@ -52,6 +59,24 @@ func (m *Manager) SetTaps(onOutput func(info Info, data []byte), onExit func(ses
 	m.outputTap = onOutput
 	m.exitTap = onExit
 	m.mu.Unlock()
+}
+
+// AddTap registers an additional subscriber for terminal output and exit events,
+// returning a function that unsubscribes it.
+func (m *Manager) AddTap(onOutput func(info Info, data []byte), onExit func(sessionID string)) func() {
+	m.mu.Lock()
+	if m.taps == nil {
+		m.taps = map[uint64]tapEntry{}
+	}
+	m.nextTapID++
+	id := m.nextTapID
+	m.taps[id] = tapEntry{onOutput: onOutput, onExit: onExit}
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.taps, id)
+		m.mu.Unlock()
+	}
 }
 
 type session struct {
@@ -102,11 +127,22 @@ func (m *Manager) pump(s *session) {
 			m.emit.Emit("term:data:"+s.info.ID, base64.StdEncoding.EncodeToString(buf[:n]))
 			m.mu.Lock()
 			tap := m.outputTap
+			var extra []func(Info, []byte)
+			for _, t := range m.taps {
+				if t.onOutput != nil {
+					extra = append(extra, t.onOutput)
+				}
+			}
 			m.mu.Unlock()
-			if tap != nil {
+			if tap != nil || len(extra) > 0 {
 				cp := make([]byte, n)
 				copy(cp, buf[:n])
-				tap(s.info, cp)
+				if tap != nil {
+					tap(s.info, cp)
+				}
+				for _, fn := range extra {
+					fn(s.info, cp)
+				}
 			}
 		}
 		if err != nil {
@@ -123,10 +159,19 @@ func (m *Manager) pump(s *session) {
 	m.mu.Lock()
 	delete(m.sessions, s.info.ID)
 	exitTap := m.exitTap
+	var extraExit []func(string)
+	for _, t := range m.taps {
+		if t.onExit != nil {
+			extraExit = append(extraExit, t.onExit)
+		}
+	}
 	m.mu.Unlock()
 	_ = s.be.Close()
 	if exitTap != nil {
 		exitTap(s.info.ID)
+	}
+	for _, fn := range extraExit {
+		fn(s.info.ID)
 	}
 	m.emit.Emit("term:exit:"+s.info.ID, reason)
 }

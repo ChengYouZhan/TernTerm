@@ -481,6 +481,33 @@ export namespace serialconsole {
 
 }
 
+export namespace sessionlog {
+	
+	export class Status {
+	    sessionId: string;
+	    path: string;
+	    stripAnsi: boolean;
+	    timestamps: boolean;
+	    bytes: number;
+	    startedAt: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionId = source["sessionId"];
+	        this.path = source["path"];
+	        this.stripAnsi = source["stripAnsi"];
+	        this.timestamps = source["timestamps"];
+	        this.bytes = source["bytes"];
+	        this.startedAt = source["startedAt"];
+	    }
+	}
+
+}
+
 export namespace sftpfs {
 	
 	export class Entry {

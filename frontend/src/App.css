@@ -2055,3 +2055,15 @@ button.link:hover { text-decoration: underline; }
 .sftp-list:focus {
     outline: none;
 }
+
+.rec-dot {
+    color: #f85149;
+    font-size: 0.72rem;
+    margin-right: 4px;
+    animation: rec-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes rec-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+}

@@ -382,6 +382,22 @@ export function SerialPreset(arg1) {
   return window['go']['main']['App']['SerialPreset'](arg1);
 }
 
+export function SessionExportText(arg1, arg2) {
+  return window['go']['main']['App']['SessionExportText'](arg1, arg2);
+}
+
+export function SessionLogList() {
+  return window['go']['main']['App']['SessionLogList']();
+}
+
+export function SessionLogStartPick(arg1, arg2, arg3, arg4) {
+  return window['go']['main']['App']['SessionLogStartPick'](arg1, arg2, arg3, arg4);
+}
+
+export function SessionLogStop(arg1) {
+  return window['go']['main']['App']['SessionLogStop'](arg1);
+}
+
 export function SetLLMSettings(arg1, arg2, arg3) {
   return window['go']['main']['App']['SetLLMSettings'](arg1, arg2, arg3);
 }

@@ -3,7 +3,7 @@ import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import {SearchAddon} from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
-import {HistoryAdd, HistoryList, TermClose, TermResize, TermWrite, TermWriteBytes} from '../wailsjs/go/main/App'
+import {HistoryAdd, HistoryList, SessionExportText, TermClose, TermResize, TermWrite, TermWriteBytes} from '../wailsjs/go/main/App'
 import {EventsOn} from '../wailsjs/runtime/runtime'
 import {TriggerHitEvent} from './TriggersPanel'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
@@ -85,11 +85,18 @@ export type TermAction = 'copy' | 'paste' | 'selectAll' | 'find'
 
 type Props = {
     id: string
+    title?: string
     kind: string // local | ssh | serial | adb
     // History key (terminal.Info.machine); commands are recorded when set
     // and history is on.
     machine?: string
     historyOn?: boolean
+    logEnabled?: boolean
+    logPath?: string
+    onStartLog?: (stripAnsi: boolean, withTimestamps: boolean) => void
+    onStopLog?: () => void
+    onRevealLog?: () => void
+    onNotify?: (msg: string) => void
     visible: boolean
     focused: boolean
     fontSize: number
@@ -107,7 +114,7 @@ type Props = {
 
 // One xterm.js instance bound to a backend session (see internal/terminal).
 export default function TerminalView({
-    id, kind, machine, historyOn = false, visible, focused, fontSize, theme, copyOnSelect, timestamps = false, style, localEcho, onFocus, onRegisterActions, onExit,
+    id, title, kind, machine, historyOn = false, logEnabled = false, logPath, onStartLog, onStopLog, onRevealLog, onNotify, visible, focused, fontSize, theme, copyOnSelect, timestamps = false, style, localEcho, onFocus, onRegisterActions, onExit,
 }: Props) {
     const {t} = useI18n()
     const host = useRef<HTMLDivElement>(null)
@@ -272,6 +279,26 @@ export default function TerminalView({
             searchInputRef.current?.select()
         })
     }, [])
+
+    const exportScrollback = useCallback(async () => {
+        const term = termRef.current
+        if (!term) return
+        const buf = term.buffer.active
+        const lines: string[] = []
+        for (let i = 0; i < buf.length; i++) {
+            const line = buf.getLine(i)
+            if (!line) continue
+            const text = line.translateToString(true)
+            if (line.isWrapped && lines.length > 0) lines[lines.length - 1] += text
+            else lines.push(text)
+        }
+        // Trim trailing empty lines from unused viewport rows.
+        while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
+        const safeName = (title || kind || 'terminal').replace(/[^a-zA-Z0-9._-]+/g, '_')
+        const stampStr = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+        const saved = await SessionExportText(`${safeName}-${stampStr}.log`, lines.join('\n') + '\n').catch(() => '')
+        if (saved && onNotify) onNotify(t('log.exported', {path: saved}))
+    }, [title, kind, onNotify, t])
 
     const closeSearch = useCallback(() => {
         setSearchOpen(false)
@@ -721,6 +748,20 @@ export default function TerminalView({
                     <div className="sep"/>
                     <div onClick={() => openSearch()}>{t('term.find')}</div>
                     <div onClick={() => { termRef.current?.clear(); termRef.current?.focus() }}>{t('term.clear')}</div>
+                    <div className="sep"/>
+                    {logEnabled && !logPath && onStartLog && (
+                        <>
+                            <div onClick={() => onStartLog(true, timestamps)}>{t('log.start')}</div>
+                            <div onClick={() => onStartLog(false, false)}>{t('log.startRaw')}</div>
+                        </>
+                    )}
+                    {logEnabled && logPath && onStopLog && (
+                        <>
+                            <div className="danger" onClick={() => onStopLog()}>{t('log.stop')}</div>
+                            {onRevealLog && <div onClick={() => onRevealLog()}>{t('log.reveal')}</div>}
+                        </>
+                    )}
+                    <div onClick={() => exportScrollback()}>{t('log.export')}</div>
                 </ContextMenu>
             )}
         </div>

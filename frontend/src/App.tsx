@@ -20,11 +20,11 @@ import MenuBar from './MenuBar'
 import SettingsDialog, {DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, SettingsTab} from './SettingsDialog'
 import {createTranslator, detectLang, I18nContext, Lang} from './i18n'
 import {
-    DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, OpenLocalShell,
-    SetModuleEnabled, SetUISettings, SSHForwardList, TriggerSetPaused, UISettings,
+    DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, OpenLocalShell, RevealPath,
+    SessionLogList, SessionLogStartPick, SessionLogStop, SetModuleEnabled, SetUISettings, SSHForwardList, TriggerSetPaused, UISettings,
 } from '../wailsjs/go/main/App'
 import {EventsOn, OnFileDrop, OnFileDropOff} from '../wailsjs/runtime/runtime'
-import {config, device, module, plugin, sshfwd} from '../wailsjs/go/models'
+import {config, device, module, plugin, sessionlog, sshfwd} from '../wailsjs/go/models'
 
 const DEFAULT_DOCK_WIDTH = 380
 const DEFAULT_SIDEBAR_WIDTH = 280
@@ -79,6 +79,7 @@ export default function App() {
     const [devices, setDevices] = useState<device.Device[]>([])
     const [busySerial, setBusySerial] = useState<string[]>([])
     const [tunnels, setTunnels] = useState<sshfwd.TunnelStatus[]>([])
+    const [logSessions, setLogSessions] = useState<sessionlog.Status[]>([])
     const [sideMode, setSideMode] = useState<'main' | 'tunnels' | 'triggers'>('main')
     const [pausedTriggers, setPausedTriggers] = useState<string[]>([])
     const [toastTabId, setToastTabId] = useState<string | null>(null)
@@ -175,6 +176,7 @@ export default function App() {
         ListDevices().then(d => setDevices(d ?? []))
         ListModules().then(setModules)
         SSHForwardList('').then(t => setTunnels(t ?? [])).catch(() => {})
+        SessionLogList().then(l => setLogSessions(l ?? [])).catch(() => {})
         loadProfiles()
         loadPlugins()
         UISettings().then(u => {
@@ -200,7 +202,10 @@ export default function App() {
             setToast(`[${h.ruleName}] ${h.message || h.line}`)
             setToastTabId(h.sessionId)
         })
-        return () => { offDev(); offFwd(); offTrg() }
+        const offLog = EventsOn('sessionlog:changed', (list: sessionlog.Status[]) => {
+            setLogSessions(list ?? [])
+        })
+        return () => { offDev(); offFwd(); offTrg(); offLog() }
     }, [loadProfiles, loadPlugins])
 
     useEffect(() => {
@@ -555,6 +560,26 @@ export default function App() {
         })
     }, [])
 
+    const startSessionLog = useCallback(async (tab: Tab, stripAnsi: boolean, withTimestamps: boolean) => {
+        const safe = (tab.title || tab.kind).replace(/[^a-zA-Z0-9._-]+/g, '_')
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+        try {
+            const st = await SessionLogStartPick(tab.id, `${safe}-${stamp}.log`, stripAnsi, withTimestamps)
+            if (st?.path) setToast(t('log.started', {path: st.path}))
+        } catch (e) {
+            setError(String(e))
+        }
+    }, [t])
+
+    const stopSessionLog = useCallback(async (tabId: string) => {
+        try {
+            await SessionLogStop(tabId)
+            setToast(t('log.stopped'))
+        } catch (e) {
+            setError(String(e))
+        }
+    }, [t])
+
     const pane0Tabs = tabs.filter(t => t.pane === 0)
     const pane1Tabs = tabs.filter(t => t.pane === 1)
 
@@ -615,6 +640,9 @@ export default function App() {
                          onDragEnd={() => { setDragTab(null); setDragOverTab(null); setDragOverSplit(false) }}
                          title={tab.path ?? tab.title}>
                         <span className={'kind kind-' + tab.kind}>{tab.kind === 'editor' ? 'edit' : tab.kind === 'image' ? 'img' : tab.kind}</span>
+                        {logSessions.some(l => l.sessionId === tab.id) && (
+                            <span className="rec-dot" title={t('log.recordingTip', {path: logSessions.find(l => l.sessionId === tab.id)?.path ?? ''})}>●</span>
+                        )}
                         {tab.title}
                         {tab.dirty && <span className="dirty" title={t('tab.unsaved')}>●</span>}
                         <button className="close" onClick={e => { e.stopPropagation(); closeTab(tab.id) }}>×</button>
@@ -859,11 +887,22 @@ export default function App() {
                                           onFocus={() => setFocusedPane(t.pane)}
                                           onEditText={() => openEditor(t.sessionId!, t.path!)}/>
                             ) : (
-                                <TerminalView key={t.id} id={t.id} kind={t.kind} machine={t.machine} historyOn={enabled('history')} visible={visible} focused={focused}
-                                              fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} timestamps={timestamps} style={style}
-                                              onFocus={() => setFocusedPane(t.pane)}
-                                              onRegisterActions={registerTermActions}
-                                              localEcho={t.localEcho} onExit={onExit}/>
+                                (() => {
+                                    const activeLog = logSessions.find(l => l.sessionId === t.id)
+                                    return (
+                                        <TerminalView key={t.id} id={t.id} title={t.title} kind={t.kind} machine={t.machine} historyOn={enabled('history')}
+                                                      logEnabled={enabled('sessionlog')} logPath={activeLog?.path}
+                                                      onStartLog={(strip, ts) => startSessionLog(t, strip, ts)}
+                                                      onStopLog={() => stopSessionLog(t.id)}
+                                                      onRevealLog={activeLog ? () => { RevealPath(activeLog.path).catch(() => {}) } : undefined}
+                                                      onNotify={setToast}
+                                                      visible={visible} focused={focused}
+                                                      fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} timestamps={timestamps} style={style}
+                                                      onFocus={() => setFocusedPane(t.pane)}
+                                                      onRegisterActions={registerTermActions}
+                                                      localEcho={t.localEcho} onExit={onExit}/>
+                                    )
+                                })()
                             )
                         })}
                         {isSplit && (

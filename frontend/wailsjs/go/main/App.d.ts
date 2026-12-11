@@ -19,6 +19,7 @@ import {sftpfs} from '../models';
 import {sshterm} from '../models';
 import {sshfwd} from '../models';
 import {secrets} from '../models';
+import {sessionlog} from '../models';
 import {sysmon} from '../models';
 import {trigger} from '../models';
 
@@ -211,6 +212,14 @@ export function SecretsStatus():Promise<secrets.Status>;
 export function SerialDefaults(arg1:string):Promise<serialconsole.Options>;
 
 export function SerialPreset(arg1:string):Promise<config.SerialPreset>;
+
+export function SessionExportText(arg1:string,arg2:string):Promise<string>;
+
+export function SessionLogList():Promise<Array<sessionlog.Status>>;
+
+export function SessionLogStartPick(arg1:string,arg2:string,arg3:boolean,arg4:boolean):Promise<sessionlog.Status>;
+
+export function SessionLogStop(arg1:string):Promise<void>;
 
 export function SetLLMSettings(arg1:llm.Settings,arg2:string,arg3:boolean):Promise<void>;
 
