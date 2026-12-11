@@ -496,6 +496,16 @@ export default function App() {
         const id = focusedTab?.kind === 'editor' ? focusedTab.sessionId : (focusedTab?.kind === 'ssh' && !focusedTab.exited ? focusedTab.id : null)
         return id && tabs.some(x => x.id === id && x.kind === 'ssh' && !x.exited) ? id : null
     })()
+
+    // Session shown in System Monitor: live SSH session, or "local" when on
+    // a Local Shell tab (or its editor) or Home.
+    const focusedMonitorSession = (() => {
+        if (focusedSSHSession) return focusedSSHSession
+        if (!focusedTab) return 'local'
+        if (focusedTab.kind === 'local' && !focusedTab.exited) return 'local'
+        if (focusedTab.kind === 'editor' && focusedTab.sessionId?.startsWith('local:')) return 'local'
+        return null
+    })()
     const fwdOn = enabled('sshfwd')
     const triggersOn = enabled('trigger')
     const canTunnels = !!focusedSSHSession && fwdOn
@@ -874,7 +884,7 @@ export default function App() {
                                  persistUI({...uiRef.current, dockWidth: DEFAULT_DOCK_WIDTH})
                              }}/>
                         {sysmonOn && (
-                            <SysMonPanel sessionId={focusedSSHSession} visible={showSysmonPanel}
+                            <SysMonPanel sessionId={focusedMonitorSession} visible={showSysmonPanel}
                                          styleMode={sysmonStyle}
                                          onToggleStyle={() => updateSysmonStyle(sysmonStyle === 'rings' ? 'cards' : 'rings')}
                                          onHide={() => setSysmonOpen(false)}/>

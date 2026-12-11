@@ -163,7 +163,7 @@ const en = {
 
     // System Monitor
     'sysmon.title': 'System Monitor',
-    'sysmon.noSSH': 'Focus an open SSH tab to view live system metrics.',
+    'sysmon.noSSH': 'Focus a Local Shell or SSH tab to view live system metrics.',
     'sysmon.loading': 'Collecting metrics…',
     'sysmon.users': '{count} user(s)',
     'sysmon.styleTitle': 'System Monitor Chart Style',
@@ -492,7 +492,7 @@ const zhTW: Record<MessageKey, string> = {
 
     // System Monitor
     'sysmon.title': '系統監控',
-    'sysmon.noSSH': '切換至已連線的 SSH 分頁以檢視即時系統資源。',
+    'sysmon.noSSH': '切換至本機終端機或 SSH 分頁以檢視即時系統資源。',
     'sysmon.loading': '正在讀取系統資訊…',
     'sysmon.users': '{count} 位使用者',
     'sysmon.styleTitle': '系統監控圖表樣式',

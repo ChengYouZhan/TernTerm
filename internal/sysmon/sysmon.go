@@ -119,13 +119,20 @@ const probeCmd = `printf '===HOST===\n'; hostname 2>/dev/null || true; ` +
 	`printf '===THERMAL===\n'; for d in /sys/class/thermal/thermal_zone*; do [ -d "$d" ] || continue; t=$(cat "$d/type" 2>/dev/null || true); v=$(cat "$d/temp" 2>/dev/null || true); printf '%s\t%s\n' "$t" "$v"; done 2>/dev/null || true; ` +
 	`printf '===GPU===\n'; command -v nvidia-smi >/dev/null 2>&1 && nvidia-smi --query-gpu=name,temperature.gpu --format=csv,noheader,nounits 2>/dev/null || true`
 
-// Sample collects a fresh resource snapshot for an open SSH session.
+// LocalSessionID is the session ID used to sample the local machine.
+const LocalSessionID = "local"
+
+// Sample collects a fresh resource snapshot for an open SSH session or the
+// local machine (when sessionID is "local" or "local:<termID>").
 func (m *Module) Sample(sessionID string) (Snapshot, error) {
 	m.mu.Lock()
 	on := m.on
 	m.mu.Unlock()
 	if !on {
 		return Snapshot{}, errors.New("System Monitor module is disabled")
+	}
+	if sessionID == LocalSessionID || strings.HasPrefix(sessionID, "local:") {
+		return m.sampleLocal(LocalSessionID)
 	}
 	client, err := m.ssh.Client(sessionID)
 	if err != nil {
