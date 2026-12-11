@@ -148,3 +148,41 @@ func TestExtractTarGz(t *testing.T) {
 		t.Fatalf("extracted binary = %q, err=%v", string(got), err)
 	}
 }
+
+func TestCheckFallbackOn403RateLimit(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/releases/latest":
+			http.Error(w, "API rate limit exceeded", http.StatusForbidden)
+		case "/owner/repo/releases/latest":
+			http.Redirect(w, r, srv.URL+"/owner/repo/releases/tag/v1.2.0", http.StatusFound)
+		case "/owner/repo/releases/download/v1.2.0/Ternterm-1.2.0-windows-amd64.zip":
+			w.Header().Set("Content-Length", "12345")
+			w.WriteHeader(http.StatusOK)
+		case "/owner/repo/releases/download/v1.2.0/Ternterm-1.2.0-windows-amd64.zip.sha256":
+			w.Header().Set("Content-Length", "96")
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	u := &Updater{
+		repo:       "owner/repo",
+		apiBase:    srv.URL,
+		webBase:    srv.URL,
+		client:     srv.Client(),
+		curVersion: func() string { return "1.1.0" },
+		goos:       "windows",
+		goarch:     "amd64",
+	}
+	res, err := u.Check(context.Background())
+	if err != nil {
+		t.Fatalf("fallback Check failed: %v", err)
+	}
+	if !res.HasUpdate || res.LatestVersion != "1.2.0" || !res.CanAutoApply || res.AssetSize != 12345 || res.SHA256URL == "" {
+		t.Fatalf("unexpected fallback CheckResult: %+v", res)
+	}
+}

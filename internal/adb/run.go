@@ -33,9 +33,9 @@ func run(ctx context.Context, addr, serial, cmd string, stdin io.Reader, stdout 
 	defer stop()
 
 	if stdin == nil {
-		if err := writePacket(c.Conn, idCloseStdin, nil); err != nil {
-			return err
-		}
+		// Best-effort: a fast command may already have sent stdout + idExit
+		// and closed the socket before we send idCloseStdin (EPIPE on Linux).
+		_ = writePacket(c.Conn, idCloseStdin, nil)
 	} else {
 		go func() {
 			buf := make([]byte, 32*1024)

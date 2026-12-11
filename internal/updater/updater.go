@@ -56,6 +56,7 @@ type Progress struct {
 type Updater struct {
 	repo       string
 	apiBase    string
+	webBase    string
 	client     *http.Client
 	emit       events.Emitter
 	curVersion func() string
@@ -70,6 +71,7 @@ func New(emit events.Emitter) *Updater {
 	return &Updater{
 		repo:       DefaultRepo,
 		apiBase:    "https://api.github.com",
+		webBase:    "https://github.com",
 		client:     &http.Client{Timeout: 0}, // per-request context controls timeout
 		emit:       emit,
 		curVersion: func() string { return version.Current().Version },
@@ -118,6 +120,11 @@ func (u *Updater) Check(ctx context.Context) (CheckResult, error) {
 	if resp.StatusCode == http.StatusNotFound {
 		return CheckResult{}, errors.New("no published releases found on GitHub")
 	}
+	// Unauthenticated GitHub API requests share a 60 req/hr limit per public IP.
+	// Fall back to the web releases/latest redirect (which has no API rate limit).
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests {
+		return u.checkViaWebRedirect(ctx)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return CheckResult{}, fmt.Errorf("GitHub API returned %s", resp.Status)
 	}
@@ -146,6 +153,104 @@ func (u *Updater) Check(ctx context.Context) (CheckResult, error) {
 		res.CanAutoApply = u.goos == "windows" || u.goos == "linux"
 	}
 	return res, nil
+}
+
+// checkViaWebRedirect resolves the latest release tag by following GitHub's
+// /releases/latest redirect (no API rate limit), then probes the platform asset.
+func (u *Updater) checkViaWebRedirect(ctx context.Context) (CheckResult, error) {
+	webBase := u.webBase
+	if webBase == "" {
+		webBase = "https://github.com"
+	}
+	latestURL := fmt.Sprintf("%s/%s/releases/latest", strings.TrimRight(webBase, "/"), u.repo)
+
+	noRedirect := *u.client
+	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, latestURL, nil)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	req.Header.Set("User-Agent", u.userAgent())
+
+	resp, err := noRedirect.Do(req)
+	if err != nil {
+		return CheckResult{}, fmt.Errorf("check update (web fallback): %w", err)
+	}
+	resp.Body.Close()
+
+	if resp.StatusCode < 300 || resp.StatusCode >= 400 {
+		return CheckResult{}, fmt.Errorf("GitHub Releases returned %s", resp.Status)
+	}
+	loc := resp.Header.Get("Location")
+	idx := strings.LastIndex(loc, "/releases/tag/")
+	if idx < 0 {
+		return CheckResult{}, errors.New("no published releases found on GitHub")
+	}
+	tag := strings.TrimSpace(loc[idx+len("/releases/tag/"):])
+	if tag == "" {
+		return CheckResult{}, errors.New("no published releases found on GitHub")
+	}
+
+	cur := strings.TrimPrefix(strings.TrimSpace(u.curVersion()), "v")
+	latest := strings.TrimPrefix(tag, "v")
+	releaseURL := loc
+	if !strings.HasPrefix(releaseURL, "http") {
+		releaseURL = strings.TrimRight(webBase, "/") + loc
+	}
+	res := CheckResult{
+		CurrentVersion: cur,
+		LatestVersion:  latest,
+		HasUpdate:      CompareVersions(latest, cur) > 0,
+		ReleaseURL:     releaseURL,
+	}
+
+	if name := expectedAssetName(latest, u.goos, u.goarch); name != "" {
+		dlBase := fmt.Sprintf("%s/%s/releases/download/%s", strings.TrimRight(webBase, "/"), u.repo, tag)
+		assetURL := dlBase + "/" + name
+		if size, ok := u.headAsset(ctx, assetURL); ok {
+			res.AssetName = name
+			res.AssetURL = assetURL
+			res.AssetSize = size
+			res.CanAutoApply = u.goos == "windows" || u.goos == "linux"
+			shaURL := assetURL + ".sha256"
+			if _, ok := u.headAsset(ctx, shaURL); ok {
+				res.SHA256URL = shaURL
+			}
+		}
+	}
+	return res, nil
+}
+
+func (u *Updater) headAsset(ctx context.Context, url string) (int64, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+	if err != nil {
+		return 0, false
+	}
+	req.Header.Set("User-Agent", u.userAgent())
+	resp, err := u.client.Do(req)
+	if err != nil {
+		return 0, false
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return 0, false
+	}
+	return resp.ContentLength, true
+}
+
+func expectedAssetName(ver, goos, goarch string) string {
+	switch goos {
+	case "windows":
+		return fmt.Sprintf("Ternterm-%s-windows-%s.zip", ver, goarch)
+	case "linux":
+		return fmt.Sprintf("Ternterm-%s-linux-%s.tar.gz", ver, goarch)
+	case "darwin":
+		return fmt.Sprintf("Ternterm-%s-macos-universal.zip", ver)
+	default:
+		return ""
+	}
 }
 
 // Apply downloads the release archive, verifies its SHA256 checksum (when a

@@ -99,6 +99,13 @@ type backend struct {
 
 func (b *backend) Resize(cols, rows int) error { return b.Pty.Resize(cols, rows) }
 func (b *backend) Wait() error                 { return b.cmd.Wait() }
+func (b *backend) Close() error {
+	err := b.Pty.Close()
+	if b.cmd != nil && b.cmd.Process != nil {
+		_ = b.cmd.Process.Kill()
+	}
+	return err
+}
 
 // DefaultShell picks PowerShell 7 > Windows PowerShell on Windows,
 // and $SHELL > bash > sh elsewhere.
