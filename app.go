@@ -16,6 +16,7 @@ import (
 	"ternterm/internal/history"
 	"ternterm/internal/llm"
 	"ternterm/internal/localshell"
+	"ternterm/internal/macro"
 	"ternterm/internal/module"
 	"ternterm/internal/osutil"
 	"ternterm/internal/plugin"
@@ -57,6 +58,7 @@ type App struct {
 	history    *history.Module
 	trigger    *trigger.Module
 	sessionlog *sessionlog.Module
+	macro      *macro.Module
 	updater    *updater.Updater
 	llm     *llm.Client
 }
@@ -90,8 +92,9 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
 	a.trigger = trigger.New(filepath.Join(store.Dir(), "triggers.json"), terms, emit)
 	a.sessionlog = sessionlog.New(terms, emit)
+	a.macro = macro.New(filepath.Join(store.Dir(), "macros.json"), terms, emit)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.trigger, a.sessionlog, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.trigger, a.sessionlog, a.macro, a.plugins)
 	return a
 }
 
@@ -255,6 +258,14 @@ func (a *App) SessionExportText(defaultName, content string) (string, error) {
 	}
 	return p, os.WriteFile(p, []byte(content), 0o644)
 }
+
+// --- macros & snippets ---
+
+func (a *App) MacroList() []macro.Macro                 { return a.macro.List() }
+func (a *App) MacroSave(m macro.Macro) (macro.Macro, error) { return a.macro.Save(m) }
+func (a *App) MacroDelete(id string) error              { return a.macro.Delete(id) }
+func (a *App) MacroRun(sessionID, macroID string) error { return a.macro.Run(sessionID, macroID) }
+func (a *App) MacroStop(sessionID string)               { a.macro.StopRun(sessionID) }
 
 // --- serial ---
 

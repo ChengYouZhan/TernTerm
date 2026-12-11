@@ -7,6 +7,7 @@ import {ADBDialog, Opened, SerialDialog, SSHDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import TunnelPanel from './TunnelPanel'
 import TriggersPanel, {TriggerHitEvent} from './TriggersPanel'
+import MacrosPanel from './MacrosPanel'
 import SysMonPanel, {SysMonStyle} from './SysMonPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
@@ -80,7 +81,7 @@ export default function App() {
     const [busySerial, setBusySerial] = useState<string[]>([])
     const [tunnels, setTunnels] = useState<sshfwd.TunnelStatus[]>([])
     const [logSessions, setLogSessions] = useState<sessionlog.Status[]>([])
-    const [sideMode, setSideMode] = useState<'main' | 'tunnels' | 'triggers'>('main')
+    const [sideMode, setSideMode] = useState<'main' | 'tunnels' | 'triggers' | 'macros'>('main')
     const [pausedTriggers, setPausedTriggers] = useState<string[]>([])
     const [toastTabId, setToastTabId] = useState<string | null>(null)
     const [modules, setModules] = useState<module.Info[]>([])
@@ -528,15 +529,18 @@ export default function App() {
     })()
     const fwdOn = enabled('sshfwd')
     const triggersOn = enabled('trigger')
+    const macrosOn = enabled('macro')
     const canTunnels = !!focusedSSHSession && fwdOn
-    const effectiveSideMode: 'main' | 'tunnels' | 'triggers' =
+    const effectiveSideMode: 'main' | 'tunnels' | 'triggers' | 'macros' =
         sideMode === 'tunnels' && !canTunnels ? 'main' :
         sideMode === 'triggers' && !triggersOn ? 'main' :
+        sideMode === 'macros' && !macrosOn ? 'main' :
         sideMode
     const showSSHTunnels = canTunnels && effectiveSideMode === 'tunnels'
     const showTriggers = triggersOn && effectiveSideMode === 'triggers'
-    const showHomePane = !shownPanel && !showSSHTunnels && !showTriggers
-    const showSideTabs = canTunnels || triggersOn
+    const showMacros = macrosOn && effectiveSideMode === 'macros'
+    const showHomePane = !shownPanel && !showSSHTunnels && !showTriggers && !showMacros
+    const showSideTabs = canTunnels || triggersOn || macrosOn
     const focusedTunnelCount = focusedSSHSession ? tunnels.filter(x => x.sessionId === focusedSSHSession).length : 0
 
     const markSerialBusy = useCallback((portId: string, busy: boolean) => {
@@ -724,6 +728,12 @@ export default function App() {
                                     {t('settings.tab.triggers')}
                                 </button>
                             )}
+                            {macrosOn && (
+                                <button className={effectiveSideMode === 'macros' ? 'active' : ''}
+                                        onClick={() => setSideMode('macros')}>
+                                    {t('side.macros')}
+                                </button>
+                            )}
                         </div>
                     )}
                     {[...panels].map(([fsId, title]) => (
@@ -740,6 +750,9 @@ export default function App() {
                             <TriggersPanel enabled={triggersOn} compact
                                            onOpenModules={() => setDialog({type: 'settings', tab: 'modules'})}/>
                         </div>
+                    )}
+                    {macrosOn && (
+                        <MacrosPanel terminalId={currentTerm} visible={showMacros} onNotify={setToast}/>
                     )}
 
                     <div className="home-pane" style={{display: showHomePane ? 'flex' : 'none'}}>

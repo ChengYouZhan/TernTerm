@@ -13,6 +13,7 @@ import {device} from '../models';
 import {module} from '../models';
 import {config} from '../models';
 import {localshell} from '../models';
+import {macro} from '../models';
 import {terminal} from '../models';
 import {jsontext} from '../models';
 import {sftpfs} from '../models';
@@ -130,6 +131,16 @@ export function LocalUpload(arg1:string,arg2:Array<string>,arg3:string):Promise<
 export function LocalUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function LocalWriteText(arg1:textfile.TextFile,arg2:boolean):Promise<textfile.TextFile>;
+
+export function MacroDelete(arg1:string):Promise<void>;
+
+export function MacroList():Promise<Array<macro.Macro>>;
+
+export function MacroRun(arg1:string,arg2:string):Promise<void>;
+
+export function MacroSave(arg1:macro.Macro):Promise<macro.Macro>;
+
+export function MacroStop(arg1:string):Promise<void>;
 
 export function OpenADBShell(arg1:string,arg2:number,arg3:number):Promise<terminal.Info>;
 

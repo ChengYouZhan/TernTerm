@@ -182,7 +182,7 @@ docs/plugins.md           Plugin developer guide
 - [x] P3: File panel ↔ terminal folder sync (cd the terminal here / go to the terminal's folder, via OSC 7)
 - [x] P3: View → timestamp received lines
 - [x] P4: Triggers & SSH Port forwarding (-L / -R / -D)
-- [ ] P4: Macros
+- [x] P4: Macros & Snippets (multi-step send / delay / wait-for-prompt sequences)
 
 ## License
 

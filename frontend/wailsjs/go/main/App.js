@@ -218,6 +218,26 @@ export function LocalWriteText(arg1, arg2) {
   return window['go']['main']['App']['LocalWriteText'](arg1, arg2);
 }
 
+export function MacroDelete(arg1) {
+  return window['go']['main']['App']['MacroDelete'](arg1);
+}
+
+export function MacroList() {
+  return window['go']['main']['App']['MacroList']();
+}
+
+export function MacroRun(arg1, arg2) {
+  return window['go']['main']['App']['MacroRun'](arg1, arg2);
+}
+
+export function MacroSave(arg1) {
+  return window['go']['main']['App']['MacroSave'](arg1);
+}
+
+export function MacroStop(arg1) {
+  return window['go']['main']['App']['MacroStop'](arg1);
+}
+
 export function OpenADBShell(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenADBShell'](arg1, arg2, arg3);
 }
