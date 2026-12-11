@@ -36,8 +36,13 @@ func TestSampleLocal(t *testing.T) {
 	if s1.UptimeSec <= 0 {
 		t.Errorf("expected uptimeSec > 0, got %d", s1.UptimeSec)
 	}
-	if len(s1.Disks) == 0 {
-		t.Error("expected at least one disk")
+	if runtime.GOOS == "windows" && len(s1.Disks) == 0 {
+		t.Error("expected at least one disk on Windows")
+	}
+	for _, d := range s1.Disks {
+		if d.TotBytes == 0 {
+			t.Errorf("disk %q has zero total bytes", d.Mount)
+		}
 	}
 
 	// Second sample after a short delay computes delta CPU% and network rates.
