@@ -158,11 +158,13 @@ func TestCheckFallbackOn403RateLimit(t *testing.T) {
 		case "/owner/repo/releases/latest":
 			http.Redirect(w, r, srv.URL+"/owner/repo/releases/tag/v1.2.0", http.StatusFound)
 		case "/owner/repo/releases/download/v1.2.0/Ternterm-1.2.0-windows-amd64.zip":
-			w.Header().Set("Content-Length", "12345")
-			w.WriteHeader(http.StatusOK)
+			w.Header().Set("Content-Range", "bytes 0-0/12345")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte("P"))
 		case "/owner/repo/releases/download/v1.2.0/Ternterm-1.2.0-windows-amd64.zip.sha256":
-			w.Header().Set("Content-Length", "96")
-			w.WriteHeader(http.StatusOK)
+			w.Header().Set("Content-Range", "bytes 0-0/96")
+			w.WriteHeader(http.StatusPartialContent)
+			_, _ = w.Write([]byte("a"))
 		default:
 			http.NotFound(w, r)
 		}

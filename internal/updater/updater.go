@@ -209,13 +209,13 @@ func (u *Updater) checkViaWebRedirect(ctx context.Context) (CheckResult, error) 
 	if name := expectedAssetName(latest, u.goos, u.goarch); name != "" {
 		dlBase := fmt.Sprintf("%s/%s/releases/download/%s", strings.TrimRight(webBase, "/"), u.repo, tag)
 		assetURL := dlBase + "/" + name
-		if size, ok := u.headAsset(ctx, assetURL); ok {
+		if size, ok := u.probeAsset(ctx, assetURL); ok {
 			res.AssetName = name
 			res.AssetURL = assetURL
 			res.AssetSize = size
 			res.CanAutoApply = u.goos == "windows" || u.goos == "linux"
 			shaURL := assetURL + ".sha256"
-			if _, ok := u.headAsset(ctx, shaURL); ok {
+			if _, ok := u.probeAsset(ctx, shaURL); ok {
 				res.SHA256URL = shaURL
 			}
 		}
@@ -223,21 +223,35 @@ func (u *Updater) checkViaWebRedirect(ctx context.Context) (CheckResult, error) 
 	return res, nil
 }
 
-func (u *Updater) headAsset(ctx context.Context, url string) (int64, bool) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
+// probeAsset verifies a release asset URL exists and returns its byte size.
+// Uses GET with Range: bytes=0-0 instead of HEAD because GitHub's CDN redirects
+// to GET-presigned storage URLs that reject HEAD requests.
+func (u *Updater) probeAsset(ctx context.Context, url string) (int64, bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, false
 	}
 	req.Header.Set("User-Agent", u.userAgent())
+	req.Header.Set("Range", "bytes=0-0")
 	resp, err := u.client.Do(req)
 	if err != nil {
 		return 0, false
 	}
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
 		return 0, false
 	}
-	return resp.ContentLength, true
+	if cr := resp.Header.Get("Content-Range"); cr != "" {
+		if i := strings.LastIndexByte(cr, '/'); i >= 0 {
+			if n, err := strconv.ParseInt(strings.TrimSpace(cr[i+1:]), 10, 64); err == nil && n > 0 {
+				return n, true
+			}
+		}
+	}
+	if resp.ContentLength > 0 {
+		return resp.ContentLength, true
+	}
+	return 0, true
 }
 
 func expectedAssetName(ver, goos, goarch string) string {

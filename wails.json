@@ -13,7 +13,7 @@
   "info": {
     "companyName": "Ternterm",
     "productName": "Ternterm",
-    "productVersion": "1.2.0",
+    "productVersion": "1.2.1",
     "copyright": "Copyright 2026 dennis.zhan. Licensed under Apache-2.0.",
     "comments": "Cross-platform terminal toolbox: SSH/SFTP, serial, ADB and local shells."
   }
