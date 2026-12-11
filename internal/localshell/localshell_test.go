@@ -28,7 +28,7 @@ func TestStopWithOpenShellDoesNotCrash(t *testing.T) {
 	}
 	ew := exitWatch{ch: make(chan string, 2)}
 	terms := terminal.NewManager(ew)
-	m := New(terms, store)
+	m := New(terms, store, ew)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}

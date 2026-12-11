@@ -8,7 +8,8 @@ import {FileIcon, HomeIcon} from './fileIcons'
 import {useI18n} from './i18n'
 import ContextMenu from './ContextMenu'
 import {focusTerminal} from './plugins/bus'
-import {cdCommand, CWD_PROBE, getShell, sameHost} from './shellstate'
+import {cdCommand, cwdProbe, getShell, sameHost, shellFlavor} from './shellstate'
+import {joinPath, parentPath} from './fspath'
 
 type Props = {
     fsId: string // SSH tab ID (SFTP) or "adb:<serial>"
@@ -34,17 +35,6 @@ const EDIT_STATE: Record<string, string> = {
 }
 
 type Menu = { x: number, y: number, entry: Entry } | null
-
-function parent(p: string): string {
-    if (p === '/' || p === '') return '/'
-    const trimmed = p.replace(/\/+$/, '')
-    const i = trimmed.lastIndexOf('/')
-    return i <= 0 ? '/' : trimmed.slice(0, i)
-}
-
-function join(dir: string, name: string): string {
-    return dir.endsWith('/') ? dir + name : dir + '/' + name
-}
 
 export const fmtSize = fmtBytes
 
@@ -137,7 +127,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
                 next[i] = t
                 return next
             })
-            if (t.direction === 'upload' && t.state === 'done' && parent(t.dst) === cwdRef.current) {
+            if (t.direction === 'upload' && t.state === 'done' && parentPath(t.dst) === cwdRef.current) {
                 load(cwdRef.current)
             }
         })
@@ -185,8 +175,9 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
     }
 
     // Panel -> terminal: type `cd <this folder>` and run it.
+    const flavor = api.kind === 'local' ? shellFlavor(title) : 'posix'
     const cdTerminal = () => run(async () => {
-        shell().send(cdCommand(cwd))
+        shell().send(cdCommand(cwd, flavor))
         focusTerminal(terminalId!)
     })
 
@@ -198,7 +189,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
         let c = sh.cwd()
         if (!c?.auto) {
             const next = sh.nextCwd(4000)
-            sh.send(CWD_PROBE)
+            sh.send(cwdProbe(flavor))
             c = await next
         }
         if (!c) throw new Error(t('file.cwdUnknown'))
@@ -208,10 +199,11 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
     })
 
     // Double-click: folders open, text files go to the built-in editor,
-    // everything else is downloaded.
+    // everything else opens in the OS app (local) or is downloaded (remote).
     const open = (e: Entry) => {
         if (e.isDir) load(e.path)
         else if (looksText(e)) onEdit(sessionId, e.path)
+        else if (api.openExternal) run(() => api.openExternal!(e.path))
         else run(() => api.downloadPick([e.path]))
     }
 
@@ -238,18 +230,19 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
 
     const mkdir = () => {
         const name = prompt(t('file.newFolderPrompt'))
-        if (name) run(async () => { await api.mkdir(join(cwd, name)); await load(cwd) })
+        if (name) run(async () => { await api.mkdir(joinPath(cwd, name)); await load(cwd) })
     }
 
     const rename = (e: Entry) => {
         const name = prompt(t('file.renamePrompt'), e.name)
-        if (name && name !== e.name) run(async () => { await api.rename(e.path, join(parent(e.path), name)); await load(cwd) })
+        if (name && name !== e.name) run(async () => { await api.rename(e.path, joinPath(parentPath(e.path), name)); await load(cwd) })
     }
 
     const remove = (paths: string[]) => {
         if (!paths.length) return
         const what = paths.length === 1 ? `"${paths[0]}"` : `${paths.length} items`
-        if (!confirm(`Delete ${what} on the ${api.kind === 'adb' ? 'device' : 'server'}? Folders are deleted with everything inside. This cannot be undone.`)) return
+        const where = api.kind === 'adb' ? 'on the device' : api.kind === 'local' ? 'on this computer' : 'on the server'
+        if (!confirm(`Delete ${what} ${where}? Folders are deleted with everything inside. This cannot be undone.`)) return
         run(async () => {
             for (const p of paths) await api.remove(p)
             await load(cwd)
@@ -262,18 +255,18 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
              data-fs-id={fsId} data-fs-cwd={cwd}>
             <div className="sftp-title" title={title}>{title}</div>
             <div className="sftp-toolbar">
-                <button title={t('file.up')} onClick={() => load(parent(cwd))}>↑</button>
+                <button title={t('file.up')} onClick={() => load(parentPath(cwd))}>↑</button>
                 <button title={t('file.home')} onClick={() => api.home().then(load)}><HomeIcon/></button>
                 <button title={t('file.refresh')} onClick={() => load(cwd)}>⟳</button>
                 <button title={t('file.followTerminal')} disabled={!terminalId} onClick={followTerminal}>⇠_</button>
                 <button title={t('file.cdTerminal')} disabled={!terminalId || !cwd} onClick={cdTerminal}>⇢_</button>
-                <button title={t('file.newFolder')} onClick={mkdir}>+📁</button>
-                <button title={t('file.upload')} onClick={() => run(() => api.uploadPick(cwd))}>⇧</button>
-                <button title={t('file.download')} disabled={!selected.size}
+                <button title={t('file.newFolder')} disabled={!cwd} onClick={mkdir}>+📁</button>
+                <button title={api.kind === 'local' ? t('file.copyIn') : t('file.upload')} disabled={!cwd} onClick={() => run(() => api.uploadPick(cwd))}>⇧</button>
+                <button title={api.kind === 'local' ? t('file.copyOut') : t('file.download')} disabled={!selected.size}
                         onClick={() => run(() => api.downloadPick(selectedPaths()))}>⇩</button>
                 <button title={t('file.delete')} disabled={!selected.size} onClick={() => remove(selectedPaths())}>🗑</button>
             </div>
-            <form onSubmit={e => { e.preventDefault(); load(pathInput.trim() || '/') }}>
+            <form onSubmit={e => { e.preventDefault(); load(pathInput.trim()) }}>
                 <input className="sftp-path" value={pathInput} onChange={e => setPathInput(e.target.value)} spellCheck={false}/>
             </form>
             <div className="sftp-filter">
@@ -330,7 +323,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
                     </div>
                 ))}
             </div>
-            <div className="sftp-hint">{t('file.dropHint')}</div>
+            <div className="sftp-hint">{api.kind === 'local' ? t('file.dropHintLocal') : t('file.dropHint')}</div>
 
             {edits.length > 0 && (
                 <div className="xfers">
@@ -367,8 +360,10 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit}: Pr
                     {!menu.entry.isDir && <div onClick={() => onEdit(sessionId, menu.entry.path)}>{t('file.edit')}</div>}
                     {!menu.entry.isDir && api.readTextSudo && <div onClick={() => onEdit(sessionId, menu.entry.path, true)}>{t('file.editSudo')}</div>}
                     {!menu.entry.isDir && api.editExternal && <div onClick={() => editExternal(menu.entry.path)}>{t('file.editExternal')}</div>}
-                    {!menu.entry.isDir && <div className="sep"/>}
-                    <div onClick={() => run(() => api.downloadPick(selectedPaths().length ? selectedPaths() : [menu.entry.path]))}>{t('file.downloadMenu')}</div>
+                    {!menu.entry.isDir && api.openExternal && <div onClick={() => run(() => api.openExternal!(menu.entry.path))}>{t('file.openExternal')}</div>}
+                    {api.reveal && <div onClick={() => run(() => api.reveal!(menu.entry.path))}>{t('file.reveal')}</div>}
+                    <div className="sep"/>
+                    <div onClick={() => run(() => api.downloadPick(selectedPaths().length ? selectedPaths() : [menu.entry.path]))}>{api.kind === 'local' ? t('file.copyOutMenu') : t('file.downloadMenu')}</div>
                     <div onClick={() => rename(menu.entry)}>{t('file.renameMenu')}</div>
                     <div onClick={() => navigator.clipboard.writeText(menu.entry.path)}>{t('file.copyPath')}</div>
                     <div className="danger" onClick={() => remove(selectedPaths().length ? selectedPaths() : [menu.entry.path])}>{t('file.deleteMenu')}</div>

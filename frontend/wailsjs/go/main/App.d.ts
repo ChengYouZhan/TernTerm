@@ -11,6 +11,7 @@ import {llm} from '../models';
 import {device} from '../models';
 import {module} from '../models';
 import {config} from '../models';
+import {localshell} from '../models';
 import {terminal} from '../models';
 import {jsontext} from '../models';
 import {sftpfs} from '../models';
@@ -89,6 +90,36 @@ export function ListPlugins():Promise<Array<plugin.Info>>;
 export function ListSSHProfiles():Promise<Array<config.SSHProfile>>;
 
 export function LoadPlugin(arg1:string):Promise<plugin.Bundle>;
+
+export function LocalCancelTransfer(arg1:string):Promise<void>;
+
+export function LocalClearFinished():Promise<void>;
+
+export function LocalDownloadPick(arg1:string,arg2:Array<string>):Promise<Array<string>>;
+
+export function LocalHome():Promise<string>;
+
+export function LocalHostname():Promise<string>;
+
+export function LocalList(arg1:string):Promise<Array<localshell.Entry>>;
+
+export function LocalMkdir(arg1:string):Promise<void>;
+
+export function LocalOpenExternal(arg1:string):Promise<void>;
+
+export function LocalReadText(arg1:string):Promise<textfile.TextFile>;
+
+export function LocalRemove(arg1:string):Promise<void>;
+
+export function LocalRename(arg1:string,arg2:string):Promise<void>;
+
+export function LocalTransfers():Promise<Array<xfer.Transfer>>;
+
+export function LocalUpload(arg1:string,arg2:Array<string>,arg3:string):Promise<Array<string>>;
+
+export function LocalUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
+
+export function LocalWriteText(arg1:textfile.TextFile,arg2:boolean):Promise<textfile.TextFile>;
 
 export function OpenADBShell(arg1:string,arg2:number,arg3:number):Promise<terminal.Info>;
 

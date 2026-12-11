@@ -14,7 +14,9 @@ import (
 	pty "github.com/aymanbagabas/go-pty"
 
 	"ternterm/internal/config"
+	"ternterm/internal/events"
 	"ternterm/internal/terminal"
+	"ternterm/internal/xfer"
 )
 
 const Kind = "local"
@@ -22,20 +24,27 @@ const Kind = "local"
 type Module struct {
 	terms *terminal.Manager
 	store *config.Store
+	xfers *xfer.Queue
 	mu    sync.Mutex
+	ctx   context.Context
 	on    bool
 }
 
-func New(terms *terminal.Manager, store *config.Store) *Module {
-	return &Module{terms: terms, store: store}
+func New(terms *terminal.Manager, store *config.Store, emit events.Emitter) *Module {
+	return &Module{
+		terms: terms,
+		store: store,
+		xfers: xfer.NewQueue("l", emit, 3),
+	}
 }
 
 func (*Module) ID() string           { return "localshell" }
 func (*Module) Name() string         { return "Local Shell" }
 func (*Module) DefaultEnabled() bool { return true }
 
-func (m *Module) Start(context.Context) error {
+func (m *Module) Start(ctx context.Context) error {
 	m.mu.Lock()
+	m.ctx = ctx
 	m.on = true
 	m.mu.Unlock()
 	return nil
@@ -43,8 +52,10 @@ func (m *Module) Start(context.Context) error {
 
 func (m *Module) Stop() error {
 	m.mu.Lock()
+	m.ctx = nil
 	m.on = false
 	m.mu.Unlock()
+	m.xfers.CancelAll()
 	m.terms.CloseKind(Kind)
 	return nil
 }

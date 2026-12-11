@@ -278,6 +278,35 @@ export namespace llm {
 
 }
 
+export namespace localshell {
+	
+	export class Entry {
+	    name: string;
+	    path: string;
+	    size: number;
+	    mode: string;
+	    modTime: number;
+	    isDir: boolean;
+	    isLink: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new Entry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.size = source["size"];
+	        this.mode = source["mode"];
+	        this.modTime = source["modTime"];
+	        this.isDir = source["isDir"];
+	        this.isLink = source["isLink"];
+	    }
+	}
+
+}
+
 export namespace module {
 	
 	export class Info {

@@ -1,19 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {CWD_PROBE, cdCommand, parseOsc7, sameHost, shQuote} from './shellstate.ts'
+import {CWD_PROBE, PWSH_CWD_PROBE, cdCommand, cwdProbe, parseOsc7, sameHost, shQuote, shellFlavor} from './shellstate.ts'
 
 test('parseOsc7 reads host and path', () => {
     assert.deepEqual(parseOsc7('file://box/home/me'), {host: 'box', path: '/home/me'})
     assert.deepEqual(parseOsc7('file:///tmp'), {host: '', path: '/tmp'})
     assert.deepEqual(parseOsc7('file://box/my%20dir/%E4%B8%AD'), {host: 'box', path: '/my dir/中'})
     assert.deepEqual(parseOsc7('file://box/100%'), {host: 'box', path: '/100%'})
+    assert.deepEqual(parseOsc7('file://MYPC/C:/Users/rd'), {host: 'MYPC', path: 'C:\\Users\\rd'})
+    assert.deepEqual(parseOsc7('file://MYPC/C:/'), {host: 'MYPC', path: 'C:\\'})
     assert.equal(parseOsc7('http://x/y'), null)
 })
 
 test('cdCommand quotes any folder name', () => {
     assert.equal(shQuote("it's"), `'it'\\''s'`)
     assert.equal(cdCommand('/a b/$x'), "\x05\x15 cd -- '/a b/$x'\r")
+    assert.equal(cdCommand("C:\\Users\\o'brien", 'pwsh'), "\x1b Set-Location -LiteralPath 'C:\\Users\\o''brien'\r")
+    assert.equal(cdCommand('C:\\Users\\rd', 'cmd'), '\x1b cd /d "C:\\Users\\rd"\r')
+})
+
+test('shellFlavor detects PowerShell, cmd, and POSIX', () => {
+    assert.equal(shellFlavor('pwsh.exe'), 'pwsh')
+    assert.equal(shellFlavor('powershell.exe'), 'pwsh')
+    assert.equal(shellFlavor('cmd.exe'), 'cmd')
+    assert.equal(shellFlavor('bash'), 'posix')
+    assert.equal(cwdProbe('pwsh'), PWSH_CWD_PROBE)
+    assert.equal(cwdProbe('posix'), CWD_PROBE)
 })
 
 test('sameHost compares short names', () => {

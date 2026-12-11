@@ -25,13 +25,14 @@ import {toml} from '@codemirror/legacy-modes/mode/toml'
 import {dockerFile} from '@codemirror/legacy-modes/mode/dockerfile'
 import {lua} from '@codemirror/legacy-modes/mode/lua'
 import {apiFor, TextFile} from './fileApi'
+import {baseName} from './fspath'
 import {useI18n} from './i18n'
 import {Modal, Row} from './Dialogs'
 import {Ask, permissionDenied, withSudo} from './sudoflow'
 
 // Picks syntax highlighting from the file name.
 function languageFor(path: string): Extension {
-    const name = path.split('/').pop()!.toLowerCase()
+    const name = baseName(path).toLowerCase()
     const ext = name.includes('.') ? name.split('.').pop()! : ''
     if (name === 'dockerfile' || name.startsWith('dockerfile.')) return StreamLanguage.define(dockerFile)
     if (name.includes('nginx') && (ext === 'conf' || ext === '')) return StreamLanguage.define(nginx)

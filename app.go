@@ -65,7 +65,7 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 		store:   store,
 		terms:   terms,
 		devices: devices,
-		local:   localshell.New(terms, store),
+		local:   localshell.New(terms, store, emit),
 		serial:  serialconsole.New(devices, terms),
 		adb:     adb.New(devices, terms, emit),
 	}
@@ -107,6 +107,48 @@ func (a *App) AppVersion() version.Info { return version.Current() }
 func (a *App) OpenLocalShell(cols, rows int) (terminal.Info, error) {
 	return a.local.Open(cols, rows)
 }
+
+// --- local files (sessionID is "local:<termID>") ---
+
+func (a *App) LocalHome() (string, error)                      { return a.local.Home() }
+func (a *App) LocalHostname() (string, error)                  { return a.local.Hostname() }
+func (a *App) LocalList(dir string) ([]localshell.Entry, error) { return a.local.List(dir) }
+func (a *App) LocalMkdir(p string) error                       { return a.local.Mkdir(p) }
+func (a *App) LocalRename(from, to string) error               { return a.local.Rename(from, to) }
+func (a *App) LocalRemove(p string) error                      { return a.local.Remove(p) }
+func (a *App) LocalOpenExternal(p string) error                { return a.local.OpenExternal(p) }
+
+func (a *App) LocalReadText(p string) (textfile.TextFile, error) {
+	return a.local.ReadText(p)
+}
+
+func (a *App) LocalWriteText(tf textfile.TextFile, force bool) (textfile.TextFile, error) {
+	return a.local.WriteText(tf, force)
+}
+
+func (a *App) LocalUpload(sessionID string, localPaths []string, dstDir string) ([]string, error) {
+	return a.local.CopyIn(sessionID, localPaths, dstDir)
+}
+
+func (a *App) LocalUploadPick(sessionID, dstDir string) ([]string, error) {
+	files, err := runtime.OpenMultipleFilesDialog(a.ctx, runtime.OpenDialogOptions{Title: "Copy files to " + dstDir})
+	if err != nil || len(files) == 0 {
+		return nil, err
+	}
+	return a.local.CopyIn(sessionID, files, dstDir)
+}
+
+func (a *App) LocalDownloadPick(sessionID string, srcPaths []string) ([]string, error) {
+	dir, err := runtime.OpenDirectoryDialog(a.ctx, runtime.OpenDialogOptions{Title: "Copy to folder"})
+	if err != nil || dir == "" {
+		return nil, err
+	}
+	return a.local.CopyOut(sessionID, srcPaths, dir)
+}
+
+func (a *App) LocalTransfers() []xfer.Transfer { return a.local.Transfers() }
+func (a *App) LocalCancelTransfer(id string)   { a.local.CancelTransfer(id) }
+func (a *App) LocalClearFinished()             { a.local.ClearFinished() }
 
 func (a *App) TermWrite(id, data string) error { return a.terms.Write(id, data) }
 

@@ -142,6 +142,66 @@ export function LoadPlugin(arg1) {
   return window['go']['main']['App']['LoadPlugin'](arg1);
 }
 
+export function LocalCancelTransfer(arg1) {
+  return window['go']['main']['App']['LocalCancelTransfer'](arg1);
+}
+
+export function LocalClearFinished() {
+  return window['go']['main']['App']['LocalClearFinished']();
+}
+
+export function LocalDownloadPick(arg1, arg2) {
+  return window['go']['main']['App']['LocalDownloadPick'](arg1, arg2);
+}
+
+export function LocalHome() {
+  return window['go']['main']['App']['LocalHome']();
+}
+
+export function LocalHostname() {
+  return window['go']['main']['App']['LocalHostname']();
+}
+
+export function LocalList(arg1) {
+  return window['go']['main']['App']['LocalList'](arg1);
+}
+
+export function LocalMkdir(arg1) {
+  return window['go']['main']['App']['LocalMkdir'](arg1);
+}
+
+export function LocalOpenExternal(arg1) {
+  return window['go']['main']['App']['LocalOpenExternal'](arg1);
+}
+
+export function LocalReadText(arg1) {
+  return window['go']['main']['App']['LocalReadText'](arg1);
+}
+
+export function LocalRemove(arg1) {
+  return window['go']['main']['App']['LocalRemove'](arg1);
+}
+
+export function LocalRename(arg1, arg2) {
+  return window['go']['main']['App']['LocalRename'](arg1, arg2);
+}
+
+export function LocalTransfers() {
+  return window['go']['main']['App']['LocalTransfers']();
+}
+
+export function LocalUpload(arg1, arg2, arg3) {
+  return window['go']['main']['App']['LocalUpload'](arg1, arg2, arg3);
+}
+
+export function LocalUploadPick(arg1, arg2) {
+  return window['go']['main']['App']['LocalUploadPick'](arg1, arg2);
+}
+
+export function LocalWriteText(arg1, arg2) {
+  return window['go']['main']['App']['LocalWriteText'](arg1, arg2);
+}
+
 export function OpenADBShell(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenADBShell'](arg1, arg2, arg3);
 }

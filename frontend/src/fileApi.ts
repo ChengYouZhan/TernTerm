@@ -1,6 +1,6 @@
-// One file-panel API over the two backends. A panel is identified by its
-// "fsId": the SSH terminal tab ID for SFTP, or "adb:<serial>" for a device.
-// Transfers carry the same ID in their sessionId field.
+// One file-panel API over the three backends. A panel is identified by its
+// "fsId": the SSH terminal tab ID for SFTP, "adb:<serial>" for a device, or
+// "local:<termID>" for a local shell. Transfers carry the same ID in sessionId.
 import * as App from '../wailsjs/go/main/App'
 import {sftpfs, textfile} from '../wailsjs/go/models'
 import type {Transfer} from './Transfers'
@@ -18,7 +18,7 @@ export type Entry = {
 export type TextFile = textfile.TextFile
 
 export type FileAPI = {
-    kind: 'sftp' | 'adb'
+    kind: 'sftp' | 'adb' | 'local'
     home(): Promise<string>
     // The machine's name, to check a terminal's folder report is about it.
     hostname(): Promise<string>
@@ -34,18 +34,44 @@ export type FileAPI = {
     clearFinished(): Promise<void>
     readText(p: string): Promise<TextFile>
     writeText(tf: TextFile, force: boolean): Promise<TextFile>
-    // Only SFTP can open files in an external app and sync them back.
+    // Only SFTP downloads to a temp file and syncs external edits back.
     editExternal?(p: string): Promise<sftpfs.ExternalEdit>
+    // Local files open directly in their OS-associated app or file manager.
+    openExternal?(p: string): Promise<void>
+    reveal?(p: string): Promise<void>
     // As root through sudo (SSH only). password "" tries without one.
     readTextSudo?(p: string, password: string): Promise<TextFile>
     writeTextSudo?(tf: TextFile, force: boolean, password: string): Promise<TextFile>
 }
 
 const ADB = 'adb:'
+const LOCAL = 'local:'
 
 export function adbFsId(serial: string): string { return ADB + serial }
+export function localFsId(termId: string): string { return LOCAL + termId }
 
 export function apiFor(fsId: string): FileAPI {
+    if (fsId.startsWith(LOCAL)) {
+        return {
+            kind: 'local',
+            home: () => App.LocalHome(),
+            hostname: () => App.LocalHostname(),
+            list: async d => (await App.LocalList(d)) ?? [],
+            mkdir: p => App.LocalMkdir(p),
+            rename: (a, b) => App.LocalRename(a, b),
+            remove: p => App.LocalRemove(p),
+            upload: (l, d) => App.LocalUpload(fsId, l, d),
+            uploadPick: d => App.LocalUploadPick(fsId, d),
+            downloadPick: p => App.LocalDownloadPick(fsId, p),
+            transfers: async () => ((await App.LocalTransfers()) ?? []) as unknown as Transfer[],
+            cancel: App.LocalCancelTransfer,
+            clearFinished: App.LocalClearFinished,
+            readText: p => App.LocalReadText(p),
+            writeText: (tf, f) => App.LocalWriteText(tf, f),
+            openExternal: p => App.LocalOpenExternal(p),
+            reveal: p => App.RevealPath(p),
+        }
+    }
     if (fsId.startsWith(ADB)) {
         const s = fsId.slice(ADB.length)
         return {

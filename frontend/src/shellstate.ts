@@ -40,7 +40,8 @@ export function getShell(id: string | undefined): ShellHandle | undefined {
 
 // parseOsc7 reads the OSC 7 payload "file://host/path". Shells that follow
 // the spec percent-encode the path; our probe sends it raw, so decoding is
-// best-effort.
+// best-effort. Windows paths arrive as "/C:/Users/..." and are normalized to
+// "C:\Users\...".
 export function parseOsc7(data: string): { host: string, path: string } | null {
     const m = /^file:\/\/([^/]*)(\/.*)$/.exec(data)
     if (!m) return null
@@ -48,7 +49,20 @@ export function parseOsc7(data: string): { host: string, path: string } | null {
     if (/%[0-9a-f]{2}/i.test(path)) {
         try { path = decodeURIComponent(path) } catch { /* keep raw */ }
     }
+    if (/^\/[a-zA-Z]:(\/|$)/.test(path)) {
+        path = path.slice(1).replace(/\//g, '\\')
+        if (path.length === 2) path += '\\'
+    }
     return {host: m[1], path}
+}
+
+export type ShellFlavor = 'posix' | 'pwsh' | 'cmd'
+
+export function shellFlavor(title?: string): ShellFlavor {
+    const t = (title ?? '').trim().toLowerCase()
+    if (t === 'pwsh' || t === 'pwsh.exe' || t === 'powershell' || t === 'powershell.exe') return 'pwsh'
+    if (t === 'cmd' || t === 'cmd.exe') return 'cmd'
+    return 'posix'
 }
 
 // Ctrl+E then Ctrl+U: move to the end of the line and erase it, so a
@@ -61,13 +75,30 @@ export function shQuote(s: string): string {
     return "'" + s.replace(/'/g, `'\\''`) + "'"
 }
 
-export function cdCommand(path: string): string {
+export function psQuote(s: string): string {
+    return "'" + s.replace(/'/g, "''") + "'"
+}
+
+export function cdCommand(path: string, flavor: ShellFlavor = 'posix'): string {
+    if (flavor === 'pwsh') {
+        return `\x1b Set-Location -LiteralPath ${psQuote(path)}\r`
+    }
+    if (flavor === 'cmd') {
+        return `\x1b cd /d "${path.replace(/"/g, '')}"\r`
+    }
     return `${CLEAR_LINE} cd -- ${shQuote(path)}\r`
 }
 
 // Same hostname fallback as the backend's sftpfs.HostnameCmd, so the two
 // names compare.
 export const CWD_PROBE = `${CLEAR_LINE} printf '\\033]7;file://%s%s\\007' "$(hostname 2>/dev/null || uname -n)" "$PWD"\r`
+
+export const PWSH_CWD_PROBE = `\x1b [Console]::Write("$([char]27)]7;file://$env:COMPUTERNAME/$((Get-Location).Path -replace '\\\\','/')$([char]7)")\r`
+
+export function cwdProbe(flavor: ShellFlavor = 'posix'): string {
+    if (flavor === 'pwsh') return PWSH_CWD_PROBE
+    return CWD_PROBE
+}
 
 // sameHost compares the short names, case-insensitively: OSC 7 may carry
 // "box.lan" where `hostname` printed "box". An empty name can't be checked.

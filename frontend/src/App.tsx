@@ -11,7 +11,8 @@ import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
 import {getShell} from './shellstate'
 import {HomeIcon, PhoneIcon, SerialIcon, ServerIcon, SplitLeftIcon, SplitRightIcon, TunnelIcon} from './fileIcons'
-import {adbFsId, apiFor} from './fileApi'
+import {adbFsId, apiFor, localFsId} from './fileApi'
+import {baseName} from './fspath'
 import PluginDock from './plugins/PluginDock'
 import {LLMSettingsDialog} from './plugins/PluginSettings'
 import MenuBar from './MenuBar'
@@ -278,6 +279,7 @@ export default function App() {
 
     const addTab = useCallback(({info, localEcho, fsId, deviceId}: Opened) => {
         if (info.kind === 'ssh') fsId = info.id
+        if (info.kind === 'local') fsId = localFsId(info.id)
         if (deviceId) setBusySerial(prev => prev.filter(id => id !== deviceId))
         const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
         setTabs(t => [...t, {id: info.id, title: info.title, kind: info.kind, pane, exited: false, localEcho: !!localEcho, fsId, deviceId, machine: info.machine}])
@@ -304,7 +306,7 @@ export default function App() {
         }
         const id = 'ed' + (++editorSeq)
         const pane: PaneId = tabs.some(t => t.pane === 1) ? focusedPane : 0
-        setTabs(t => [...t, {id, kind: 'editor', title: (sudo ? 'sudo ' : '') + (path.split('/').pop() || path), pane, exited: false, localEcho: false, sessionId, path, sudo}])
+        setTabs(t => [...t, {id, kind: 'editor', title: (sudo ? 'sudo ' : '') + baseName(path), pane, exited: false, localEcho: false, sessionId, path, sudo}])
         setActivePane(prev => pane === 0 ? [id, prev[1]] : [prev[0], id])
         setFocusedPane(pane)
     }, [tabs, focusedPane, activateTab])
@@ -463,13 +465,14 @@ export default function App() {
     const rightRailVisible = showSysmonPanel || showPluginsPanel
     const activePlugins = pluginsOn ? plugins.filter(p => p.enabled) : []
 
-    // One file panel per SSH tab (needs the SFTP module) and per ADB device
-    // with an open shell (needs the ADB module).
+    // One file panel per SSH tab (needs SFTP), per ADB device with an open
+    // shell (needs ADB), and per Local Shell tab (needs Local Shell).
     const panels = new Map<string, string>() // fsId -> title
     for (const t of tabs) {
         if (!t.fsId || t.exited) continue
         if (t.kind === 'ssh' && enabled('sftp')) panels.set(t.fsId, t.title)
         if (t.kind === 'adb' && enabled('adb') && !panels.has(t.fsId)) panels.set(t.fsId, t.title)
+        if (t.kind === 'local' && enabled('localshell')) panels.set(t.fsId, t.title)
     }
 
     // The history panel shows the last focused terminal's machine.
