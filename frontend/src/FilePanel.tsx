@@ -426,8 +426,15 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit, onP
                 )}
                 {shownEntries.map(e => (
                     <div key={e.path}
+                         draggable
                          className={'sftp-row' + (selected.has(e.path) ? ' selected' : '')}
                          title={`${e.mode}  ${fmtTime(e.modTime)}${e.isLink ? '  (link)' : ''}`}
+                         onDragStart={ev => {
+                             const paths = selected.has(e.path) ? selectedPaths() : [e.path]
+                             ev.dataTransfer.setData('application/x-ternterm-paths', JSON.stringify(paths))
+                             ev.dataTransfer.setData('text/plain', paths.join(' '))
+                             ev.dataTransfer.effectAllowed = 'copy'
+                         }}
                          onClick={ev => click(e, ev)}
                          onDoubleClick={() => open(e)}
                          onContextMenu={ev => {

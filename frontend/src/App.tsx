@@ -11,7 +11,7 @@ import MacrosPanel from './MacrosPanel'
 import SysMonPanel, {SysMonStyle} from './SysMonPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
-import {getShell} from './shellstate'
+import {formatDroppedPaths, getShell, shellFlavor} from './shellstate'
 import {HomeIcon, PhoneIcon, SerialIcon, ServerIcon, SplitLeftIcon, SplitRightIcon, TunnelIcon} from './fileIcons'
 import {adbFsId, apiFor, localFsId} from './fileApi'
 import {baseName} from './fspath'
@@ -279,13 +279,24 @@ export default function App() {
         return () => clearTimeout(t)
     }, [toast])
 
-    // Files dragged from the OS onto a file panel are uploaded to the folder
-    // it shows. The panel element carries its fsId and folder as data-*.
+    // Files dragged from the OS: onto a file panel -> upload/copy to that
+    // folder; onto a terminal -> insert quoted file path(s) without pressing Enter.
     useEffect(() => {
         OnFileDrop((x, y, paths) => {
-            const el = document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-fs-id]')
-            if (!el || !paths?.length) return
-            apiFor(el.dataset.fsId!).upload(paths, el.dataset.fsCwd!).catch(e => setError(String(e)))
+            if (!paths?.length) return
+            const hit = document.elementFromPoint(x, y)
+            const fsEl = hit?.closest<HTMLElement>('[data-fs-id]')
+            if (fsEl) {
+                apiFor(fsEl.dataset.fsId!).upload(paths, fsEl.dataset.fsCwd!).catch(e => setError(String(e)))
+                return
+            }
+            const termEl = hit?.closest<HTMLElement>('[data-term-id]')
+            if (termEl?.dataset.termId) {
+                const sh = getShell(termEl.dataset.termId)
+                if (!sh) return
+                const flavor = termEl.dataset.termKind === 'local' ? shellFlavor(termEl.dataset.termTitle) : 'posix'
+                sh.send(formatDroppedPaths(paths, flavor))
+            }
         }, true)
         return () => OnFileDropOff()
     }, [])

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {execFileSync} from 'node:child_process'
-import {CWD_PROBE, PWSH_CWD_PROBE, cdCommand, cwdProbe, parseOsc7, sameHost, shQuote, shellFlavor} from './shellstate.ts'
+import {CWD_PROBE, PWSH_CWD_PROBE, cdCommand, cwdProbe, formatDroppedPaths, parseOsc7, sameHost, shQuote, shellFlavor} from './shellstate.ts'
 
 test('parseOsc7 reads host and path', () => {
     assert.deepEqual(parseOsc7('file://box/home/me'), {host: 'box', path: '/home/me'})
@@ -62,4 +62,12 @@ test('the probe prints an OSC 7 for the current folder', t => {
     const cwd = parseOsc7(m[1])
     assert.equal(cwd.path, '/')
     assert.ok(cwd.host.length > 0)
+})
+
+test('formatDroppedPaths quotes paths with spaces or special chars per shell', () => {
+    assert.equal(formatDroppedPaths(['/etc/hosts'], 'posix'), '/etc/hosts')
+    assert.equal(formatDroppedPaths(['/tmp/my file.txt', "/tmp/a'b.log"], 'posix'), `'/tmp/my file.txt' '/tmp/a'\\''b.log'`)
+    assert.equal(formatDroppedPaths(['C:\\Users\\rd\\a.txt'], 'pwsh'), 'C:\\Users\\rd\\a.txt')
+    assert.equal(formatDroppedPaths(["C:\\Program Files\\a'b.txt"], 'pwsh'), `'C:\\Program Files\\a''b.txt'`)
+    assert.equal(formatDroppedPaths(['C:\\Program Files\\a.txt'], 'cmd'), '"C:\\Program Files\\a.txt"')
 })

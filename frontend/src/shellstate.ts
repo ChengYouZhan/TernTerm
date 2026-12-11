@@ -79,6 +79,19 @@ export function psQuote(s: string): string {
     return "'" + s.replace(/'/g, "''") + "'"
 }
 
+// quotePathForShell quotes a file path only when it contains spaces or shell
+// metacharacters, matching the target terminal's shell syntax.
+export function quotePathForShell(path: string, flavor: ShellFlavor = 'posix'): string {
+    if (/^[a-zA-Z0-9_./:\\-]+$/.test(path)) return path
+    if (flavor === 'pwsh') return psQuote(path)
+    if (flavor === 'cmd') return '"' + path.replace(/"/g, '') + '"'
+    return shQuote(path)
+}
+
+export function formatDroppedPaths(paths: string[], flavor: ShellFlavor = 'posix'): string {
+    return paths.map(p => quotePathForShell(p, flavor)).join(' ')
+}
+
 export function cdCommand(path: string, flavor: ShellFlavor = 'posix'): string {
     if (flavor === 'pwsh') {
         return `\x1b Set-Location -LiteralPath ${psQuote(path)}\r`

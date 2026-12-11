@@ -9,7 +9,7 @@ import {TriggerHitEvent} from './TriggersPanel'
 import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 import {useI18n} from './i18n'
 import ContextMenu from './ContextMenu'
-import {Cwd, parseOsc7, registerShell} from './shellstate'
+import {Cwd, formatDroppedPaths, parseOsc7, registerShell, shellFlavor} from './shellstate'
 import {abandonsLine, cleanCommand, InputStart, stripPrompt} from './cmdcapture'
 import {bytesPerRow, parseHex, Part, RxFormatter, RxHistory, RxMode, stamp} from './rxformat'
 import {orderedWriter} from './termwrite'
@@ -636,6 +636,25 @@ export default function TerminalView({
 
     return (
         <div className={'term-wrap' + (gutter ? ' stamps' : '')} onMouseDown={onFocus}
+             data-term-id={id} data-term-kind={kind} data-term-title={title ?? ''}
+             onDragOver={ev => {
+                 if (ev.dataTransfer.types.includes('application/x-ternterm-paths')) {
+                     ev.preventDefault()
+                     ev.dataTransfer.dropEffect = 'copy'
+                 }
+             }}
+             onDrop={ev => {
+                 const raw = ev.dataTransfer.getData('application/x-ternterm-paths')
+                 if (!raw) return
+                 ev.preventDefault()
+                 try {
+                     const paths = JSON.parse(raw) as string[]
+                     if (!Array.isArray(paths) || !paths.length) return
+                     const flavor = kind === 'local' ? shellFlavor(title) : 'posix'
+                     write(formatDroppedPaths(paths, flavor))
+                     termRef.current?.focus()
+                 } catch { /* ignore malformed */ }
+             }}
              onContextMenu={e => {
                  e.preventDefault()
                  setMenu({x: e.clientX, y: e.clientY})
