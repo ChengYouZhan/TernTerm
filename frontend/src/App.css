@@ -564,15 +564,16 @@
 }
 .sftp.wails-drop-target-active { outline: 2px dashed var(--accent); outline-offset: -4px; }
 
-.sftp-toolbar { display: flex; gap: 2px; padding: 6px 6px 4px; }
+.sftp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 6px 4px; }
 .sftp-toolbar button {
     background: none;
     border: 1px solid transparent;
     color: var(--fg);
     border-radius: 4px;
-    padding: 2px 7px;
+    padding: 2px 6px;
     cursor: pointer;
     font-size: 0.929rem;
+    flex-shrink: 0;
 }
 .sftp-toolbar button:hover:not(:disabled) { background: var(--hover); border-color: var(--border); }
 .sftp-toolbar button:disabled { opacity: .35; cursor: default; }
