@@ -70,6 +70,14 @@ export function ApplyUpdate(arg1) {
   return window['go']['main']['App']['ApplyUpdate'](arg1);
 }
 
+export function BackupExportPick() {
+  return window['go']['main']['App']['BackupExportPick']();
+}
+
+export function BackupImportPick(arg1) {
+  return window['go']['main']['App']['BackupImportPick'](arg1);
+}
+
 export function CheckForUpdate() {
   return window['go']['main']['App']['CheckForUpdate']();
 }

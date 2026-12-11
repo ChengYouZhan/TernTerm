@@ -349,6 +349,63 @@ func (s *Store) SetUI(c UIConfig) error {
 	return s.saveLocked()
 }
 
+// Snapshot returns a copy of the current config for export/backup.
+func (s *Store) Snapshot() Config {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cp := s.cfg
+	cp.SSH = append([]SSHProfile(nil), s.cfg.SSH...)
+	cp.Serial = map[string]SerialPreset{}
+	for k, v := range s.cfg.Serial {
+		cp.Serial[k] = v
+	}
+	cp.Modules = map[string]bool{}
+	for k, v := range s.cfg.Modules {
+		cp.Modules[k] = v
+	}
+	return cp
+}
+
+// ImportSSH merges or replaces saved SSH profiles (never importing passwords).
+func (s *Store) ImportSSH(list []SSHProfile, merge bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !merge {
+		s.cfg.SSH = nil
+	}
+	byID := map[string]int{}
+	for i, p := range s.cfg.SSH {
+		byID[p.ID] = i
+	}
+	for _, p := range list {
+		p.HasPassword = false
+		if p.ID == "" {
+			p.ID = fmt.Sprintf("ssh-%d", time.Now().UnixNano())
+		}
+		if idx, ok := byID[p.ID]; ok {
+			p.HasPassword = s.cfg.SSH[idx].HasPassword
+			s.cfg.SSH[idx] = p
+		} else {
+			byID[p.ID] = len(s.cfg.SSH)
+			s.cfg.SSH = append(s.cfg.SSH, p)
+		}
+	}
+	return s.saveLocked()
+}
+
+// ImportSerialPresets merges or replaces saved serial presets.
+func (s *Store) ImportSerialPresets(presets map[string]SerialPreset, merge bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !merge || s.cfg.Serial == nil {
+		s.cfg.Serial = map[string]SerialPreset{}
+	}
+	for k, v := range presets {
+		s.cfg.Serial[k] = v
+	}
+	return s.saveLocked()
+}
+
 func (s *Store) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err

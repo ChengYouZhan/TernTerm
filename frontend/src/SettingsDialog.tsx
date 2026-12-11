@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {ApplyUpdate, AppVersion, CheckForUpdate} from '../wailsjs/go/main/App'
+import {ApplyUpdate, AppVersion, BackupExportPick, BackupImportPick, CheckForUpdate} from '../wailsjs/go/main/App'
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime'
 import {module, plugin, updater, version} from '../wailsjs/go/models'
 import {fmtBytes} from './Transfers'
@@ -35,6 +35,7 @@ type Props = {
     onToggleModule: (m: module.Info) => void
     onPluginsChange: () => void
     onOpenLLMSettings: () => void
+    onBackupImported?: () => void
     onError: (e: string) => void
     onClose: () => void
 }
@@ -50,7 +51,7 @@ export default function SettingsDialog({
     initialTab, fontSize, theme, wheelZoom, copyOnSelect, sysmonStyle, sidebarWidth, dockWidth,
     modules, plugins, pluginsEnabled,
     onFontSizeChange, onThemeChange, onWheelZoomChange, onCopyOnSelectChange, onSysmonStyleChange, onResetLayout,
-    onToggleModule, onPluginsChange, onOpenLLMSettings, onError, onClose,
+    onToggleModule, onPluginsChange, onOpenLLMSettings, onBackupImported, onError, onClose,
 }: Props) {
     const {lang, setLang, t} = useI18n()
     const [tab, setTab] = useState<SettingsTab>(initialTab)
@@ -61,6 +62,34 @@ export default function SettingsDialog({
     const [updateErr, setUpdateErr] = useState('')
     const [updating, setUpdating] = useState(false)
     const [updateProg, setUpdateProg] = useState<UpdateProgress | null>(null)
+    const [backupMsg, setBackupMsg] = useState('')
+    const [backupErr, setBackupErr] = useState('')
+
+    const exportBackup = async () => {
+        setBackupMsg(''); setBackupErr('')
+        try {
+            const p = await BackupExportPick()
+            if (p) setBackupMsg(t('backup.exported', {path: p}))
+        } catch (e) {
+            setBackupErr(String(e))
+        }
+    }
+
+    const importBackup = async (merge: boolean) => {
+        if (!merge && !confirm(t('backup.overwriteConfirm'))) return
+        setBackupMsg(''); setBackupErr('')
+        try {
+            const sum = await BackupImportPick(merge)
+            if (sum && (sum.sshCount || sum.triggerCount || sum.macroCount || sum.favoriteCount)) {
+                setBackupMsg(t('backup.imported', {
+                    ssh: sum.sshCount, triggers: sum.triggerCount, macros: sum.macroCount, favs: sum.favoriteCount,
+                }))
+                onBackupImported?.()
+            }
+        } catch (e) {
+            setBackupErr(String(e))
+        }
+    }
 
     useEffect(() => { setTab(initialTab) }, [initialTab])
     useEffect(() => { AppVersion().then(setVer).catch(() => {}) }, [])
@@ -205,6 +234,16 @@ export default function SettingsDialog({
                                 <div>
                                     <button className="settings-btn" onClick={onResetLayout}>{t('settings.resetWidths')}</button>
                                 </div>
+
+                                <h4 style={{marginTop: 8}}>{t('backup.title')}</h4>
+                                <div className="hint">{t('backup.hint')}</div>
+                                <div className="about-actions">
+                                    <button className="settings-btn" onClick={exportBackup}>{t('backup.export')}</button>
+                                    <button className="settings-btn" onClick={() => importBackup(true)}>{t('backup.importMerge')}</button>
+                                    <button className="settings-btn" onClick={() => importBackup(false)}>{t('backup.importOverwrite')}</button>
+                                </div>
+                                {backupMsg && <div className="hint ok">{backupMsg}</div>}
+                                {backupErr && <div className="settings-item-err">{backupErr}</div>}
                             </div>
                         )}
 

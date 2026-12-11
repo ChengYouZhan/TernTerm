@@ -187,6 +187,39 @@ func (m *Module) Delete(id string) error {
 	return m.saveLocked()
 }
 
+// ReplaceAll merges or overwrites saved trigger rules (used by backup import).
+func (m *Module) ReplaceAll(list []Rule, merge bool) error {
+	compiled := make([]compiledRule, 0, len(list))
+	for _, r := range list {
+		c, err := compileRule(r)
+		if err != nil {
+			return err
+		}
+		if c.rule.ID == "" {
+			c.rule.ID = fmt.Sprintf("trg-%d", time.Now().UnixNano())
+		}
+		compiled = append(compiled, c)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if !merge {
+		m.rules = compiled
+		return m.saveLocked()
+	}
+	byID := map[string]int{}
+	for i, c := range m.rules {
+		byID[c.rule.ID] = i
+	}
+	for _, c := range compiled {
+		if idx, ok := byID[c.rule.ID]; ok {
+			m.rules[idx] = c
+		} else {
+			m.rules = append(m.rules, c)
+		}
+	}
+	return m.saveLocked()
+}
+
 func (m *Module) SetSessionPaused(sessionID string, paused bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

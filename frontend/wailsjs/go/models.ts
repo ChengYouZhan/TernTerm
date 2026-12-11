@@ -27,6 +27,29 @@ export namespace adb {
 
 }
 
+export namespace backup {
+	
+	export class Summary {
+	    sshCount: number;
+	    triggerCount: number;
+	    macroCount: number;
+	    favoriteCount: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new Summary(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sshCount = source["sshCount"];
+	        this.triggerCount = source["triggerCount"];
+	        this.macroCount = source["macroCount"];
+	        this.favoriteCount = source["favoriteCount"];
+	    }
+	}
+
+}
+
 export namespace config {
 	
 	export class ForwardRule {

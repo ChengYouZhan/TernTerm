@@ -233,6 +233,47 @@ func (m *Module) Clear(machine string) error {
 	})
 }
 
+// ExportFavorites returns pinned favorite commands per machine (ordered by fav rank).
+func (m *Module) ExportFavorites() map[string][]string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string][]string{}
+	for machine, list := range m.data {
+		var favs []Entry
+		for _, e := range list {
+			if e.Fav > 0 {
+				favs = append(favs, e)
+			}
+		}
+		if len(favs) == 0 {
+			continue
+		}
+		sort.Slice(favs, func(i, j int) bool { return favs[i].Fav < favs[j].Fav })
+		cmds := make([]string, len(favs))
+		for i, e := range favs {
+			cmds[i] = e.Cmd
+		}
+		out[machine] = cmds
+	}
+	return out
+}
+
+// ImportFavorites restores favorite commands per machine.
+func (m *Module) ImportFavorites(favs map[string][]string, merge bool) error {
+	for machine, cmds := range favs {
+		if !merge {
+			_ = m.change(machine, func([]Entry) ([]Entry, error) { return nil, nil })
+		}
+		for _, cmd := range cmds {
+			_ = m.Add(machine, cmd)
+			if err := m.SetFavorite(machine, cmd, true); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func (m *Module) change(machine string, f func([]Entry) ([]Entry, error)) error {
 	m.mu.Lock()
 	if !m.on {

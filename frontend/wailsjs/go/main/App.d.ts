@@ -5,6 +5,7 @@ import {textfile} from '../models';
 import {xfer} from '../models';
 import {version} from '../models';
 import {updater} from '../models';
+import {backup} from '../models';
 import {serialconsole} from '../models';
 import {plugin} from '../models';
 import {history} from '../models';
@@ -57,6 +58,10 @@ export function ADBWriteText(arg1:string,arg2:textfile.TextFile,arg3:boolean):Pr
 export function AppVersion():Promise<version.Info>;
 
 export function ApplyUpdate(arg1:updater.CheckResult):Promise<void>;
+
+export function BackupExportPick():Promise<string>;
+
+export function BackupImportPick(arg1:boolean):Promise<backup.Summary>;
 
 export function CheckForUpdate():Promise<updater.CheckResult>;
 

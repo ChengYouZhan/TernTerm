@@ -1094,6 +1094,16 @@ export default function App() {
                     onToggleModule={toggleModule}
                     onPluginsChange={loadPlugins}
                     onOpenLLMSettings={() => setDialog({type: 'llm'})}
+                    onBackupImported={() => {
+                        loadProfiles()
+                        UISettings().then(u => {
+                            if (u?.fontSize) setFontSize(clampFont(u.fontSize))
+                            if (u?.dockWidth) setDockWidth(u.dockWidth)
+                            if (u?.sidebarWidth) setSidebarWidth(u.sidebarWidth)
+                            if (u?.language) setLang(detectLang(u.language))
+                            if (u?.theme === 'light' || u?.theme === 'dark') setTheme(u.theme)
+                        }).catch(() => {})
+                    }}
                     onError={setError}
                     onClose={() => setDialog(null)}
                 />

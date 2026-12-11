@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"ternterm/internal/adb"
+	"ternterm/internal/backup"
 	"ternterm/internal/config"
 	"ternterm/internal/device"
 	"ternterm/internal/events"
@@ -59,6 +60,7 @@ type App struct {
 	trigger    *trigger.Module
 	sessionlog *sessionlog.Module
 	macro      *macro.Module
+	backup     *backup.Service
 	updater    *updater.Updater
 	llm     *llm.Client
 }
@@ -93,6 +95,7 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.trigger = trigger.New(filepath.Join(store.Dir(), "triggers.json"), terms, emit)
 	a.sessionlog = sessionlog.New(terms, emit)
 	a.macro = macro.New(filepath.Join(store.Dir(), "macros.json"), terms, emit)
+	a.backup = backup.New(store, a.trigger, a.macro, a.history)
 	a.modules = module.NewManager(store)
 	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.trigger, a.sessionlog, a.macro, a.plugins)
 	return a
@@ -551,8 +554,32 @@ func (a *App) SetModuleEnabled(id string, on bool) ([]module.Info, error) {
 	return a.modules.List(), nil
 }
 
-// --- ui preferences ---
+// --- ui preferences & backup ---
 
 func (a *App) UISettings() config.UIConfig { return a.store.UI() }
 
 func (a *App) SetUISettings(c config.UIConfig) error { return a.store.SetUI(c) }
+
+func (a *App) BackupExportPick() (string, error) {
+	name := "ternterm-backup-" + time.Now().Format("20060102") + ".json"
+	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
+		Title:           "Export Ternterm settings & profiles",
+		DefaultFilename: name,
+		Filters:         []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || p == "" {
+		return "", err
+	}
+	return p, a.backup.ExportToFile(p)
+}
+
+func (a *App) BackupImportPick(merge bool) (backup.Summary, error) {
+	p, err := runtime.OpenFileDialog(a.ctx, runtime.OpenDialogOptions{
+		Title:   "Import Ternterm settings & profiles",
+		Filters: []runtime.FileFilter{{DisplayName: "JSON (*.json)", Pattern: "*.json"}},
+	})
+	if err != nil || p == "" {
+		return backup.Summary{}, err
+	}
+	return a.backup.ImportFromFile(p, merge)
+}
