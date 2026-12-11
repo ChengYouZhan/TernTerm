@@ -2051,3 +2051,7 @@ button.link:hover { text-decoration: underline; }
     color: #fff;
     filter: brightness(1.08);
 }
+
+.sftp-list:focus {
+    outline: none;
+}

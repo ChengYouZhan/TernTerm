@@ -255,7 +255,9 @@ const en = {
     'llm.cancel': 'Cancel',
 
     // File panel
-    'file.up': 'Up',
+    'file.back': 'Back (Mouse Back / Alt+←)',
+    'file.forward': 'Forward (Mouse Forward / Alt+→)',
+    'file.up': 'Up (Backspace / Alt+↑)',
     'file.home': 'Home',
     'file.refresh': 'Refresh',
     'file.followTerminal': "Go to the terminal's folder",
@@ -605,7 +607,9 @@ const zhTW: Record<MessageKey, string> = {
     'llm.cancel': '取消',
 
     // File panel
-    'file.up': '上一層',
+    'file.back': '上一頁（滑鼠側鍵 / Alt+←）',
+    'file.forward': '下一頁（滑鼠側鍵 / Alt+→）',
+    'file.up': '上一層（Backspace / Alt+↑）',
     'file.home': '家目錄',
     'file.refresh': '重新整理',
     'file.followTerminal': '跳到終端機目前的目錄',

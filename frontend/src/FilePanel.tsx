@@ -10,6 +10,7 @@ import ContextMenu from './ContextMenu'
 import {focusTerminal} from './plugins/bus'
 import {cdCommand, cwdProbe, getShell, sameHost, shellFlavor} from './shellstate'
 import {joinPath, parentPath} from './fspath'
+import {canGoBack, canGoForward, emptyHistory, goBack, goForward, NavHistory, pushHistory} from './fileNav'
 
 type Props = {
     fsId: string // SSH tab ID (SFTP) or "adb:<serial>"
@@ -72,7 +73,12 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit, onP
     const [sortDir, setSortDir] = useState<'asc' | 'desc'>('asc')
     const [filter, setFilter] = useState('')
     const [filterDirs, setFilterDirs] = useState(true)
+    const [nav, setNav] = useState<NavHistory>(emptyHistory)
+    const navRef = useRef(nav)
+    navRef.current = nav
     const lastClick = useRef<string | null>(null)
+    const listRef = useRef<HTMLDivElement>(null)
+    const filterRef = useRef<HTMLInputElement>(null)
 
     const toggleSort = (col: 'name' | 'size' | 'modTime') => {
         if (sortBy === col) setSortDir(d => d === 'asc' ? 'desc' : 'asc')
@@ -99,7 +105,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit, onP
         })
     }, [entries, filter, filterDirs, sortBy, sortDir])
 
-    const load = useCallback(async (dir: string) => {
+    const load = useCallback(async (dir: string, record = true) => {
         setLoading(true)
         try {
             const list = await api.list(dir)
@@ -108,6 +114,7 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit, onP
             setPathInput(dir)
             setSelected(new Set())
             setError('')
+            if (record) setNav(prev => pushHistory(prev, dir))
         } catch (e) {
             setError(String(e))
             setPathInput(dir)
@@ -115,6 +122,20 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit, onP
             setLoading(false)
         }
     }, [api])
+
+    const navigateBack = useCallback(() => {
+        const {next, dir} = goBack(navRef.current)
+        if (dir === null) return
+        setNav(next)
+        load(dir, false)
+    }, [load])
+
+    const navigateForward = useCallback(() => {
+        const {next, dir} = goForward(navRef.current)
+        if (dir === null) return
+        setNav(next)
+        load(dir, false)
+    }, [load])
 
     // First open: start in the remote home folder.
     useEffect(() => {
@@ -259,14 +280,91 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit, onP
     }
 
 
+    const onListKeyDown = (ev: React.KeyboardEvent<HTMLDivElement>) => {
+        if (ev.altKey && ev.key === 'ArrowLeft') { ev.preventDefault(); navigateBack(); return }
+        if (ev.altKey && ev.key === 'ArrowRight') { ev.preventDefault(); navigateForward(); return }
+        if (ev.altKey && ev.key === 'ArrowUp') { ev.preventDefault(); load(parentPath(cwd)); return }
+        if (ev.key === 'Backspace') { ev.preventDefault(); load(parentPath(cwd)); return }
+        if (ev.key === 'F5') { ev.preventDefault(); load(cwd, false); return }
+        if (ev.key === 'Escape') {
+            ev.preventDefault()
+            if (filter) setFilter('')
+            else setSelected(new Set())
+            return
+        }
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'a') {
+            ev.preventDefault()
+            setSelected(new Set(shownEntries.map(x => x.path)))
+            return
+        }
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'f') {
+            ev.preventDefault()
+            filterRef.current?.focus()
+            filterRef.current?.select()
+            return
+        }
+        if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 'c') {
+            const paths = selectedPaths()
+            if (paths.length) {
+                ev.preventDefault()
+                navigator.clipboard.writeText(paths.join('\n')).catch(() => {})
+            }
+            return
+        }
+        if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+            if (!shownEntries.length) return
+            ev.preventDefault()
+            const curIdx = lastClick.current ? shownEntries.findIndex(x => x.path === lastClick.current) : -1
+            const delta = ev.key === 'ArrowDown' ? 1 : -1
+            const nextIdx = curIdx < 0
+                ? (delta > 0 ? 0 : shownEntries.length - 1)
+                : Math.max(0, Math.min(shownEntries.length - 1, curIdx + delta))
+            const target = shownEntries[nextIdx]
+            if (ev.shiftKey) {
+                const next = new Set(selected)
+                next.add(target.path)
+                setSelected(next)
+            } else {
+                setSelected(new Set([target.path]))
+            }
+            lastClick.current = target.path
+            const row = listRef.current?.children[nextIdx] as HTMLElement | undefined
+            row?.scrollIntoView({block: 'nearest'})
+            return
+        }
+        if (ev.key === 'Enter' && selected.size === 1) {
+            const only = shownEntries.find(x => selected.has(x.path))
+            if (only) { ev.preventDefault(); open(only) }
+            return
+        }
+        if (ev.key === 'F2' && selected.size === 1) {
+            const only = shownEntries.find(x => selected.has(x.path))
+            if (only) { ev.preventDefault(); rename(only) }
+            return
+        }
+        if (ev.key === 'Delete' && selected.size > 0) {
+            ev.preventDefault()
+            remove(selectedPaths())
+        }
+    }
+
     return (
         <div className="sftp" style={{display: visible ? 'flex' : 'none'}}
-             data-fs-id={fsId} data-fs-cwd={cwd}>
+             data-fs-id={fsId} data-fs-cwd={cwd}
+             onMouseDown={ev => {
+                 if (ev.button === 3) { ev.preventDefault(); navigateBack() }
+                 else if (ev.button === 4) { ev.preventDefault(); navigateForward() }
+             }}
+             onAuxClick={ev => {
+                 if (ev.button === 3 || ev.button === 4) ev.preventDefault()
+             }}>
             <div className="sftp-title" title={title}>{title}</div>
             <div className="sftp-toolbar">
+                <button title={t('file.back')} disabled={!canGoBack(nav)} onClick={navigateBack}>←</button>
+                <button title={t('file.forward')} disabled={!canGoForward(nav)} onClick={navigateForward}>→</button>
                 <button title={t('file.up')} onClick={() => load(parentPath(cwd))}>↑</button>
-                <button title={t('file.home')} onClick={() => api.home().then(load)}><HomeIcon/></button>
-                <button title={t('file.refresh')} onClick={() => load(cwd)}>⟳</button>
+                <button title={t('file.home')} onClick={() => api.home().then(d => load(d))}><HomeIcon/></button>
+                <button title={t('file.refresh')} onClick={() => load(cwd, false)}>⟳</button>
                 <button title={t('file.followTerminal')} disabled={!terminalId} onClick={followTerminal}>⇠_</button>
                 <button title={t('file.cdTerminal')} disabled={!terminalId || !cwd} onClick={cdTerminal}>⇢_</button>
                 <button title={t('file.newFolder')} disabled={!cwd} onClick={mkdir}>+📁</button>
@@ -280,9 +378,17 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit, onP
             </form>
             <div className="sftp-filter">
                 <input
+                    ref={filterRef}
                     className="sftp-filter-input"
                     value={filter}
                     onChange={e => setFilter(e.target.value)}
+                    onKeyDown={e => {
+                        if (e.key === 'Escape') {
+                            e.preventDefault()
+                            setFilter('')
+                            listRef.current?.focus()
+                        }
+                    }}
                     placeholder={t('file.filterPlaceholder')}
                     spellCheck={false}
                 />
@@ -309,7 +415,10 @@ export default function FilePanel({fsId, title, terminalId, visible, onEdit, onP
                 </button>
             </div>
             {error && <div className="sftp-error" onClick={() => setError('')}>{error}</div>}
-            <div className={'sftp-list' + (loading ? ' loading' : '')}
+            <div ref={listRef}
+                 tabIndex={0}
+                 className={'sftp-list' + (loading ? ' loading' : '')}
+                 onKeyDown={onListKeyDown}
                  onContextMenu={e => e.preventDefault()}>
                 {entries.length === 0 && !loading && !error && <div className="empty">{t('file.empty')}</div>}
                 {entries.length > 0 && shownEntries.length === 0 && !loading && (
