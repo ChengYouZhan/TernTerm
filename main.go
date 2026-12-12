@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 
 	"ternterm/internal/config"
+	"ternterm/internal/mcp"
 )
 
 //go:embed all:frontend/dist
@@ -33,6 +34,17 @@ func pluginsFS() fs.FS {
 }
 
 func main() {
+	// Stdio MCP bridge mode: `ternterm --mcp-stdio` forwards stdin/stdout
+	// JSON-RPC to the running Ternterm GUI's local MCP HTTP server.
+	for _, arg := range os.Args[1:] {
+		if arg == "--mcp-stdio" {
+			if err := mcp.RunStdioBridge(mcp.DefaultConfigDir(), os.Stdin, os.Stdout); err != nil {
+				log.Fatalf("mcp-stdio: %v", err)
+			}
+			return
+		}
+	}
+
 	store, err := config.Open()
 	if err != nil {
 		log.Fatalf("config: %v", err)

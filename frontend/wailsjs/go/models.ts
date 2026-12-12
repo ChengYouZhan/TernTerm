@@ -330,6 +330,167 @@ export namespace localshell {
 
 }
 
+export namespace mcp {
+	
+	export class ActivityEntry {
+	    id: string;
+	    timestamp: number;
+	    agentName: string;
+	    tool: string;
+	    sessionId?: string;
+	    target?: string;
+	    command?: string;
+	    sensitive: boolean;
+	    status: string;
+	    detail?: string;
+	    userNote?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new ActivityEntry(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.timestamp = source["timestamp"];
+	        this.agentName = source["agentName"];
+	        this.tool = source["tool"];
+	        this.sessionId = source["sessionId"];
+	        this.target = source["target"];
+	        this.command = source["command"];
+	        this.sensitive = source["sensitive"];
+	        this.status = source["status"];
+	        this.detail = source["detail"];
+	        this.userNote = source["userNote"];
+	    }
+	}
+	export class ApprovalRequest {
+	    id: string;
+	    timestamp: number;
+	    agentName: string;
+	    tool: string;
+	    sessionId?: string;
+	    target?: string;
+	    command?: string;
+	    reason: string;
+	    sensitive: boolean;
+	
+	    static createFrom(source: any = {}) {
+	        return new ApprovalRequest(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.timestamp = source["timestamp"];
+	        this.agentName = source["agentName"];
+	        this.tool = source["tool"];
+	        this.sessionId = source["sessionId"];
+	        this.target = source["target"];
+	        this.command = source["command"];
+	        this.reason = source["reason"];
+	        this.sensitive = source["sensitive"];
+	    }
+	}
+	export class AgentSession {
+	    sessionId: string;
+	    kind: string;
+	    title: string;
+	    machine: string;
+	    agentName: string;
+	    openedByAgent: boolean;
+	    connectedAt: number;
+	    closedAt?: number;
+	    active: boolean;
+	    commandCount: number;
+	    lastCommand?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new AgentSession(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessionId = source["sessionId"];
+	        this.kind = source["kind"];
+	        this.title = source["title"];
+	        this.machine = source["machine"];
+	        this.agentName = source["agentName"];
+	        this.openedByAgent = source["openedByAgent"];
+	        this.connectedAt = source["connectedAt"];
+	        this.closedAt = source["closedAt"];
+	        this.active = source["active"];
+	        this.commandCount = source["commandCount"];
+	        this.lastCommand = source["lastCommand"];
+	    }
+	}
+	export class ActivitySnapshot {
+	    sessions: AgentSession[];
+	    entries: ActivityEntry[];
+	    pending: ApprovalRequest[];
+	
+	    static createFrom(source: any = {}) {
+	        return new ActivitySnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.sessions = this.convertValues(source["sessions"], AgentSession);
+	        this.entries = this.convertValues(source["entries"], ActivityEntry);
+	        this.pending = this.convertValues(source["pending"], ApprovalRequest);
+	    }
+	
+		convertValues(a: any, classs: any, asMap: boolean = false): any {
+		    if (!a) {
+		        return a;
+		    }
+		    if (a.slice && a.map) {
+		        return (a as any[]).map(elem => this.convertValues(elem, classs));
+		    } else if ("object" === typeof a) {
+		        if (asMap) {
+		            for (const key of Object.keys(a)) {
+		                a[key] = new classs(a[key]);
+		            }
+		            return a;
+		        }
+		        return new classs(a);
+		    }
+		    return a;
+		}
+	}
+	
+	
+	export class StatusSnapshot {
+	    running: boolean;
+	    listenAddr: string;
+	    mode: string;
+	    paused: boolean;
+	    token: string;
+	    port: number;
+	    pendingCount: number;
+	    activeCount: number;
+	    sensitivePatterns: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new StatusSnapshot(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.running = source["running"];
+	        this.listenAddr = source["listenAddr"];
+	        this.mode = source["mode"];
+	        this.paused = source["paused"];
+	        this.token = source["token"];
+	        this.port = source["port"];
+	        this.pendingCount = source["pendingCount"];
+	        this.activeCount = source["activeCount"];
+	        this.sensitivePatterns = source["sensitivePatterns"];
+	    }
+	}
+
+}
+
 export namespace module {
 	
 	export class Info {

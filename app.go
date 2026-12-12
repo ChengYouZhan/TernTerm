@@ -17,6 +17,7 @@ import (
 	"ternterm/internal/history"
 	"ternterm/internal/llm"
 	"ternterm/internal/localshell"
+	"ternterm/internal/mcp"
 	"ternterm/internal/module"
 	"ternterm/internal/osutil"
 	"ternterm/internal/plugin"
@@ -58,6 +59,7 @@ type App struct {
 	history    *history.Module
 	sessionlog *sessionlog.Module
 	scripts    *scripts.Module
+	mcp        *mcp.Module
 	backup     *backup.Service
 	updater    *updater.Updater
 	llm     *llm.Client
@@ -92,9 +94,24 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
 	a.sessionlog = sessionlog.New(terms, emit)
 	a.scripts = scripts.New(filepath.Join(store.Dir(), "scripts"), terms, emit)
+	a.mcp = mcp.New(mcp.Deps{
+		ConfigDir: store.Dir(),
+		Store:     store,
+		Terms:     terms,
+		Devices:   devices,
+		Local:     a.local,
+		SSH:       a.ssh,
+		SSHFwd:    a.sshfwd,
+		SysMon:    a.sysmon,
+		SFTP:      a.sftp,
+		Serial:    a.serial,
+		ADB:       a.adb,
+		Scripts:   a.scripts,
+		Emit:      emit,
+	})
 	a.backup = backup.New(store, a.history)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.sessionlog, a.scripts, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.sessionlog, a.scripts, a.mcp, a.plugins)
 	return a
 }
 
@@ -261,6 +278,26 @@ func (a *App) ScriptsOpenFolder() error {
 		return err
 	}
 	return osutil.OpenFolder(a.scripts.Dir())
+}
+
+// --- MCP server & Agent visibility ---
+
+func (a *App) MCPStatus() mcp.StatusSnapshot         { return a.mcp.Status() }
+func (a *App) MCPActivity() mcp.ActivitySnapshot     { return a.mcp.Activity() }
+func (a *App) MCPSetMode(mode string) error          { return a.mcp.SetMode(mode) }
+func (a *App) MCPSetPaused(paused bool)              { a.mcp.SetPaused(paused) }
+func (a *App) MCPClearActivity()                     { a.mcp.ClearActivity() }
+func (a *App) MCPRegenerateToken() (string, error)   { return a.mcp.RegenerateToken() }
+func (a *App) MCPSetSensitivePatterns(p []string) error { return a.mcp.SetSensitivePatterns(p) }
+func (a *App) MCPResolveApproval(id, decision, note string) error {
+	return a.mcp.ResolveApproval(id, decision, note)
+}
+func (a *App) MCPExecutablePath() string {
+	p, err := os.Executable()
+	if err != nil {
+		return "ternterm"
+	}
+	return p
 }
 
 // --- serial ---

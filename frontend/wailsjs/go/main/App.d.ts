@@ -14,6 +14,7 @@ import {device} from '../models';
 import {module} from '../models';
 import {config} from '../models';
 import {localshell} from '../models';
+import {mcp} from '../models';
 import {terminal} from '../models';
 import {jsontext} from '../models';
 import {sftpfs} from '../models';
@@ -135,6 +136,24 @@ export function LocalUpload(arg1:string,arg2:Array<string>,arg3:string):Promise<
 export function LocalUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function LocalWriteText(arg1:textfile.TextFile,arg2:boolean):Promise<textfile.TextFile>;
+
+export function MCPActivity():Promise<mcp.ActivitySnapshot>;
+
+export function MCPClearActivity():Promise<void>;
+
+export function MCPExecutablePath():Promise<string>;
+
+export function MCPRegenerateToken():Promise<string>;
+
+export function MCPResolveApproval(arg1:string,arg2:string,arg3:string):Promise<void>;
+
+export function MCPSetMode(arg1:string):Promise<void>;
+
+export function MCPSetPaused(arg1:boolean):Promise<void>;
+
+export function MCPSetSensitivePatterns(arg1:Array<string>):Promise<void>;
+
+export function MCPStatus():Promise<mcp.StatusSnapshot>;
 
 export function OpenADBShell(arg1:string,arg2:number,arg3:number):Promise<terminal.Info>;
 

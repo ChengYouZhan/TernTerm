@@ -226,6 +226,42 @@ export function LocalWriteText(arg1, arg2) {
   return window['go']['main']['App']['LocalWriteText'](arg1, arg2);
 }
 
+export function MCPActivity() {
+  return window['go']['main']['App']['MCPActivity']();
+}
+
+export function MCPClearActivity() {
+  return window['go']['main']['App']['MCPClearActivity']();
+}
+
+export function MCPExecutablePath() {
+  return window['go']['main']['App']['MCPExecutablePath']();
+}
+
+export function MCPRegenerateToken() {
+  return window['go']['main']['App']['MCPRegenerateToken']();
+}
+
+export function MCPResolveApproval(arg1, arg2, arg3) {
+  return window['go']['main']['App']['MCPResolveApproval'](arg1, arg2, arg3);
+}
+
+export function MCPSetMode(arg1) {
+  return window['go']['main']['App']['MCPSetMode'](arg1);
+}
+
+export function MCPSetPaused(arg1) {
+  return window['go']['main']['App']['MCPSetPaused'](arg1);
+}
+
+export function MCPSetSensitivePatterns(arg1) {
+  return window['go']['main']['App']['MCPSetSensitivePatterns'](arg1);
+}
+
+export function MCPStatus() {
+  return window['go']['main']['App']['MCPStatus']();
+}
+
 export function OpenADBShell(arg1, arg2, arg3) {
   return window['go']['main']['App']['OpenADBShell'](arg1, arg2, arg3);
 }

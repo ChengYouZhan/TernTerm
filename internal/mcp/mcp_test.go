@@ -1,0 +1,233 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"ternterm/internal/device"
+	"ternterm/internal/terminal"
+)
+
+type noopEmit struct{}
+
+func (noopEmit) Emit(string, ...any) {}
+
+type pipeBackend struct{ net.Conn }
+
+func (p *pipeBackend) Resize(int, int) error { return nil }
+func (p *pipeBackend) Wait() error           { return nil }
+
+func newPipePair() (*pipeBackend, net.Conn) {
+	a, b := net.Pipe()
+	return &pipeBackend{Conn: a}, b
+}
+
+func startTestMCP(t *testing.T) (*Module, *terminal.Manager, string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	terms := terminal.NewManager(noopEmit{})
+	devs := device.NewRegistry(noopEmit{})
+	mod := New(Deps{
+		ConfigDir: dir,
+		Terms:     terms,
+		Devices:   devs,
+		Emit:      noopEmit{},
+	})
+	// Use ephemeral port 0 so parallel tests never collide.
+	mod.mu.Lock()
+	mod.settings.Port = 0
+	mod.mu.Unlock()
+	if err := mod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mod.Stop() })
+	st := mod.Status()
+	return mod, terms, "http://" + st.ListenAddr + "/mcp", st.Token
+}
+
+func rpcCall(t *testing.T, url, token, method string, params any) rpcResponse {
+	t.Helper()
+	pBytes, _ := json.Marshal(params)
+	body, _ := json.Marshal(rpcRequest{
+		JSONRPC: "2.0",
+		ID:      json.RawMessage("1"),
+		Method:  method,
+		Params:  pBytes,
+	})
+	req, _ := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("RPC %s failed: %v", method, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("RPC %s status = %d", method, resp.StatusCode)
+	}
+	var out rpcResponse
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		t.Fatalf("decode RPC %s: %v", method, err)
+	}
+	return out
+}
+
+func TestInitializeAndResources(t *testing.T) {
+	mod, _, url, token := startTestMCP(t)
+	if mod.DefaultEnabled() {
+		t.Fatalf("expected MCP module to be disabled by default")
+	}
+
+	resp := rpcCall(t, url, token, "initialize", map[string]any{
+		"clientInfo": map[string]string{"name": "Antigravity Test"},
+	})
+	if resp.Error != nil {
+		t.Fatalf("initialize error: %+v", resp.Error)
+	}
+	resMap := resp.Result.(map[string]any)
+	if !strings.Contains(resMap["instructions"].(string), "Ternterm MCP Server") {
+		t.Fatalf("missing agent instructions in initialize response")
+	}
+
+	toolsResp := rpcCall(t, url, token, "tools/list", map[string]any{})
+	tools := toolsResp.Result.(map[string]any)["tools"].([]any)
+	if len(tools) < 15 {
+		t.Fatalf("expected full toolset, got %d tools", len(tools))
+	}
+
+	resRead := rpcCall(t, url, token, "resources/read", map[string]any{"uri": "ternterm://instructions"})
+	if resRead.Error != nil {
+		t.Fatalf("resources/read error: %+v", resRead.Error)
+	}
+}
+
+func TestSemiAutoSensitiveApprovalCustomAndDeny(t *testing.T) {
+	mod, terms, url, token := startTestMCP(t)
+	be, peer := newPipePair()
+	defer peer.Close()
+	info := terms.Attach("ssh", "prod-api", "root@prod-api:22", be)
+
+	// Verify default mode is semi-auto.
+	if mod.Status().Mode != ModeSemiAuto {
+		t.Fatalf("expected default mode semi-auto, got %q", mod.Status().Mode)
+	}
+
+	// 1. Normal command runs automatically in semi-auto mode.
+	gotCh := make(chan string, 1)
+	go func() {
+		buf := make([]byte, 64)
+		n, _ := peer.Read(buf)
+		gotCh <- string(buf[:n])
+	}()
+	resp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "send_input",
+		"arguments": map[string]any{"sessionId": info.ID, "text": "uname -a\r"},
+	})
+	if resp.Error != nil {
+		t.Fatalf("normal send_input error: %+v", resp.Error)
+	}
+	if s := <-gotCh; s != "uname -a\r" {
+		t.Fatalf("expected 'uname -a\\r', got %q", s)
+	}
+
+	// Verify activity tracker recorded the session and command!
+	act := mod.Activity()
+	if len(act.Sessions) != 1 || act.Sessions[0].CommandCount != 1 || act.Sessions[0].LastCommand != "uname -a" {
+		t.Fatalf("unexpected tracked sessions: %+v", act.Sessions)
+	}
+
+	// 2. Sensitive command ("rm -rf /tmp/foo") pauses for approval; test "custom" alternative feedback!
+	resCh := make(chan rpcResponse, 1)
+	go func() {
+		resCh <- rpcCall(t, url, token, "tools/call", map[string]any{
+			"name":      "send_input",
+			"arguments": map[string]any{"sessionId": info.ID, "text": "rm -rf /tmp/foo\r"},
+		})
+	}()
+
+	// Wait for pending approval to appear.
+	var pendingID string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		act = mod.Activity()
+		if len(act.Pending) == 1 {
+			pendingID = act.Pending[0].ID
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pendingID == "" {
+		t.Fatalf("expected sensitive command to create a pending approval")
+	}
+	if err := mod.ResolveApproval(pendingID, DecisionCustom, "List /tmp/foo first instead of deleting"); err != nil {
+		t.Fatal(err)
+	}
+	customResp := <-resCh
+	content := customResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(content, "List /tmp/foo first instead of deleting") {
+		t.Fatalf("expected custom user instruction in tool response, got %q", content)
+	}
+
+	// 3. Switch to manual mode: even "ls" requires approval; test approve!
+	if err := mod.SetMode(ModeManual); err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		buf := make([]byte, 64)
+		n, _ := peer.Read(buf)
+		gotCh <- string(buf[:n])
+	}()
+	go func() {
+		resCh <- rpcCall(t, url, token, "tools/call", map[string]any{
+			"name":      "send_input",
+			"arguments": map[string]any{"sessionId": info.ID, "text": "ls\r"},
+		})
+	}()
+	pendingID = ""
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		act = mod.Activity()
+		if len(act.Pending) == 1 {
+			pendingID = act.Pending[0].ID
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pendingID == "" {
+		t.Fatalf("expected manual mode to require approval for 'ls'")
+	}
+	_ = mod.ResolveApproval(pendingID, DecisionApprove, "")
+	<-resCh
+	if s := <-gotCh; s != "ls\r" {
+		t.Fatalf("expected approved 'ls\\r', got %q", s)
+	}
+
+	// 4. Full-auto mode + Kill Switch (SetPaused): blocked when paused!
+	_ = mod.SetMode(ModeFullAuto)
+	mod.SetPaused(true)
+	pausedResp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "send_input",
+		"arguments": map[string]any{"sessionId": info.ID, "text": "sudo reboot\r"},
+	})
+	if pausedResp.Result.(map[string]any)["isError"] != true {
+		t.Fatalf("expected Kill Switch to block send_input, got %+v", pausedResp.Result)
+	}
+
+	// Verify read_output works even while paused.
+	_, _ = io.WriteString(peer, "hello-world\r\n")
+	time.Sleep(30 * time.Millisecond)
+	readResp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "read_output",
+		"arguments": map[string]any{"sessionId": info.ID, "lines": 10},
+	})
+	if readResp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("expected read_output to succeed while paused: %+v", readResp.Result)
+	}
+}

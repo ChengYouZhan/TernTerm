@@ -1,0 +1,186 @@
+package mcp
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+)
+
+const (
+	ModeSemiAuto = "semi-auto"
+	ModeManual   = "manual"
+	ModeFullAuto = "full-auto"
+
+	DecisionApprove = "approve"
+	DecisionDeny    = "deny"
+	DecisionCustom  = "custom"
+
+	DefaultPort = 24680
+)
+
+// Settings holds persistent MCP configuration saved to <configDir>/mcp.json.
+type Settings struct {
+	Port              int      `json:"port"`
+	Token             string   `json:"token"`
+	Mode              string   `json:"mode"` // "semi-auto" (default) | "manual" | "full-auto"
+	SensitivePatterns []string `json:"sensitivePatterns,omitempty"`
+}
+
+// ApprovalRequest represents a pending action awaiting user decision in the UI.
+type ApprovalRequest struct {
+	ID        string `json:"id"`
+	Timestamp int64  `json:"timestamp"`
+	AgentName string `json:"agentName"`
+	Tool      string `json:"tool"`
+	SessionID string `json:"sessionId,omitempty"`
+	Target    string `json:"target,omitempty"`
+	Command   string `json:"command,omitempty"`
+	Reason    string `json:"reason"`
+	Sensitive bool   `json:"sensitive"`
+}
+
+// ApprovalDecision is the user's answer to an ApprovalRequest.
+type ApprovalDecision struct {
+	Decision string `json:"decision"` // "approve" | "deny" | "custom"
+	Note     string `json:"note,omitempty"`
+}
+
+// builtinSensitivePatterns match destructive, privileged, or hardware-altering
+// commands that always prompt in semi-auto mode.
+var builtinSensitivePatterns = []*regexp.Regexp{
+	regexp.MustCompile(`(?i)\brm\s+-[a-z]*[rf]`),
+	regexp.MustCompile(`(?i)\bsudo\b`),
+	regexp.MustCompile(`(?i)(^|[;&|\s])su(\s|$)`),
+	regexp.MustCompile(`(?i)\b(reboot|shutdown|poweroff|halt)\b`),
+	regexp.MustCompile(`(?i)\binit\s+[06]\b`),
+	regexp.MustCompile(`(?i)\b(mkfs|fdisk|parted|wipefs|format)\b`),
+	regexp.MustCompile(`(?i)\bdd\s+if=`),
+	regexp.MustCompile(`(?i)\b(del|erase)\s+/[sqf]`),
+	regexp.MustCompile(`(?i)\b(rmdir|rd)\s+/[sq]`),
+	regexp.MustCompile(`(?i)\bchmod\s+(-R\s+)?777\b`),
+	regexp.MustCompile(`(?i)\bchown\s+-R\b`),
+	regexp.MustCompile(`(?i)\b(iptables|nft|ufw|firewall-cmd)\b`),
+	regexp.MustCompile(`(?i)\b(fastboot|flash_erase|nandwrite|fw_setenv|uboot)\b`),
+	regexp.MustCompile(`(?i)\b(kill\s+-9|killall|pkill)\b`),
+	regexp.MustCompile(`(?i)\bsystemctl\s+(stop|disable|restart|mask)\b`),
+	regexp.MustCompile(`(?i)>\s*/dev/`),
+	regexp.MustCompile(`(?i)(curl|wget)\b.*\|\s*(ba)?sh\b`),
+}
+
+var sensitivePathPrefixes = []string{
+	"/etc/", "/boot/", "/sys/", "/proc/", "/dev/",
+	`c:\windows`, `c:/windows`,
+}
+
+// loadOrInitSettings reads mcp.json or creates defaults with a fresh bearer token.
+func loadOrInitSettings(path string) (Settings, error) {
+	raw, err := os.ReadFile(path)
+	if err == nil {
+		var s Settings
+		if json.Unmarshal(raw, &s) == nil {
+			changed := false
+			if s.Port <= 0 || s.Port > 65535 {
+				s.Port = DefaultPort
+				changed = true
+			}
+			if s.Token == "" {
+				s.Token = newRandomHex(24)
+				changed = true
+			}
+			if !validMode(s.Mode) {
+				s.Mode = ModeSemiAuto
+				changed = true
+			}
+			if changed {
+				_ = saveSettings(path, s)
+			}
+			return s, nil
+		}
+	}
+	s := Settings{
+		Port:  DefaultPort,
+		Token: newRandomHex(24),
+		Mode:  ModeSemiAuto,
+	}
+	_ = saveSettings(path, s)
+	return s, nil
+}
+
+func saveSettings(path string, s Settings) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	raw, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, raw, 0o600)
+}
+
+func validMode(mode string) bool {
+	return mode == ModeSemiAuto || mode == ModeManual || mode == ModeFullAuto
+}
+
+func newRandomHex(nBytes int) string {
+	b := make([]byte, nBytes)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+// isMutatingTool returns true for tools that change session/device/filesystem state.
+func isMutatingTool(tool string) bool {
+	switch tool {
+	case "list_devices", "list_ssh_profiles", "list_sessions",
+		"read_output", "wait_for_output",
+		"fs_list", "fs_read_text",
+		"ssh_forward_list", "sysmon_sample", "script_list":
+		return false
+	default:
+		return true
+	}
+}
+
+// classifySensitive returns (sensitive, reason) for a tool call.
+func classifySensitive(tool, command, targetPath string, customPatterns []string) (bool, string) {
+	switch tool {
+	case "send_hex":
+		return true, "Raw binary/hex write to device"
+	case "fs_remove":
+		return true, "File or directory deletion: " + targetPath
+	case "fs_write_text":
+		low := strings.ToLower(strings.TrimSpace(targetPath))
+		for _, pfx := range sensitivePathPrefixes {
+			if strings.HasPrefix(low, pfx) {
+				return true, "Writing to system path: " + targetPath
+			}
+		}
+		return false, ""
+	case "send_input":
+		trimmed := strings.TrimSpace(command)
+		for _, re := range builtinSensitivePatterns {
+			if re.MatchString(trimmed) {
+				return true, "Matches sensitive command pattern: " + re.String()
+			}
+		}
+		for _, pat := range customPatterns {
+			pat = strings.TrimSpace(pat)
+			if pat == "" {
+				continue
+			}
+			if re, err := regexp.Compile(pat); err == nil {
+				if re.MatchString(trimmed) {
+					return true, "Matches custom sensitive pattern: " + pat
+				}
+			} else if strings.Contains(strings.ToLower(trimmed), strings.ToLower(pat)) {
+				return true, "Matches custom sensitive keyword: " + pat
+			}
+		}
+		return false, ""
+	default:
+		return false, ""
+	}
+}
