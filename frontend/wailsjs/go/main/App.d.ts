@@ -14,7 +14,6 @@ import {device} from '../models';
 import {module} from '../models';
 import {config} from '../models';
 import {localshell} from '../models';
-import {macro} from '../models';
 import {terminal} from '../models';
 import {jsontext} from '../models';
 import {sftpfs} from '../models';
@@ -23,7 +22,6 @@ import {sshfwd} from '../models';
 import {secrets} from '../models';
 import {sessionlog} from '../models';
 import {sysmon} from '../models';
-import {trigger} from '../models';
 
 export function ADBCancelTransfer(arg1:string):Promise<void>;
 
@@ -137,16 +135,6 @@ export function LocalUploadPick(arg1:string,arg2:string):Promise<Array<string>>;
 
 export function LocalWriteText(arg1:textfile.TextFile,arg2:boolean):Promise<textfile.TextFile>;
 
-export function MacroDelete(arg1:string):Promise<void>;
-
-export function MacroList():Promise<Array<macro.Macro>>;
-
-export function MacroRun(arg1:string,arg2:string):Promise<void>;
-
-export function MacroSave(arg1:macro.Macro):Promise<macro.Macro>;
-
-export function MacroStop(arg1:string):Promise<void>;
-
 export function OpenADBShell(arg1:string,arg2:number,arg3:number):Promise<terminal.Info>;
 
 export function OpenLocalShell(arg1:number,arg2:number):Promise<terminal.Info>;
@@ -256,18 +244,6 @@ export function TermResize(arg1:string,arg2:number,arg3:number):Promise<void>;
 export function TermWrite(arg1:string,arg2:string):Promise<void>;
 
 export function TermWriteBytes(arg1:string,arg2:string):Promise<void>;
-
-export function TriggerDelete(arg1:string):Promise<void>;
-
-export function TriggerIsPaused(arg1:string):Promise<boolean>;
-
-export function TriggerList():Promise<Array<trigger.Rule>>;
-
-export function TriggerSave(arg1:trigger.Rule):Promise<trigger.Rule>;
-
-export function TriggerSetPaused(arg1:string,arg2:boolean):Promise<void>;
-
-export function TriggerTest(arg1:trigger.Rule,arg2:string):Promise<trigger.TestResult>;
 
 export function UISettings():Promise<config.UIConfig>;
 

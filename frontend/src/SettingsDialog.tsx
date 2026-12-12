@@ -80,9 +80,9 @@ export default function SettingsDialog({
         setBackupMsg(''); setBackupErr('')
         try {
             const sum = await BackupImportPick(merge)
-            if (sum && (sum.sshCount || sum.triggerCount || sum.macroCount || sum.favoriteCount)) {
+            if (sum && (sum.sshCount || sum.favoriteCount)) {
                 setBackupMsg(t('backup.imported', {
-                    ssh: sum.sshCount, triggers: sum.triggerCount, macros: sum.macroCount, favs: sum.favoriteCount,
+                    ssh: sum.sshCount, favs: sum.favoriteCount,
                 }))
                 onBackupImported?.()
             }

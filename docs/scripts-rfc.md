@@ -1,8 +1,8 @@
 # RFC: Unified Script Automation (Local RPC & Stream Forwarding)
 
 > **English** | [繁體中文](scripts-rfc.zh-TW.md)  
-> Status: **Draft / Under Discussion**  
-> Scope: Replacing the current block-based `macro` module and `trigger` module with a single, scriptable `scripts` automation engine.
+> Status: **Accepted**  
+> Scope: Replacing the removed block-based `macro` and `trigger` modules with a single, scriptable `scripts` automation engine.
 
 ## 1. Motivation
 
@@ -112,51 +112,8 @@ Clicking **Stop**, closing the app, or disabling the `scripts` module closes the
 
 ---
 
-## 6. Collaborating with AI Agents (Scripts + LLM / MCP)
+## 6. Implementation Decisions
 
-Once Ternterm exposes a clean **Local RPC + Event Stream** layer, deterministic **Scripts** and **AI Agents** become complementary rather than competing:
-
-- **Scripts** excel at **determinism, speed, and zero token cost** (millisecond U-Boot autoboot interception, 100-cycle reboot stress tests, exact binary Hex frames).
-- **Agents** excel at **handling the unexpected, authoring/fixing scripts, and high-level debugging** (diagnosing unfamiliar kernel panics, parsing novel boot logs, driving edit-build-flash-verify loops).
-
-Three practical collaboration patterns emerge on top of the exact same RPC foundation:
-
-### 6.1 Pattern 1: Agent as Script Author & Maintainer
-- The user describes a workflow in natural language; the Agent generates a `ternterm.py` script using the RPC API.
-- The user reviews and runs it — execution stays 100% deterministic, fast, and free of LLM latency or token spend.
-- If a script fails (e.g. `expect` timeout after a firmware prompt change), the failure + trailing terminal lines are fed back to the Agent to patch the script.
-
-### 6.2 Pattern 2: Script-First with Agent Escalation
-- Deterministic script logic handles 99% of the normal loop.
-- Only when an unexpected error or timeout occurs does the script escalate to the built-in LLM via RPC (e.g. `POST /ask_agent`):
-  ```python
-  try:
-      tt.expect(r"login:", timeout=30)
-  except tt.TimeoutError:
-      report = tt.ask_agent(
-          "Board failed to reach login within 30s; diagnose where boot stalled",
-          context=tt.tail(80),
-      )
-      tt.notify(report)
-  ```
-
-### 6.3 Pattern 3: Exposing Ternterm RPC as an MCP Server
-- The local RPC primitives (`sessions`, `send`, `send_hex`, `expect`, `read_screen`, `wait_reconnect`) map directly to **Model Context Protocol (MCP)** tools.
-- Wrapping the local RPC with a thin MCP adapter lets external coding agents in the user's IDE drive physical hardware (Serial / ADB) and remote SSH hosts through Ternterm — closing the **code -> build -> flash/deploy -> observe real hardware log -> debug** loop.
-- **Safety stays inside Ternterm**: access is opt-in per session, with configurable modes (off by default, read-only observation, or require user confirmation before sending input).
-
-```text
-                   ┌──► User scripts (Python / PS1 / Bash — fast deterministic automation)
-Ternterm Local RPC ┼──► Built-in LLM escalation (diagnose unexpected failures, fix scripts)
-                   └──► MCP bridge for external coding agents (IDE <-> real hardware loop)
-```
-
----
-
-## 7. Open Questions to Decide Before Implementation
-
-1. **Migration / Removal**: Should `internal/trigger` and `internal/macro` be removed completely once `scripts` lands, or kept temporarily as legacy modules?
-2. **Auto-Attach Rules**: Should scripts support a lightweight metadata header/manifest (e.g. auto-attach when connecting to `serial:*` or a specific SSH profile)?
-3. **Script Storage & Editing**: Store user scripts in `<UserConfigDir>/Ternterm/scripts/` and allow one-click editing in Ternterm's built-in `EditorTab`?
-4. **Cross-Language Helpers**: Start with `ternterm.py` (Python stdlib only) plus raw HTTP/curl docs, and add PowerShell/Node helpers later if needed?
-5. **Agent / MCP Security Model**: Should MCP exposure be a separate toggleable module (`mcp`) on top of `scripts`, with per-tab read-only vs. approval-gated write permissions?
+1. **Migration / Removal**: `internal/trigger` and `internal/macro` are removed completely in favor of `scripts`.
+2. **Script Storage & Editing**: User scripts live in `<UserConfigDir>/Ternterm/scripts/` and can be opened directly in Ternterm's built-in `EditorTab`.
+3. **Cross-Language Helpers**: Start with a zero-dependency `ternterm.py` (Python stdlib only) plus raw HTTP/NDJSON documentation; other language helpers can be added later.

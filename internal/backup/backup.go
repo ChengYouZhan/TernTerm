@@ -1,6 +1,6 @@
 // Package backup exports and imports Ternterm settings, SSH profiles (without
-// passwords), serial presets, triggers, macros, and favorite commands as a
-// single portable JSON file.
+// passwords), serial presets, and favorite commands as a single portable JSON
+// file.
 package backup
 
 import (
@@ -12,8 +12,6 @@ import (
 
 	"ternterm/internal/config"
 	"ternterm/internal/history"
-	"ternterm/internal/macro"
-	"ternterm/internal/trigger"
 	"ternterm/internal/version"
 )
 
@@ -25,28 +23,22 @@ type Bundle struct {
 	ExportedAt       string                         `json:"exportedAt"`
 	SSHProfiles      []config.SSHProfile            `json:"sshProfiles,omitempty"`
 	SerialPresets    map[string]config.SerialPreset `json:"serialPresets,omitempty"`
-	Triggers         []trigger.Rule                 `json:"triggers,omitempty"`
-	Macros           []macro.Macro                  `json:"macros,omitempty"`
 	HistoryFavorites map[string][]string            `json:"historyFavorites,omitempty"`
 	UI               config.UIConfig                `json:"ui,omitempty"`
 }
 
 type Summary struct {
 	SSHCount      int `json:"sshCount"`
-	TriggerCount  int `json:"triggerCount"`
-	MacroCount    int `json:"macroCount"`
 	FavoriteCount int `json:"favoriteCount"`
 }
 
 type Service struct {
 	store   *config.Store
-	trigger *trigger.Module
-	macro   *macro.Module
 	history *history.Module
 }
 
-func New(store *config.Store, trig *trigger.Module, mac *macro.Module, hist *history.Module) *Service {
-	return &Service{store: store, trigger: trig, macro: mac, history: hist}
+func New(store *config.Store, hist *history.Module) *Service {
+	return &Service{store: store, history: hist}
 }
 
 // Export builds a sanitized Bundle (passwords are never included).
@@ -62,12 +54,6 @@ func (s *Service) Export() Bundle {
 		SSHProfiles:   snap.SSH,
 		SerialPresets: snap.Serial,
 		UI:            snap.UI,
-	}
-	if s.trigger != nil {
-		b.Triggers = s.trigger.List()
-	}
-	if s.macro != nil {
-		b.Macros = s.macro.List()
 	}
 	if s.history != nil {
 		b.HistoryFavorites = s.history.ExportFavorites()
@@ -118,18 +104,6 @@ func (s *Service) Apply(b Bundle, merge bool) (Summary, error) {
 		if err := s.store.SetUI(b.UI); err != nil {
 			return sum, err
 		}
-	}
-	if s.trigger != nil && (b.Triggers != nil || !merge) {
-		if err := s.trigger.ReplaceAll(b.Triggers, merge); err != nil {
-			return sum, err
-		}
-		sum.TriggerCount = len(b.Triggers)
-	}
-	if s.macro != nil && (b.Macros != nil || !merge) {
-		if err := s.macro.ReplaceAll(b.Macros, merge); err != nil {
-			return sum, err
-		}
-		sum.MacroCount = len(b.Macros)
 	}
 	if s.history != nil && len(b.HistoryFavorites) > 0 {
 		if err := s.history.ImportFavorites(b.HistoryFavorites, merge); err != nil {

@@ -745,7 +745,7 @@ export function SSHImportDialog({existingNames, onImported, onClose}: {
                     </>
                 )}
                 <div className="buttons">
-                    <button type="button" onClick={onClose}>{t('triggers.cancel')}</button>
+                    <button type="button" onClick={onClose}>{t('common.cancel')}</button>
                     <button type="button" className="primary" disabled={busy || checked.size === 0} onClick={doImport}>
                         {t('ssh.importBtn', {count: checked.size})}
                     </button>

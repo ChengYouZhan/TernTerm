@@ -6,8 +6,6 @@ import ImageTab from './ImageTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog, SSHImportDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import TunnelPanel from './TunnelPanel'
-import TriggersPanel, {TriggerHitEvent} from './TriggersPanel'
-import MacrosPanel from './MacrosPanel'
 import SysMonPanel, {SysMonStyle} from './SysMonPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
@@ -22,7 +20,7 @@ import SettingsDialog, {DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, Setting
 import {createTranslator, detectLang, I18nContext, Lang} from './i18n'
 import {
     DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, OpenLocalShell, RevealPath,
-    SessionLogList, SessionLogStartPick, SessionLogStop, SetModuleEnabled, SetUISettings, SSHForwardList, TriggerSetPaused, UISettings,
+    SessionLogList, SessionLogStartPick, SessionLogStop, SetModuleEnabled, SetUISettings, SSHForwardList, UISettings,
 } from '../wailsjs/go/main/App'
 import {EventsOn, OnFileDrop, OnFileDropOff} from '../wailsjs/runtime/runtime'
 import {config, device, module, plugin, sessionlog, sshfwd} from '../wailsjs/go/models'
@@ -82,8 +80,7 @@ export default function App() {
     const [busySerial, setBusySerial] = useState<string[]>([])
     const [tunnels, setTunnels] = useState<sshfwd.TunnelStatus[]>([])
     const [logSessions, setLogSessions] = useState<sessionlog.Status[]>([])
-    const [sideMode, setSideMode] = useState<'main' | 'tunnels' | 'triggers' | 'macros'>('main')
-    const [pausedTriggers, setPausedTriggers] = useState<string[]>([])
+    const [sideMode, setSideMode] = useState<'main' | 'tunnels'>('main')
     const [toastTabId, setToastTabId] = useState<string | null>(null)
     const [modules, setModules] = useState<module.Info[]>([])
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
@@ -211,15 +208,10 @@ export default function App() {
         const offFwd = EventsOn('sshfwd:changed', (list: sshfwd.TunnelStatus[]) => {
             setTunnels(list ?? [])
         })
-        const offTrg = EventsOn('trigger:hit', (h: TriggerHitEvent) => {
-            if (h.action !== 'notify') return
-            setToast(`[${h.ruleName}] ${h.message || h.line}`)
-            setToastTabId(h.sessionId)
-        })
         const offLog = EventsOn('sessionlog:changed', (list: sessionlog.Status[]) => {
             setLogSessions(list ?? [])
         })
-        return () => { offDev(); offFwd(); offTrg(); offLog() }
+        return () => { offDev(); offFwd(); offLog() }
     }, [loadProfiles, loadPlugins])
 
     useEffect(() => {
@@ -385,7 +377,6 @@ export default function App() {
         if (closing.some(x => x.dirty) && !confirm(t('tab.discardConfirm'))) return
         if (tab.kind !== 'editor' && tab.kind !== 'image') {
             closeSession(id)
-            setPausedTriggers(prev => prev.filter(x => x !== id))
         }
         const rest = tabs.filter(x => !closing.includes(x))
         setTabs(rest)
@@ -552,19 +543,13 @@ export default function App() {
         return null
     })()
     const fwdOn = enabled('sshfwd')
-    const triggersOn = enabled('trigger')
-    const macrosOn = enabled('macro')
     const canTunnels = !!focusedSSHSession && fwdOn
-    const effectiveSideMode: 'main' | 'tunnels' | 'triggers' | 'macros' =
+    const effectiveSideMode: 'main' | 'tunnels' =
         sideMode === 'tunnels' && !canTunnels ? 'main' :
-        sideMode === 'triggers' && !triggersOn ? 'main' :
-        sideMode === 'macros' && !macrosOn ? 'main' :
         sideMode
     const showSSHTunnels = canTunnels && effectiveSideMode === 'tunnels'
-    const showTriggers = triggersOn && effectiveSideMode === 'triggers'
-    const showMacros = macrosOn && effectiveSideMode === 'macros'
-    const showHomePane = !shownPanel && !showSSHTunnels && !showTriggers && !showMacros
-    const showSideTabs = canTunnels || triggersOn || macrosOn
+    const showHomePane = !shownPanel && !showSSHTunnels
+    const showSideTabs = canTunnels
     const focusedTunnelCount = focusedSSHSession ? tunnels.filter(x => x.sessionId === focusedSSHSession).length : 0
 
     const markSerialBusy = useCallback((portId: string, busy: boolean) => {
@@ -579,14 +564,6 @@ export default function App() {
         const target = live[(idx + 1) % live.length]
         activateTab(target.id, target.pane)
     }, [focusedTabId, activateTab])
-
-    const toggleTabTriggers = useCallback((tabId: string) => {
-        setPausedTriggers(prev => {
-            const nextPaused = !prev.includes(tabId)
-            TriggerSetPaused(tabId, nextPaused).catch(() => {})
-            return nextPaused ? [...prev, tabId] : prev.filter(x => x !== tabId)
-        })
-    }, [])
 
     const startSessionLog = useCallback(async (tab: Tab, stripAnsi: boolean, withTimestamps: boolean) => {
         const safe = (tab.title || tab.kind).replace(/[^a-zA-Z0-9._-]+/g, '_')
@@ -729,7 +706,6 @@ export default function App() {
                 onZoomOut={() => applyFontSize(fontSize - 1)}
                 onZoomReset={() => applyFontSize(DEFAULT_FONT_SIZE)}
                 onOpenSettings={tab => setDialog({type: 'settings', tab})}
-                onOpenTriggers={() => { if (triggersOn) setSideMode('triggers'); else setDialog({type: 'settings', tab: 'modules'}) }}
             />
 
             <div className="layout">
@@ -746,18 +722,6 @@ export default function App() {
                                     {t('side.tunnels')} {focusedTunnelCount > 0 && <span className="count">{focusedTunnelCount}</span>}
                                 </button>
                             )}
-                            {triggersOn && (
-                                <button className={effectiveSideMode === 'triggers' ? 'active' : ''}
-                                        onClick={() => setSideMode('triggers')}>
-                                    {t('settings.tab.triggers')}
-                                </button>
-                            )}
-                            {macrosOn && (
-                                <button className={effectiveSideMode === 'macros' ? 'active' : ''}
-                                        onClick={() => setSideMode('macros')}>
-                                    {t('side.macros')}
-                                </button>
-                            )}
                         </div>
                     )}
                     {[...panels].map(([fsId, title]) => (
@@ -768,15 +732,6 @@ export default function App() {
                     {canTunnels && (
                         <TunnelPanel sessionId={focusedSSHSession!} tunnels={tunnels}
                                      visible={showSSHTunnels} onNotify={setToast}/>
-                    )}
-                    {triggersOn && (
-                        <div className="trigger-sidebar-pane" style={{display: showTriggers ? 'flex' : 'none'}}>
-                            <TriggersPanel enabled={triggersOn} compact
-                                           onOpenModules={() => setDialog({type: 'settings', tab: 'modules'})}/>
-                        </div>
-                    )}
-                    {macrosOn && (
-                        <MacrosPanel terminalId={currentTerm} visible={showMacros} onNotify={setToast}/>
                     )}
 
                     <div className="home-pane" style={{display: showHomePane ? 'flex' : 'none'}}>
@@ -1062,11 +1017,6 @@ export default function App() {
                     <div onClick={() => moveTab(menuTab.id, menuTab.pane === 0 ? 1 : 0)}>
                         {menuTab.pane === 0 ? t('tab.moveRight') : t('tab.moveLeft')}
                     </div>
-                    {menuTab.kind !== 'editor' && enabled('trigger') && (
-                        <div onClick={() => toggleTabTriggers(menuTab.id)}>
-                            {pausedTriggers.includes(menuTab.id) ? t('triggers.resumeTab') : t('triggers.pauseTab')}
-                        </div>
-                    )}
                     <div className="sep"/>
                     <div className="danger" onClick={() => closeTab(menuTab.id)}>{t('tab.close')}</div>
                 </ContextMenu>

@@ -17,7 +17,6 @@ import (
 	"ternterm/internal/history"
 	"ternterm/internal/llm"
 	"ternterm/internal/localshell"
-	"ternterm/internal/macro"
 	"ternterm/internal/module"
 	"ternterm/internal/osutil"
 	"ternterm/internal/plugin"
@@ -30,7 +29,6 @@ import (
 	"ternterm/internal/sysmon"
 	"ternterm/internal/terminal"
 	"ternterm/internal/textfile"
-	"ternterm/internal/trigger"
 	"ternterm/internal/updater"
 	"ternterm/internal/version"
 	"ternterm/internal/xfer"
@@ -57,9 +55,7 @@ type App struct {
 	secrets *secrets.Auto
 	plugins *plugin.Module
 	history    *history.Module
-	trigger    *trigger.Module
 	sessionlog *sessionlog.Module
-	macro      *macro.Module
 	backup     *backup.Service
 	updater    *updater.Updater
 	llm     *llm.Client
@@ -92,12 +88,10 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.plugins = plugin.New(bundledPlugins, filepath.Join(store.Dir(), "plugins"), filepath.Join(store.Dir(), "plugin-data"), store)
 	a.plugins.OnStop(a.llm.CancelAll)
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
-	a.trigger = trigger.New(filepath.Join(store.Dir(), "triggers.json"), terms, emit)
 	a.sessionlog = sessionlog.New(terms, emit)
-	a.macro = macro.New(filepath.Join(store.Dir(), "macros.json"), terms, emit)
-	a.backup = backup.New(store, a.trigger, a.macro, a.history)
+	a.backup = backup.New(store, a.history)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.trigger, a.sessionlog, a.macro, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.sessionlog, a.plugins)
 	return a
 }
 
@@ -208,21 +202,6 @@ func (a *App) HistoryMoveFavorite(machine, cmd string, to int) error {
 func (a *App) HistoryDelete(machine, cmd string) error { return a.history.Delete(machine, cmd) }
 func (a *App) HistoryClear(machine string) error       { return a.history.Clear(machine) }
 
-// --- triggers ---
-
-func (a *App) TriggerList() []trigger.Rule                   { return a.trigger.List() }
-func (a *App) TriggerSave(r trigger.Rule) (trigger.Rule, error) { return a.trigger.Save(r) }
-func (a *App) TriggerDelete(id string) error                 { return a.trigger.Delete(id) }
-func (a *App) TriggerTest(r trigger.Rule, sample string) trigger.TestResult {
-	return a.trigger.Test(r, sample)
-}
-func (a *App) TriggerSetPaused(sessionID string, paused bool) {
-	a.trigger.SetSessionPaused(sessionID, paused)
-}
-func (a *App) TriggerIsPaused(sessionID string) bool {
-	return a.trigger.IsSessionPaused(sessionID)
-}
-
 // --- session logging & export ---
 
 func (a *App) SessionLogStartPick(sessionID, defaultName string, stripANSI, timestamps bool) (sessionlog.Status, error) {
@@ -261,14 +240,6 @@ func (a *App) SessionExportText(defaultName, content string) (string, error) {
 	}
 	return p, os.WriteFile(p, []byte(content), 0o644)
 }
-
-// --- macros & snippets ---
-
-func (a *App) MacroList() []macro.Macro                 { return a.macro.List() }
-func (a *App) MacroSave(m macro.Macro) (macro.Macro, error) { return a.macro.Save(m) }
-func (a *App) MacroDelete(id string) error              { return a.macro.Delete(id) }
-func (a *App) MacroRun(sessionID, macroID string) error { return a.macro.Run(sessionID, macroID) }
-func (a *App) MacroStop(sessionID string)               { a.macro.StopRun(sessionID) }
 
 // --- serial ---
 

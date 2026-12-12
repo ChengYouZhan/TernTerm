@@ -1,8 +1,8 @@
 # RFC：統一腳本自動化架構（本機 RPC 與串流轉發）
 
 > [English](scripts-rfc.md) | **繁體中文**  
-> 狀態：**草案 / 討論中**  
-> 範圍：以單一可程式化的 `scripts` 自動化引擎，整併並取代現有的積木式 `macro` 與 `trigger` 模組。
+> 狀態：**已定案**  
+> 範圍：以單一可程式化的 `scripts` 自動化引擎，取代已移除的積木式 `macro` 與 `trigger` 模組。
 
 ## 1. 動機
 
@@ -115,49 +115,8 @@ for line in tt.lines():
 
 ---
 
-## 6. 與 AI Agent 的合作模式（Scripts + LLM / MCP）
+## 6. 實作決策
 
-建立乾淨的 **本機 RPC + 事件串流** 底座後，確定性腳本與 AI Agent 會形成高度互補：
-
-- **腳本（Scripts）**：負責**確定性、毫秒級速度、零 Token 成本**的自動化流程（高頻迴圈、開機攔截、精確 Hex 封包）。
-- **Agent（AI）**：負責**撰寫／修復腳本、診斷非預期錯誤、高階除錯決策**（解讀未知 Kernel panic、分析卡住的開機 log、驅動改碼驗證閉環）。
-
-在同一套 RPC 底座上可自然支援三種合作模式：
-
-### 6.1 模式一：Agent 當「腳本產生器與維修工」
-- 使用者用自然語言描述自動化需求，由 Agent 產出呼叫 `ternterm.py` 的腳本，確認後即可執行——**執行階段 100% 是確定性腳本，快速且不消耗 Token**。
-- 當腳本因韌體提示字元改版或逾時失敗時，將錯誤與最後幾十行終端輸出交給 Agent 自動修正腳本。
-
-### 6.2 模式二：腳本為主、異常升級給 Agent（Escalation）
-- 99% 的正常流程由腳本執行；只有遇到未預期的錯誤或逾時，腳本才透過 RPC（例如 `POST /ask_agent`）呼叫內建 LLM 協助診斷：
-  ```python
-  try:
-      tt.expect(r"login:", timeout=30)
-  except tt.TimeoutError:
-      report = tt.ask_agent(
-          "板子 30 秒內未開到 login，請分析這段開機 log 找出卡在哪裡",
-          context=tt.tail(80),
-      )
-      tt.notify(report)
-  ```
-
-### 6.3 模式三：將 Ternterm RPC 包裝為 MCP Server（IDE ↔ 實機硬體閉環）
-- 本地 RPC 提供的原語（`sessions`、`send`、`send_hex`、`expect`、`read_screen`、`wait_reconnect`）天然對應 **Model Context Protocol (MCP)** 的 Tools。
-- 透過一層極薄的 MCP 介面，IDE 中的外部 Coding Agent 可直接經由 Ternterm 操作桌上的實體開發板（Serial / ADB）與遠端 SSH 主機，打通「**改碼 → 編譯 → 燒錄／部署 → 看實機 log → 除錯**」的完整閉環。
-- **安全閘道由 Ternterm 掌控**：預設關閉，支援依分頁個別開放（唯讀觀察，或寫入前須經使用者核准）。
-
-```text
-                  ┌──► 使用者腳本（Python / PS1 / Bash — 高速確定性自動化）
-Ternterm 本機 RPC ┼──► 腳本異常時升級給內建 LLM（診斷錯誤、自動修腳本）
-                  └──► MCP 橋接外部 Coding Agent（IDE ↔ 實體硬體除錯閉環）
-```
-
----
-
-## 7. 實作前待決定的開放問題
-
-1. **舊模組去留**：`scripts` 上線後，是否直接移除 `internal/trigger` 與 `internal/macro`，或暫時保留過渡？
-2. **自動掛載規則**：腳本是否需要輕量標頭／設定（例如連上 `serial:*` 或特定 SSH 主機時自動掛載執行）？
-3. **腳本存放與編輯**：集中存放在 `<UserConfigDir>/Ternterm/scripts/`，並支援一鍵以 Ternterm 內建 `EditorTab` 開啟編輯？
-4. **多語言輔助庫**：先提供零依賴的 `ternterm.py` 與原始 HTTP/curl 文件，後續視需求再補 PowerShell / Node.js helper？
-5. **Agent / MCP 安全控管**：MCP 是否作為 `scripts` 之上的獨立可開關模組（`mcp`），並提供每個分頁「唯讀 / 核准後寫入」權限控制？
+1. **舊模組移除**：直接移除 `internal/trigger` 與 `internal/macro`，由 `scripts` 引擎統一取代。
+2. **腳本存放與編輯**：集中存放在 `<UserConfigDir>/Ternterm/scripts/`，並支援一鍵以 Ternterm 內建 `EditorTab` 開啟編輯。
+3. **多語言輔助庫**：優先提供零依賴的 `ternterm.py`（純 Python stdlib）與原始 HTTP/NDJSON 文件，後續視需求再補其他語言 helper。

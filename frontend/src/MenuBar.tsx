@@ -37,7 +37,6 @@ export type MenuBarProps = {
     onZoomOut: () => void
     onZoomReset: () => void
     onOpenSettings: (tab: SettingsTab) => void
-    onOpenTriggers: () => void
 }
 
 type MenuItem =
@@ -147,7 +146,6 @@ export default function MenuBar(p: MenuBarProps) {
             items: [
                 {label: t('menu.appearance'), shortcut: 'Ctrl+,', onClick: () => p.onOpenSettings('appearance')},
                 {label: t('menu.modules'), onClick: () => p.onOpenSettings('modules')},
-                {label: t('menu.triggers'), onClick: () => p.onOpenTriggers()},
                 {label: t('menu.plugins'), onClick: () => p.onOpenSettings('plugins')},
                 {sep: true},
                 {label: t('menu.about'), onClick: () => p.onOpenSettings('about')},

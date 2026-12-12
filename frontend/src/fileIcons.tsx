@@ -47,9 +47,6 @@ export function TunnelIcon() {
     return <Icon className="ui-icon" icon="lucide:arrow-left-right" width="0.95em" height="0.95em"/>
 }
 
-export function TriggerIcon() {
-    return <Icon className="ui-icon" icon="lucide:zap" width="0.95em" height="0.95em"/>
-}
 
 export function MonitorIcon() {
     return <Icon className="ui-icon" icon="lucide:activity" width="1.1em" height="1.1em"/>

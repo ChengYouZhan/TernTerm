@@ -46,19 +46,8 @@ type Manager struct {
 	mu        sync.Mutex
 	sessions  map[string]*session
 	nextID    atomic.Uint64
-	outputTap func(info Info, data []byte)
-	exitTap   func(sessionID string)
 	nextTapID uint64
 	taps      map[uint64]tapEntry
-}
-
-// SetTaps registers optional callbacks for terminal output and session exit
-// (used by the trigger module). Passing nil clears the hooks.
-func (m *Manager) SetTaps(onOutput func(info Info, data []byte), onExit func(sessionID string)) {
-	m.mu.Lock()
-	m.outputTap = onOutput
-	m.exitTap = onExit
-	m.mu.Unlock()
 }
 
 // AddTap registers an additional subscriber for terminal output and exit events,
@@ -126,7 +115,6 @@ func (m *Manager) pump(s *session) {
 		if n > 0 {
 			m.emit.Emit("term:data:"+s.info.ID, base64.StdEncoding.EncodeToString(buf[:n]))
 			m.mu.Lock()
-			tap := m.outputTap
 			var extra []func(Info, []byte)
 			for _, t := range m.taps {
 				if t.onOutput != nil {
@@ -134,12 +122,9 @@ func (m *Manager) pump(s *session) {
 				}
 			}
 			m.mu.Unlock()
-			if tap != nil || len(extra) > 0 {
+			if len(extra) > 0 {
 				cp := make([]byte, n)
 				copy(cp, buf[:n])
-				if tap != nil {
-					tap(s.info, cp)
-				}
 				for _, fn := range extra {
 					fn(s.info, cp)
 				}
@@ -158,7 +143,6 @@ func (m *Manager) pump(s *session) {
 	}
 	m.mu.Lock()
 	delete(m.sessions, s.info.ID)
-	exitTap := m.exitTap
 	var extraExit []func(string)
 	for _, t := range m.taps {
 		if t.onExit != nil {
@@ -167,9 +151,6 @@ func (m *Manager) pump(s *session) {
 	}
 	m.mu.Unlock()
 	_ = s.be.Close()
-	if exitTap != nil {
-		exitTap(s.info.ID)
-	}
 	for _, fn := range extraExit {
 		fn(s.info.ID)
 	}
