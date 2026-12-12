@@ -90,9 +90,9 @@ internal/
   sshterm/                模組：SSH（密碼/金鑰、ProxyCommand/Cloudflare Access、known_hosts 指紋確認、~/.ssh/config 匯入、分組與標籤）
   sshfwd/                 模組：SSH 埠轉發（Local -L / Remote -R / Dynamic SOCKS5 -D，共用既有 SSH 連線）
   sysmon/                 模組：系統監控（遠端 SSH Linux 與本機 Windows Win32 API / Linux，含 CPU/GPU 溫度）
-  trigger/                模組：終端機輸出觸發器（正規式/子字串匹配 → 自動送出、通知、高亮）
   sessionlog/             模組：終端機即時日誌錄製（支援去除 ANSI 色碼與每行時間戳）
-  macro/                  模組：多步驟巨集與指令片段（送出、延遲、等待提示字元）
+  scripts/                模組：程式化腳本自動化引擎（本機 HTTP/NDJSON RPC、Stdio 模式與 `ternterm.py`）
+  mcp/                    模組：內建 MCP Server（預設關閉；HTTP/SSE + `--mcp-stdio`，半自動／手動／全自動安全模式）
   backup/                 設定與連線清單 JSON 匯出/匯入（自動排除所有密碼）
   updater/                手動檢查 GitHub Release 更新（SHA-256 驗證、403 限流降級、自動解壓縮重啟）
   xfer/                   共用傳輸佇列 + tar 打包/解包（SFTP、ADB 面板共用）
@@ -117,7 +117,8 @@ frontend/src/
   FilePanel.tsx           檔案側欄（Local、SFTP 與 ADB 共用；副檔名圖示、排序、快速篩選、拖放、滑鼠側鍵上下頁與鍵盤快捷操作）
   fileApi.ts              檔案面板 API：依 fsId 選 Local、SFTP 或 ADB 後端
   ImageTab.tsx            內建圖片預覽分頁（縮放、符合視窗、透明棋盤格背景）
-  MacrosPanel.tsx         多步驟巨集與指令片段側欄面板
+  ScriptsPanel.tsx        程式化自動化腳本側欄面板（執行／停止／內建編輯／即時日誌）
+  AgentPanel.tsx          MCP Server 控制、安全模式、Agent 已連線設備、指令稽核紀錄與敏感指令確認
   Transfers.tsx           傳輸清單（引擎、進度、備註）
   i18n.tsx                多國語言支援（English / 繁體中文）
   HistoryPanel.tsx        目前終端機那台機器的命令歷史（收藏、Ctrl+1…9）
@@ -143,9 +144,13 @@ docs/plugins.md           插件開發說明
 | `edit:update` | 外部編輯的狀態（watching / uploading / synced / conflict / error / stopped） |
 | `history:changed` | 命令歷史有變動的機器 key |
 | `sshfwd:changed` | 使用中的 SSH 埠轉發清單（`[]sshfwd.TunnelStatus`） |
-| `trigger:hit` | 觸發器命中事件（`sessionId`、`ruleName`、`action`、`color`、`message`、`line`） |
 | `sessionlog:changed` | 進行中的終端機日誌錄製清單（`[]sessionlog.Status`） |
-| `macro:state` | 巨集執行步驟進度與狀態（`macro.RunState`） |
+| `scripts:changed` | 執行中與近期腳本紀錄（`[]scripts.RunStatus`） |
+| `scripts:notify` | 腳本觸發的 Toast 通知 |
+| `scripts:highlight` | 腳本觸發的終端機行高亮標記 |
+| `mcp:status` | MCP Server 狀態、安全模式、暫停與待確認數（`mcp.StatusSnapshot`） |
+| `mcp:activity` | Agent 已連線設備、指令稽核紀錄與待確認佇列（`mcp.ActivitySnapshot`） |
+| `term:opened` | 後端開啟的新終端分頁通知（例如由 MCP Agent 開啟） |
 | `updater:progress` | 更新下載／驗證／解壓縮／重啟進度（`updater.Progress`） |
 
 ### 新增一個模組
@@ -174,7 +179,7 @@ docs/plugins.md           插件開發說明
 - [x] P3：每台機器的命令歷史與收藏（點一下輸入命令、Ctrl+1…9 輸入第 1–9 個收藏；Enter 由你按）
 - [x] P3：檔案面板 ↔ 終端機目錄同步（讓終端機 cd 到這裡／跳到終端機目錄，透過 OSC 7）
 - [x] P3：檢視 → 接收行加上時間戳記
-- [x] P4：Triggers、SSH 埠轉發（-L / -R / -D）、多步驟巨集與指令片段（送出／延遲／等待提示字元）
+- [x] P4：SSH 埠轉發（-L / -R / -D）、程式化腳本引擎（`docs/scripts-rfc.zh-TW.md`）與內建 MCP Server + Agent 即時監控面板（`docs/mcp-guide.zh-TW.md`）
 - [x] P4：Local Shell 本地檔案管理、檔案面板滑鼠側鍵上下頁與鍵盤快捷操作、內建圖片預覽（Local / SSH / ADB）
 - [x] P4：系統監控（遠端 SSH Linux 與本機 Windows / Linux，含 CPU / GPU 溫度）
 - [x] P4：終端機即時日誌錄製（去 ANSI / 時間戳）與目前輸出匯出

@@ -7,6 +7,7 @@ import {ADBDialog, Opened, SerialDialog, SSHDialog, SSHImportDialog} from './Dia
 import FilePanel from './FilePanel'
 import TunnelPanel from './TunnelPanel'
 import ScriptsPanel from './ScriptsPanel'
+import AgentPanel from './AgentPanel'
 import SysMonPanel, {SysMonStyle} from './SysMonPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
@@ -20,11 +21,11 @@ import MenuBar from './MenuBar'
 import SettingsDialog, {DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, SettingsTab} from './SettingsDialog'
 import {createTranslator, detectLang, I18nContext, Lang} from './i18n'
 import {
-    DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, OpenLocalShell, RevealPath,
+    DeleteSSHProfile, ListDevices, ListModules, ListPlugins, ListSSHProfiles, MCPStatus, OpenLocalShell, RevealPath,
     SessionLogList, SessionLogStartPick, SessionLogStop, SetModuleEnabled, SetUISettings, SSHForwardList, UISettings,
 } from '../wailsjs/go/main/App'
 import {EventsOn, OnFileDrop, OnFileDropOff} from '../wailsjs/runtime/runtime'
-import {config, device, module, plugin, sessionlog, sshfwd} from '../wailsjs/go/models'
+import {config, device, mcp, module, plugin, sessionlog, sshfwd} from '../wailsjs/go/models'
 
 const DEFAULT_DOCK_WIDTH = 380
 const DEFAULT_SIDEBAR_WIDTH = 280
@@ -48,6 +49,7 @@ type Tab = {
     path?: string      // editor: remote file
     sudo?: boolean     // editor: opened with sudo
     dirty?: boolean
+    agentName?: string // set when opened by an external MCP Agent
 }
 
 type DialogState =
@@ -81,7 +83,8 @@ export default function App() {
     const [busySerial, setBusySerial] = useState<string[]>([])
     const [tunnels, setTunnels] = useState<sshfwd.TunnelStatus[]>([])
     const [logSessions, setLogSessions] = useState<sessionlog.Status[]>([])
-    const [sideMode, setSideMode] = useState<'main' | 'tunnels' | 'scripts'>('main')
+    const [sideMode, setSideMode] = useState<'main' | 'tunnels' | 'scripts' | 'agent'>('main')
+    const [mcpStatus, setMcpStatus] = useState<mcp.StatusSnapshot | null>(null)
     const [toastTabId, setToastTabId] = useState<string | null>(null)
     const [modules, setModules] = useState<module.Info[]>([])
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
@@ -189,6 +192,7 @@ export default function App() {
         ListModules().then(setModules)
         SSHForwardList('').then(t => setTunnels(t ?? [])).catch(() => {})
         SessionLogList().then(l => setLogSessions(l ?? [])).catch(() => {})
+        MCPStatus().then(setMcpStatus).catch(() => {})
         loadProfiles()
         loadPlugins()
         UISettings().then(u => {
@@ -216,7 +220,36 @@ export default function App() {
             setToast(`[${ev.script}] ${ev.message}`)
             if (ev.sessionId) setToastTabId(ev.sessionId)
         })
-        return () => { offDev(); offFwd(); offLog(); offScriptNotify() }
+        const offMcpStatus = EventsOn('mcp:status', (s: mcp.StatusSnapshot) => {
+            setMcpStatus(prev => {
+                if (s && s.pendingCount > (prev?.pendingCount ?? 0)) {
+                    setSideMode('agent')
+                }
+                return s
+            })
+        })
+        const offTermOpened = EventsOn('term:opened', (ev: {info: {id: string, title: string, kind: string, machine: string}, fsId?: string, deviceId?: string, origin?: string, agentName?: string}) => {
+            if (!ev?.info?.id) return
+            setTabs(prev => {
+                if (prev.some(x => x.id === ev.info.id)) return prev
+                const fsId = ev.fsId || (ev.info.kind === 'ssh' ? ev.info.id : ev.info.kind === 'local' ? localFsId(ev.info.id) : undefined)
+                return [...prev, {
+                    id: ev.info.id,
+                    title: ev.info.title,
+                    kind: ev.info.kind,
+                    pane: 0,
+                    exited: false,
+                    localEcho: false,
+                    fsId,
+                    deviceId: ev.deviceId,
+                    machine: ev.info.machine,
+                    agentName: ev.agentName || 'Agent',
+                }]
+            })
+            setActivePane(prev => [ev.info.id, prev[1]])
+            setFocusedPane(0)
+        })
+        return () => { offDev(); offFwd(); offLog(); offScriptNotify(); offMcpStatus(); offTermOpened() }
     }, [loadProfiles, loadPlugins])
 
     useEffect(() => {
@@ -549,15 +582,17 @@ export default function App() {
     })()
     const fwdOn = enabled('sshfwd')
     const scriptsOn = enabled('scripts')
+    const mcpOn = enabled('mcp')
     const canTunnels = !!focusedSSHSession && fwdOn
-    const effectiveSideMode: 'main' | 'tunnels' | 'scripts' =
+    const effectiveSideMode: 'main' | 'tunnels' | 'scripts' | 'agent' =
         sideMode === 'tunnels' && !canTunnels ? 'main' :
         sideMode === 'scripts' && !scriptsOn ? 'main' :
         sideMode
     const showSSHTunnels = canTunnels && effectiveSideMode === 'tunnels'
     const showScripts = scriptsOn && effectiveSideMode === 'scripts'
-    const showHomePane = !shownPanel && !showSSHTunnels && !showScripts
-    const showSideTabs = canTunnels || scriptsOn
+    const showAgent = effectiveSideMode === 'agent'
+    const showHomePane = !shownPanel && !showSSHTunnels && !showScripts && !showAgent
+    const showSideTabs = true
     const focusedTunnelCount = focusedSSHSession ? tunnels.filter(x => x.sessionId === focusedSSHSession).length : 0
 
     const markSerialBusy = useCallback((portId: string, busy: boolean) => {
@@ -653,6 +688,12 @@ export default function App() {
                          onDragEnd={() => { setDragTab(null); setDragOverTab(null); setDragOverSplit(false) }}
                          title={tab.path ?? tab.title}>
                         <span className={'kind kind-' + tab.kind}>{tab.kind === 'editor' ? 'edit' : tab.kind === 'image' ? 'img' : tab.kind}</span>
+                        {tab.agentName && (
+                            <span title={`Opened by ${tab.agentName}`} style={{
+                                fontSize: 10, padding: '0 4px', borderRadius: 3, marginRight: 2,
+                                background: 'rgba(88,166,255,0.22)', color: '#58a6ff', fontWeight: 600,
+                            }}>AI</span>
+                        )}
                         {logSessions.some(l => l.sessionId === tab.id) && (
                             <span className="rec-dot" title={t('log.recordingTip', {path: logSessions.find(l => l.sessionId === tab.id)?.path ?? ''})}>●</span>
                         )}
@@ -736,6 +777,16 @@ export default function App() {
                                     {t('side.scripts')}
                                 </button>
                             )}
+                            <button className={effectiveSideMode === 'agent' ? 'active' : ''}
+                                    onClick={() => setSideMode('agent')}>
+                                {t('side.agent')}
+                                {(mcpStatus?.pendingCount ?? 0) > 0 && (
+                                    <span className="count" style={{background: '#f0b429', color: '#000'}}>{mcpStatus!.pendingCount}</span>
+                                )}
+                                {(mcpStatus?.pendingCount ?? 0) === 0 && (mcpStatus?.activeCount ?? 0) > 0 && (
+                                    <span className="count">{mcpStatus!.activeCount}</span>
+                                )}
+                            </button>
                         </div>
                     )}
                     {[...panels].map(([fsId, title]) => (
@@ -750,6 +801,16 @@ export default function App() {
                     {scriptsOn && (
                         <ScriptsPanel terminalId={currentTerm} visible={showScripts} onEdit={openEditor} onNotify={setToast}/>
                     )}
+                    <AgentPanel
+                        enabled={mcpOn}
+                        visible={showAgent}
+                        onToggleModule={on => { SetModuleEnabled('mcp', on).then(setModules).catch(e => setError(String(e))) }}
+                        onFocusSession={sid => {
+                            const target = tabs.find(x => x.id === sid)
+                            if (target) activateTab(target.id, target.pane)
+                        }}
+                        onNotify={setToast}
+                    />
 
                     <div className="home-pane" style={{display: showHomePane ? 'flex' : 'none'}}>
                         <section>

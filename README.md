@@ -103,10 +103,10 @@ internal/
   sshterm/                Module: SSH (password/key, ProxyCommand/Cloudflare Access, TOFU known_hosts, saved profiles, ~/.ssh/config import)
   sshfwd/                 Module: SSH port forwarding (Local -L, Remote -R, Dynamic SOCKS5 -D; reuses SSH conn)
   sysmon/                 Module: system monitor over SSH (/proc + df + who + temps) and locally on Windows (Win32 APIs) & Linux
-  trigger/                Module: terminal output triggers (regex/substring match -> auto-send, notify, highlight)
   sessionlog/             Module: live terminal log recording (optional ANSI stripping & timestamps)
-  macro/                  Module: multi-step macros & snippets (send / delay / wait-for-prompt)
-  backup/                 Export & import settings, SSH profiles (no passwords), triggers, macros & favorite commands as JSON
+  scripts/                Module: programmatic script automation (local HTTP/NDJSON RPC + stdio pipe + ternterm.py)
+  mcp/                    Module: built-in MCP Server (off by default; HTTP/SSE + --mcp-stdio, semi-auto/manual/full-auto)
+  backup/                 Export & import settings, SSH profiles (no passwords) & favorite commands as JSON
   updater/                Manual GitHub Release update checker (SHA-256 verify, 403 web-redirect fallback, extract & restart)
   xfer/                   Shared transfer queue + tar pack/unpack (used by SFTP & ADB panels)
   sftpfs/                 Module: SFTP file panel (reuses SSH conn, concurrent R/W, tar over SSH for folders)
@@ -132,7 +132,8 @@ frontend/src/
   FilePanel.tsx           File browser (shared by Local, SFTP & ADB; icons, sorting, filter, drag-drop, mouse side buttons & keyboard shortcuts)
   fileApi.ts              File panel backend router (Local / SFTP / ADB by fsId)
   ImageTab.tsx            Built-in image preview tab (zoom, fit, checkerboard transparency)
-  MacrosPanel.tsx         Multi-step macros & snippets sidebar panel
+  ScriptsPanel.tsx        Programmatic automation scripts sidebar panel (run/stop/edit/live logs)
+  AgentPanel.tsx          MCP Server control, security mode, connected Agent devices, command log & approvals
   Transfers.tsx           Transfer progress list (engine, progress, status)
   i18n.tsx                Internationalization (English / Traditional Chinese)
   HistoryPanel.tsx        Command history of the current terminal's machine (favorites, Ctrl+1…9)
@@ -159,9 +160,13 @@ docs/plugins.md           Plugin developer guide
 | `edit:update` | external edit state (`watching` / `uploading` / `synced` / `conflict` / `error` / `stopped`) |
 | `history:changed` | machine key whose command history changed |
 | `sshfwd:changed` | active SSH port-forward list (`[]sshfwd.TunnelStatus`) |
-| `trigger:hit` | trigger rule hit event (`sessionId`, `ruleName`, `action`, `color`, `message`, `line`) |
 | `sessionlog:changed` | active terminal log recordings (`[]sessionlog.Status`) |
-| `macro:state` | running macro step progress & completion (`macro.RunState`) |
+| `scripts:changed` | active and recent script runs (`[]scripts.RunStatus`) |
+| `scripts:notify` | toast notification triggered by a running script |
+| `scripts:highlight` | terminal line highlight marker triggered by a running script |
+| `mcp:status` | MCP server state, control mode, pause flag & pending approval count (`mcp.StatusSnapshot`) |
+| `mcp:activity` | Agent connected devices, command audit log & pending approvals (`mcp.ActivitySnapshot`) |
+| `term:opened` | terminal session opened from backend (e.g. by an MCP Agent) |
 | `updater:progress` | update download/verify/extract/restart progress (`updater.Progress`) |
 
 ### Adding a Module
@@ -190,8 +195,8 @@ docs/plugins.md           Plugin developer guide
 - [x] P3: Command history per machine with favorites (click types a command, Ctrl+1…9 types favorite 1–9; Enter is up to you)
 - [x] P3: File panel ↔ terminal folder sync (cd the terminal here / go to the terminal's folder, via OSC 7)
 - [x] P3: View → timestamp received lines
-- [x] P4: Triggers & SSH Port forwarding (-L / -R / -D)
-- [x] P4: Macros & Snippets (multi-step send / delay / wait-for-prompt sequences)
+- [x] P4: SSH Port forwarding (-L / -R / -D)
+- [x] P4: Programmatic Scripts engine (`docs/scripts-rfc.md`) & MCP Server with live Agent visibility (`docs/mcp-guide.md`)
 - [x] P4: Local Shell file manager, mouse side-button history & keyboard shortcuts, built-in image preview (Local / SSH / ADB)
 - [x] P4: System Monitor for remote SSH & local Windows/Linux (with CPU/GPU temperatures)
 - [x] P4: Live terminal session logging (`.log` with ANSI stripping & timestamps) & scrollback export
