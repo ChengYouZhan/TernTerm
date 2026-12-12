@@ -6,6 +6,7 @@ import ImageTab from './ImageTab'
 import {ADBDialog, Opened, SerialDialog, SSHDialog, SSHImportDialog} from './Dialogs'
 import FilePanel from './FilePanel'
 import TunnelPanel from './TunnelPanel'
+import ScriptsPanel from './ScriptsPanel'
 import SysMonPanel, {SysMonStyle} from './SysMonPanel'
 import HistoryPanel from './HistoryPanel'
 import ContextMenu from './ContextMenu'
@@ -80,7 +81,7 @@ export default function App() {
     const [busySerial, setBusySerial] = useState<string[]>([])
     const [tunnels, setTunnels] = useState<sshfwd.TunnelStatus[]>([])
     const [logSessions, setLogSessions] = useState<sessionlog.Status[]>([])
-    const [sideMode, setSideMode] = useState<'main' | 'tunnels'>('main')
+    const [sideMode, setSideMode] = useState<'main' | 'tunnels' | 'scripts'>('main')
     const [toastTabId, setToastTabId] = useState<string | null>(null)
     const [modules, setModules] = useState<module.Info[]>([])
     const [profiles, setProfiles] = useState<config.SSHProfile[]>([])
@@ -211,7 +212,11 @@ export default function App() {
         const offLog = EventsOn('sessionlog:changed', (list: sessionlog.Status[]) => {
             setLogSessions(list ?? [])
         })
-        return () => { offDev(); offFwd(); offLog() }
+        const offScriptNotify = EventsOn('scripts:notify', (ev: {script: string, message: string, sessionId?: string}) => {
+            setToast(`[${ev.script}] ${ev.message}`)
+            if (ev.sessionId) setToastTabId(ev.sessionId)
+        })
+        return () => { offDev(); offFwd(); offLog(); offScriptNotify() }
     }, [loadProfiles, loadPlugins])
 
     useEffect(() => {
@@ -543,13 +548,16 @@ export default function App() {
         return null
     })()
     const fwdOn = enabled('sshfwd')
+    const scriptsOn = enabled('scripts')
     const canTunnels = !!focusedSSHSession && fwdOn
-    const effectiveSideMode: 'main' | 'tunnels' =
+    const effectiveSideMode: 'main' | 'tunnels' | 'scripts' =
         sideMode === 'tunnels' && !canTunnels ? 'main' :
+        sideMode === 'scripts' && !scriptsOn ? 'main' :
         sideMode
     const showSSHTunnels = canTunnels && effectiveSideMode === 'tunnels'
-    const showHomePane = !shownPanel && !showSSHTunnels
-    const showSideTabs = canTunnels
+    const showScripts = scriptsOn && effectiveSideMode === 'scripts'
+    const showHomePane = !shownPanel && !showSSHTunnels && !showScripts
+    const showSideTabs = canTunnels || scriptsOn
     const focusedTunnelCount = focusedSSHSession ? tunnels.filter(x => x.sessionId === focusedSSHSession).length : 0
 
     const markSerialBusy = useCallback((portId: string, busy: boolean) => {
@@ -722,6 +730,12 @@ export default function App() {
                                     {t('side.tunnels')} {focusedTunnelCount > 0 && <span className="count">{focusedTunnelCount}</span>}
                                 </button>
                             )}
+                            {scriptsOn && (
+                                <button className={effectiveSideMode === 'scripts' ? 'active' : ''}
+                                        onClick={() => setSideMode('scripts')}>
+                                    {t('side.scripts')}
+                                </button>
+                            )}
                         </div>
                     )}
                     {[...panels].map(([fsId, title]) => (
@@ -732,6 +746,9 @@ export default function App() {
                     {canTunnels && (
                         <TunnelPanel sessionId={focusedSSHSession!} tunnels={tunnels}
                                      visible={showSSHTunnels} onNotify={setToast}/>
+                    )}
+                    {scriptsOn && (
+                        <ScriptsPanel terminalId={currentTerm} visible={showScripts} onEdit={openEditor} onNotify={setToast}/>
                     )}
 
                     <div className="home-pane" style={{display: showHomePane ? 'flex' : 'none'}}>

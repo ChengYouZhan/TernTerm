@@ -386,6 +386,42 @@ export function SaveSerialPreset(arg1, arg2) {
   return window['go']['main']['App']['SaveSerialPreset'](arg1, arg2);
 }
 
+export function ScriptsClearFinished() {
+  return window['go']['main']['App']['ScriptsClearFinished']();
+}
+
+export function ScriptsCreate(arg1) {
+  return window['go']['main']['App']['ScriptsCreate'](arg1);
+}
+
+export function ScriptsDelete(arg1) {
+  return window['go']['main']['App']['ScriptsDelete'](arg1);
+}
+
+export function ScriptsDir() {
+  return window['go']['main']['App']['ScriptsDir']();
+}
+
+export function ScriptsList() {
+  return window['go']['main']['App']['ScriptsList']();
+}
+
+export function ScriptsOpenFolder() {
+  return window['go']['main']['App']['ScriptsOpenFolder']();
+}
+
+export function ScriptsRun(arg1, arg2, arg3) {
+  return window['go']['main']['App']['ScriptsRun'](arg1, arg2, arg3);
+}
+
+export function ScriptsRuns() {
+  return window['go']['main']['App']['ScriptsRuns']();
+}
+
+export function ScriptsStop(arg1) {
+  return window['go']['main']['App']['ScriptsStop'](arg1);
+}
+
 export function SecretsStatus() {
   return window['go']['main']['App']['SecretsStatus']();
 }

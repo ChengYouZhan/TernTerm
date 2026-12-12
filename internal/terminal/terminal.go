@@ -42,12 +42,14 @@ type tapEntry struct {
 }
 
 type Manager struct {
-	emit      events.Emitter
-	mu        sync.Mutex
-	sessions  map[string]*session
-	nextID    atomic.Uint64
-	nextTapID uint64
-	taps      map[uint64]tapEntry
+	emit         events.Emitter
+	mu           sync.Mutex
+	sessions     map[string]*session
+	nextID       atomic.Uint64
+	nextTapID    uint64
+	taps         map[uint64]tapEntry
+	nextAttachID uint64
+	attachHooks  map[uint64]func(info Info)
 }
 
 // AddTap registers an additional subscriber for terminal output and exit events,
@@ -71,6 +73,7 @@ func (m *Manager) AddTap(onOutput func(info Info, data []byte), onExit func(sess
 type session struct {
 	info Info
 	be   *onceCloser
+	ring *lineRing
 }
 
 var ErrNoSession = errors.New("terminal: no such session")
@@ -100,12 +103,52 @@ func (o *onceCloser) Close() error {
 // Attach registers a started backend and begins streaming its output.
 func (m *Manager) Attach(kind, title, machine string, be Backend) Info {
 	id := fmt.Sprintf("t%d", m.nextID.Add(1))
-	s := &session{info: Info{ID: id, Title: title, Kind: kind, Machine: machine}, be: &onceCloser{Backend: be}}
+	s := &session{
+		info: Info{ID: id, Title: title, Kind: kind, Machine: machine},
+		be:   &onceCloser{Backend: be},
+		ring: newLineRing(2000),
+	}
 	m.mu.Lock()
 	m.sessions[id] = s
+	var hooks []func(Info)
+	for _, fn := range m.attachHooks {
+		hooks = append(hooks, fn)
+	}
 	m.mu.Unlock()
+	for _, fn := range hooks {
+		fn(s.info)
+	}
 	go m.pump(s)
 	return s.info
+}
+
+// OnAttach registers a callback invoked whenever a new terminal session attaches.
+// Returns an unsubscribe function.
+func (m *Manager) OnAttach(fn func(info Info)) func() {
+	m.mu.Lock()
+	if m.attachHooks == nil {
+		m.attachHooks = map[uint64]func(Info){}
+	}
+	m.nextAttachID++
+	id := m.nextAttachID
+	m.attachHooks[id] = fn
+	m.mu.Unlock()
+	return func() {
+		m.mu.Lock()
+		delete(m.attachHooks, id)
+		m.mu.Unlock()
+	}
+}
+
+// Get returns the Info for a live session, if it exists.
+func (m *Manager) Get(id string) (Info, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s, ok := m.sessions[id]
+	if !ok {
+		return Info{}, false
+	}
+	return s.info, true
 }
 
 func (m *Manager) pump(s *session) {
@@ -113,6 +156,7 @@ func (m *Manager) pump(s *session) {
 	for {
 		n, err := s.be.Read(buf)
 		if n > 0 {
+			s.ring.Write(buf[:n])
 			m.emit.Emit("term:data:"+s.info.ID, base64.StdEncoding.EncodeToString(buf[:n]))
 			m.mu.Lock()
 			var extra []func(Info, []byte)

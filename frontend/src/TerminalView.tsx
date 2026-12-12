@@ -397,6 +397,18 @@ export default function TerminalView({
             term.write('\r\n\x1b[90m[session ended' + (reason ? ': ' + reason : '') + ']\x1b[0m\r\n')
             onExit(id, reason)
         })
+        const offHighlight = EventsOn('scripts:highlight', (h: {sessionId: string, color?: string}) => {
+            if (h.sessionId !== id) return
+            const color = h.color || '#f0b429'
+            term.write('', () => {
+                const marker = term.registerMarker(0)
+                if (!marker) return
+                term.registerDecoration({marker, x: 0, width: term.cols, layer: 'bottom'})?.onRender(el => {
+                    el.style.borderLeft = `3px solid ${color}`
+                    el.style.backgroundColor = `${color}22`
+                })
+            })
+        })
         // Command capture: remember where typing began, read the line on Enter.
         const markStart = () => {
             if (inputStart.current) return
@@ -527,6 +539,7 @@ export default function TerminalView({
             resize.dispose()
             offData()
             offExit()
+            offHighlight()
             offFocus()
             osc7.dispose()
             offShell()

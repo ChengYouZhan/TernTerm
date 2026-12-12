@@ -436,6 +436,59 @@ export namespace plugin {
 
 }
 
+export namespace scripts {
+	
+	export class RunStatus {
+	    id: string;
+	    script: string;
+	    sessionId: string;
+	    machine: string;
+	    mode: string;
+	    state: string;
+	    started: number;
+	    finished?: number;
+	    error?: string;
+	    logs: string[];
+	
+	    static createFrom(source: any = {}) {
+	        return new RunStatus(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.id = source["id"];
+	        this.script = source["script"];
+	        this.sessionId = source["sessionId"];
+	        this.machine = source["machine"];
+	        this.mode = source["mode"];
+	        this.state = source["state"];
+	        this.started = source["started"];
+	        this.finished = source["finished"];
+	        this.error = source["error"];
+	        this.logs = source["logs"];
+	    }
+	}
+	export class ScriptFile {
+	    name: string;
+	    path: string;
+	    ext: string;
+	    modTime: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new ScriptFile(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.name = source["name"];
+	        this.path = source["path"];
+	        this.ext = source["ext"];
+	        this.modTime = source["modTime"];
+	    }
+	}
+
+}
+
 export namespace secrets {
 	
 	export class Status {

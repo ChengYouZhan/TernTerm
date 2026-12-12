@@ -19,6 +19,7 @@ import {jsontext} from '../models';
 import {sftpfs} from '../models';
 import {sshterm} from '../models';
 import {sshfwd} from '../models';
+import {scripts} from '../models';
 import {secrets} from '../models';
 import {sessionlog} from '../models';
 import {sysmon} from '../models';
@@ -214,6 +215,24 @@ export function SaveSSHDraft(arg1:config.SSHProfile):Promise<void>;
 export function SaveSSHProfile(arg1:config.SSHProfile,arg2:string,arg3:boolean):Promise<config.SSHProfile>;
 
 export function SaveSerialPreset(arg1:string,arg2:config.SerialPreset):Promise<void>;
+
+export function ScriptsClearFinished():Promise<void>;
+
+export function ScriptsCreate(arg1:string):Promise<scripts.ScriptFile>;
+
+export function ScriptsDelete(arg1:string):Promise<void>;
+
+export function ScriptsDir():Promise<string>;
+
+export function ScriptsList():Promise<Array<scripts.ScriptFile>>;
+
+export function ScriptsOpenFolder():Promise<void>;
+
+export function ScriptsRun(arg1:string,arg2:string,arg3:string):Promise<scripts.RunStatus>;
+
+export function ScriptsRuns():Promise<Array<scripts.RunStatus>>;
+
+export function ScriptsStop(arg1:string):Promise<void>;
 
 export function SecretsStatus():Promise<secrets.Status>;
 

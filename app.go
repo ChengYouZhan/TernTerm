@@ -20,6 +20,7 @@ import (
 	"ternterm/internal/module"
 	"ternterm/internal/osutil"
 	"ternterm/internal/plugin"
+	"ternterm/internal/scripts"
 	"ternterm/internal/secrets"
 	"ternterm/internal/serialconsole"
 	"ternterm/internal/sessionlog"
@@ -56,6 +57,7 @@ type App struct {
 	plugins *plugin.Module
 	history    *history.Module
 	sessionlog *sessionlog.Module
+	scripts    *scripts.Module
 	backup     *backup.Service
 	updater    *updater.Updater
 	llm     *llm.Client
@@ -89,9 +91,10 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.plugins.OnStop(a.llm.CancelAll)
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
 	a.sessionlog = sessionlog.New(terms, emit)
+	a.scripts = scripts.New(filepath.Join(store.Dir(), "scripts"), terms, emit)
 	a.backup = backup.New(store, a.history)
 	a.modules = module.NewManager(store)
-	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.sessionlog, a.plugins)
+	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.sessionlog, a.scripts, a.plugins)
 	return a
 }
 
@@ -239,6 +242,25 @@ func (a *App) SessionExportText(defaultName, content string) (string, error) {
 		return "", err
 	}
 	return p, os.WriteFile(p, []byte(content), 0o644)
+}
+
+// --- scripts (programmatic automation) ---
+
+func (a *App) ScriptsDir() string                              { return a.scripts.Dir() }
+func (a *App) ScriptsList() ([]scripts.ScriptFile, error)      { return a.scripts.List() }
+func (a *App) ScriptsCreate(name string) (scripts.ScriptFile, error) { return a.scripts.Create(name) }
+func (a *App) ScriptsDelete(name string) error                 { return a.scripts.Delete(name) }
+func (a *App) ScriptsRuns() []scripts.RunStatus                { return a.scripts.Runs() }
+func (a *App) ScriptsClearFinished()                           { a.scripts.ClearFinished() }
+func (a *App) ScriptsRun(sessionID, scriptName, mode string) (scripts.RunStatus, error) {
+	return a.scripts.Run(sessionID, scriptName, mode)
+}
+func (a *App) ScriptsStop(runID string) error { return a.scripts.StopRun(runID) }
+func (a *App) ScriptsOpenFolder() error {
+	if err := os.MkdirAll(a.scripts.Dir(), 0o755); err != nil {
+		return err
+	}
+	return osutil.OpenFolder(a.scripts.Dir())
 }
 
 // --- serial ---
