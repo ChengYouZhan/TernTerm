@@ -1,7 +1,10 @@
 package terminal
 
 import (
+	"context"
 	"io"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -87,5 +90,74 @@ func TestWriteBytesUsesRawWriter(t *testing.T) {
 	}
 	if string(be.raw) != "\xaa\r\xff" || len(be.text) != 0 {
 		t.Errorf("raw=%q text=%q: bytes must bypass Write's translation", be.raw, be.text)
+	}
+}
+
+type chunkRecorder struct {
+	*fakeBackend
+	mu     sync.Mutex
+	chunks []string
+}
+
+func (c *chunkRecorder) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	c.chunks = append(c.chunks, string(p))
+	c.mu.Unlock()
+	return len(p), nil
+}
+
+func TestWritePacedHeredocAndCancel(t *testing.T) {
+	m := NewManager(events.Nop{})
+	be := &chunkRecorder{fakeBackend: newFake()}
+	info := m.Attach("ssh", "pi", "pi@pi:22", be)
+	defer m.Close(info.ID)
+
+	var lines []string
+	lines = append(lines, "sudo python3 - <<'PY'")
+	for i := 0; i < 20; i++ {
+		lines = append(lines, "print('line')")
+	}
+	lines = append(lines, "PY")
+	for i := 0; i < 6; i++ {
+		lines = append(lines, "sudo systemctl restart svc")
+	}
+	payload := strings.Join(lines, "\n") + "\n"
+
+	opts := WriteOptions{
+		NormalizeNewlines: true,
+		ChunkSize:         256,
+		ChunkDelay:        1 * time.Millisecond,
+		LineDelay:         1 * time.Millisecond,
+	}
+	if err := m.WritePaced(context.Background(), info.ID, payload, opts); err != nil {
+		t.Fatal(err)
+	}
+
+	be.mu.Lock()
+	gotAll := strings.Join(be.chunks, "")
+	chunkCount := len(be.chunks)
+	for i, ch := range be.chunks {
+		if len(ch) > 256 {
+			t.Errorf("chunk %d exceeded 256 bytes: %d", i, len(ch))
+		}
+		if strings.Contains(ch, "\n") {
+			t.Errorf("chunk %d still contains LF: %q", i, ch)
+		}
+	}
+	be.mu.Unlock()
+
+	if chunkCount < 27 {
+		t.Fatalf("expected at least 27 line chunks, got %d", chunkCount)
+	}
+	want := strings.ReplaceAll(payload, "\n", "\r")
+	if gotAll != want {
+		t.Fatalf("combined output mismatch: got %d bytes, want %d bytes", len(gotAll), len(want))
+	}
+
+	// Verify context cancellation aborts pacing promptly.
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := m.WritePaced(ctx, info.ID, "a\nb\nc\n", WriteOptions{NormalizeNewlines: true, ChunkSize: 256, LineDelay: 50 * time.Millisecond}); err == nil {
+		t.Fatal("expected context canceled error")
 	}
 }

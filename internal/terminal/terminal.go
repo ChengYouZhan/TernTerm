@@ -4,12 +4,15 @@
 package terminal
 
 import (
+	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"ternterm/internal/events"
 )
@@ -223,6 +226,86 @@ func (m *Manager) Write(id, data string) error {
 	}
 	_, err = io.WriteString(s.be, data)
 	return err
+}
+
+// WriteOptions controls newline normalization and chunk pacing for WritePaced.
+type WriteOptions struct {
+	NormalizeNewlines bool
+	ChunkSize         int
+	ChunkDelay        time.Duration
+	LineDelay         time.Duration
+}
+
+// DefaultWriteOptions returns safe defaults for multi-line PTY input.
+func DefaultWriteOptions() WriteOptions {
+	return WriteOptions{
+		NormalizeNewlines: true,
+		ChunkSize:         256,
+		ChunkDelay:        15 * time.Millisecond,
+		LineDelay:         25 * time.Millisecond,
+	}
+}
+
+// WritePaced writes data to session id with optional CRLF/LF -> CR normalization
+// and chunked pacing so large multi-line scripts or heredocs do not overflow
+// remote PTY input queues or drop trailing commands.
+func (m *Manager) WritePaced(ctx context.Context, id, data string, opts WriteOptions) error {
+	s, err := m.get(id)
+	if err != nil {
+		return err
+	}
+	if opts.ChunkSize <= 0 {
+		opts.ChunkSize = 256
+	}
+	if opts.NormalizeNewlines {
+		data = strings.ReplaceAll(data, "\r\n", "\r")
+		data = strings.ReplaceAll(data, "\n", "\r")
+	}
+	if data == "" {
+		return nil
+	}
+
+	// Fast path: short single-line input (at most a trailing '\r') writes immediately.
+	crCount := strings.Count(data, "\r")
+	if len(data) <= opts.ChunkSize && (crCount == 0 || (crCount == 1 && strings.HasSuffix(data, "\r"))) {
+		_, err = io.WriteString(s.be, data)
+		return err
+	}
+
+	for len(data) > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		n := len(data)
+		if n > opts.ChunkSize {
+			n = opts.ChunkSize
+		}
+		if idx := strings.IndexByte(data[:n], '\r'); idx >= 0 {
+			n = idx + 1
+		}
+		chunk := data[:n]
+		data = data[n:]
+
+		if _, err := io.WriteString(s.be, chunk); err != nil {
+			return err
+		}
+		if len(data) > 0 {
+			delay := opts.ChunkDelay
+			if strings.HasSuffix(chunk, "\r") {
+				delay = opts.LineDelay
+			}
+			if delay > 0 {
+				t := time.NewTimer(delay)
+				select {
+				case <-ctx.Done():
+					t.Stop()
+					return ctx.Err()
+				case <-t.C:
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // RawWriter is implemented by backends that translate keyboard input (the

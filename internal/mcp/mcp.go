@@ -883,7 +883,9 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		if err != nil {
 			return nil, err
 		}
-		if err := m.deps.Terms.Write(sid, text); err != nil {
+		opts := terminal.DefaultWriteOptions()
+		opts.NormalizeNewlines = boolArg(args, "normalizeNewlines", true)
+		if err := m.deps.Terms.WritePaced(ctx, sid, text, opts); err != nil {
 			return nil, err
 		}
 		resp := map[string]any{"ok": true, "sessionId": sid, "cursor": cursorBefore}
@@ -1331,7 +1333,7 @@ func toolDefinitions() []map[string]any {
 		{"name": "open_serial", "description": "Open a Serial Console terminal tab for a COM/tty port.", "inputSchema": obj(map[string]any{"port": s("Serial port name, e.g. COM3 or /dev/ttyUSB0"), "baud": i("Baud rate, default 115200")}, "port")},
 		{"name": "open_adb_shell", "description": "Open an ADB shell terminal tab for a connected Android device.", "inputSchema": obj(map[string]any{"serial": s("ADB device serial")}, "serial")},
 		{"name": "close_session", "description": "Close an open terminal session.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID")}, "sessionId")},
-		{"name": "send_input", "description": "Send text/command to an open terminal session. Include \\r or \\n to press Enter. Returns cursor before write; optionally set waitPattern to wait and capture incremental output in one call.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "text": s("Text to send"), "waitPattern": s("Optional pattern to wait for after sending (race-free from pre-write cursor)"), "regex": b("Treat waitPattern as regex (default true)"), "timeoutMs": i("Wait timeout in ms (default 10000)")}, "sessionId", "text")},
+		{"name": "send_input", "description": "Send text/command to an open terminal session. Include \\r or \\n to press Enter. Multi-line input is automatically chunked and paced. Returns cursor before write; optionally set waitPattern to wait and capture incremental output in one call.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "text": s("Text to send"), "normalizeNewlines": b("Convert CRLF/LF to CR (default true)"), "waitPattern": s("Optional pattern to wait for after sending (race-free from pre-write cursor)"), "regex": b("Treat waitPattern as regex (default true)"), "timeoutMs": i("Wait timeout in ms (default 10000)")}, "sessionId", "text")},
 		{"name": "send_hex", "description": "Send raw hex bytes (e.g. 'AA 55 01') to a terminal session (Serial binary protocols).", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "hex": s("Hex bytes")}, "sessionId", "hex")},
 		{"name": "read_output", "description": "Read cleaned output lines from a terminal session. Pass sinceCursor for incremental reads after a send_input cursor.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "sinceCursor": i("Optional cursor offset to read only new output after"), "lines": i("Max number of lines (default 50, max 500)"), "maxBytes": i("Max bytes to return (default 32768)")}, "sessionId")},
 		{"name": "wait_for_output", "description": "Wait until terminal output matches a substring or regex. Pass sinceCursor (from send_input) to scan buffered output first and avoid race conditions.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "pattern": s("Substring or regex pattern"), "sinceCursor": i("Optional cursor offset to start scanning from"), "regex": b("Treat pattern as regex (default true)"), "timeoutMs": i("Timeout in ms (default 10000)")}, "sessionId", "pattern")},
