@@ -41,9 +41,15 @@ func startTestMCP(t *testing.T) (*Module, *terminal.Manager, string, string) {
 		Devices:   devs,
 		Emit:      noopEmit{},
 	})
-	// Use ephemeral port 0 so parallel tests never collide.
+	// Pick a free ephemeral port so tests never collide with a running Ternterm.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
 	mod.mu.Lock()
-	mod.settings.Port = 0
+	mod.settings.Port = port
 	mod.mu.Unlock()
 	if err := mod.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -271,5 +277,80 @@ func TestSemiAutoSensitiveApprovalCustomAndDeny(t *testing.T) {
 	})
 	if readResp.Result.(map[string]any)["isError"] == true {
 		t.Fatalf("expected read_output to succeed while paused: %+v", readResp.Result)
+	}
+}
+
+func TestCursorRaceFreeWaitAndIncrementalRead(t *testing.T) {
+	_, terms, url, token := startTestMCP(t)
+	be, peer := newPipePair()
+	defer peer.Close()
+	info := terms.Attach("ssh", "pi", "pi@pi:22", be)
+
+	// Drain peer writes so send_input never blocks on net.Pipe.
+	go func() {
+		buf := make([]byte, 1024)
+		for {
+			if _, err := peer.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+
+	// Seed history before our command.
+	_, _ = io.WriteString(peer, "history-line\r\n")
+	time.Sleep(25 * time.Millisecond)
+
+	// 1. send_input returns pre-write cursor.
+	sendResp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "send_input",
+		"arguments": map[string]any{"sessionId": info.ID, "text": "echo MARK_1\r"},
+	})
+	var sendOut map[string]any
+	_ = json.Unmarshal([]byte(sendResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &sendOut)
+	cursor := int64(sendOut["cursor"].(float64))
+
+	// Output arrives BEFORE wait_for_output is called.
+	_, _ = io.WriteString(peer, "result-a\r\nMARK_1\r\n")
+	time.Sleep(25 * time.Millisecond)
+
+	// 2. wait_for_output with sinceCursor matches immediately.
+	waitResp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "wait_for_output",
+		"arguments": map[string]any{"sessionId": info.ID, "pattern": "MARK_1", "sinceCursor": cursor, "timeoutMs": 1000},
+	})
+	if waitResp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("expected wait_for_output(sinceCursor) to succeed: %+v", waitResp.Result)
+	}
+
+	// 3. read_output with sinceCursor returns only new lines (no history-line).
+	readResp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "read_output",
+		"arguments": map[string]any{"sessionId": info.ID, "sinceCursor": cursor},
+	})
+	readText := readResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if strings.Contains(readText, "history-line") || !strings.Contains(readText, "result-a") {
+		t.Fatalf("expected incremental output without history, got %s", readText)
+	}
+
+	// 4. Single-call send_input with waitPattern.
+	go func() {
+		time.Sleep(20 * time.Millisecond)
+		_, _ = io.WriteString(peer, "single-call-ok\r\n")
+	}()
+	comboResp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name": "send_input",
+		"arguments": map[string]any{
+			"sessionId":   info.ID,
+			"text":        "echo single\r",
+			"waitPattern": "single-call-ok",
+			"timeoutMs":   2000,
+		},
+	})
+	if comboResp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("expected send_input(waitPattern) to succeed: %+v", comboResp.Result)
+	}
+	comboText := comboResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(comboText, "single-call-ok") {
+		t.Fatalf("expected matched output in send_input response, got %s", comboText)
 	}
 }

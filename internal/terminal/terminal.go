@@ -71,9 +71,10 @@ func (m *Manager) AddTap(onOutput func(info Info, data []byte), onExit func(sess
 }
 
 type session struct {
-	info Info
-	be   *onceCloser
-	buf  *vtBuffer
+	info     Info
+	be       *onceCloser
+	buf      *vtBuffer
+	closedCh chan struct{}
 }
 
 var ErrNoSession = errors.New("terminal: no such session")
@@ -104,9 +105,10 @@ func (o *onceCloser) Close() error {
 func (m *Manager) Attach(kind, title, machine string, be Backend) Info {
 	id := fmt.Sprintf("t%d", m.nextID.Add(1))
 	s := &session{
-		info: Info{ID: id, Title: title, Kind: kind, Machine: machine},
-		be:   &onceCloser{Backend: be},
-		buf:  newVTBuffer(defaultVTMaxLines, defaultVTMaxBytes),
+		info:     Info{ID: id, Title: title, Kind: kind, Machine: machine},
+		be:       &onceCloser{Backend: be},
+		buf:      newVTBuffer(defaultVTMaxLines, defaultVTMaxBytes),
+		closedCh: make(chan struct{}),
 	}
 	m.mu.Lock()
 	m.sessions[id] = s
@@ -195,6 +197,9 @@ func (m *Manager) pump(s *session) {
 	}
 	m.mu.Unlock()
 	_ = s.be.Close()
+	if s.closedCh != nil {
+		close(s.closedCh)
+	}
 	for _, fn := range extraExit {
 		fn(s.info.ID)
 	}

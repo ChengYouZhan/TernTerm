@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -16,9 +15,6 @@ var (
 	// ErrTimeout is returned when Expect expires before matching.
 	ErrTimeout = errors.New("terminal: expect timeout")
 )
-
-// ansiRe strips common ANSI/VT100 escape sequences (CSI, OSC, and 2-byte ESC).
-var ansiRe = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]`)
 
 // StripANSI removes terminal escape sequences, carriage-return overwrites,
 // backspaces, and BEL characters from raw output.
@@ -40,17 +36,89 @@ func (m *Manager) TailLines(sessionID string, n int) ([]string, error) {
 	return s.buf.Tail(n), nil
 }
 
+// Cursor returns the current monotonic cleaned-output byte offset for a session.
+func (m *Manager) Cursor(sessionID string) (uint64, error) {
+	s, err := m.get(sessionID)
+	if err != nil {
+		return 0, err
+	}
+	if s.buf == nil {
+		return 0, nil
+	}
+	return s.buf.Cursor(), nil
+}
+
+// ReadResult describes cleaned terminal output returned by ReadSince.
+type ReadResult struct {
+	Lines       []string `json:"lines"`
+	Cursor      uint64   `json:"cursor"`
+	NextCursor  uint64   `json:"nextCursor"`
+	Truncated   bool     `json:"truncated"`
+	CurrentLine string   `json:"currentLine"`
+}
+
+// ReadSince returns cleaned output lines for sessionID. When sinceCursor is nil,
+// it returns up to the last `lines` lines (default 50, max 500). When
+// sinceCursor is provided, it returns only output produced after that cursor,
+// capped by `lines` and `maxBytes` (default 32768).
+func (m *Manager) ReadSince(sessionID string, sinceCursor *uint64, lines, maxBytes int) (ReadResult, error) {
+	s, err := m.get(sessionID)
+	if err != nil {
+		return ReadResult{}, err
+	}
+	if lines <= 0 {
+		lines = 50
+	}
+	if lines > 500 {
+		lines = 500
+	}
+	if maxBytes <= 0 {
+		maxBytes = 32768
+	}
+	if s.buf == nil {
+		return ReadResult{}, nil
+	}
+	if sinceCursor == nil {
+		tail := s.buf.Tail(lines)
+		cur := s.buf.Cursor()
+		return ReadResult{
+			Lines:       tail,
+			Cursor:      cur,
+			NextCursor:  cur,
+			Truncated:   false,
+			CurrentLine: s.buf.CurrentLine(),
+		}, nil
+	}
+	out, cur, next, trunc, curLine := s.buf.ReadSince(*sinceCursor, lines, maxBytes)
+	return ReadResult{
+		Lines:       out,
+		Cursor:      cur,
+		NextCursor:  next,
+		Truncated:   trunc,
+		CurrentLine: curLine,
+	}, nil
+}
+
 // ExpectResult describes a successful Expect match.
 type ExpectResult struct {
 	Matched string   `json:"matched"`
 	Line    string   `json:"line"`
 	Groups  []string `json:"groups,omitempty"`
+	Cursor  uint64   `json:"cursor"`
+	Output  string   `json:"output,omitempty"`
 }
 
 // Expect blocks until incoming ANSI-stripped output on sessionID matches
 // pattern (substring when isRegex is false, regular expression when true),
 // until timeout expires, until the session disconnects, or until ctx cancels.
 func (m *Manager) Expect(ctx context.Context, sessionID, pattern string, isRegex bool, timeout time.Duration) (ExpectResult, error) {
+	return m.ExpectSince(ctx, sessionID, nil, pattern, isRegex, timeout)
+}
+
+// ExpectSince behaves like Expect, except when sinceCursor is non-nil it first
+// scans already-buffered cleaned output starting at *sinceCursor to avoid any
+// race condition between sending input and starting to wait.
+func (m *Manager) ExpectSince(ctx context.Context, sessionID string, sinceCursor *uint64, pattern string, isRegex bool, timeout time.Duration) (ExpectResult, error) {
 	if pattern == "" {
 		return ExpectResult{}, errors.New("terminal: expect pattern is empty")
 	}
@@ -62,7 +130,8 @@ func (m *Manager) Expect(ctx context.Context, sessionID, pattern string, isRegex
 			return ExpectResult{}, fmt.Errorf("terminal: invalid regex %q: %w", pattern, err)
 		}
 	}
-	if _, err := m.get(sessionID); err != nil {
+	s, err := m.get(sessionID)
+	if err != nil {
 		return ExpectResult{}, ErrDisconnected
 	}
 
@@ -72,84 +141,59 @@ func (m *Manager) Expect(ctx context.Context, sessionID, pattern string, isRegex
 		defer cancel()
 	}
 
-	type outcome struct {
-		res ExpectResult
-		err error
-	}
-	done := make(chan outcome, 1)
-
-	var mu sync.Mutex
-	var buf strings.Builder
-	resolved := false
-
-	finish := func(res ExpectResult, err error) {
-		if resolved {
-			return
-		}
-		resolved = true
-		select {
-		case done <- outcome{res: res, err: err}:
-		default:
-		}
+	startCursor := s.buf.Cursor()
+	if sinceCursor != nil {
+		startCursor = *sinceCursor
 	}
 
-	unsub := m.AddTap(func(info Info, data []byte) {
-		if info.ID != sessionID {
-			return
+	check := func() (ExpectResult, bool) {
+		text, endCur := s.buf.TextSince(startCursor, 128*1024)
+		if text == "" {
+			return ExpectResult{}, false
 		}
-		clean := StripANSI(string(data))
-		if clean == "" {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		if resolved {
-			return
-		}
-		buf.WriteString(clean)
-		// Cap rolling window to 128 KB so long-running waits don't grow unbounded.
-		if buf.Len() > 128*1024 {
-			s := buf.String()
-			buf.Reset()
-			buf.WriteString(s[len(s)-64*1024:])
-		}
-		text := buf.String()
 		if isRegex {
 			if loc := re.FindStringSubmatchIndex(text); loc != nil {
 				matched := text[loc[0]:loc[1]]
 				groups := re.FindStringSubmatch(text)
 				line := extractLineAt(text, loc[0])
-				finish(ExpectResult{Matched: matched, Line: line, Groups: groups}, nil)
+				out := text
+				if len(out) > 16*1024 {
+					out = out[len(out)-16*1024:]
+				}
+				return ExpectResult{Matched: matched, Line: line, Groups: groups, Cursor: endCur, Output: out}, true
 			}
 		} else {
 			if idx := strings.Index(text, pattern); idx >= 0 {
 				line := extractLineAt(text, idx)
-				finish(ExpectResult{Matched: pattern, Line: line}, nil)
+				out := text
+				if len(out) > 16*1024 {
+					out = out[len(out)-16*1024:]
+				}
+				return ExpectResult{Matched: pattern, Line: line, Cursor: endCur, Output: out}, true
 			}
 		}
-	}, func(exitedID string) {
-		if exitedID != sessionID {
-			return
-		}
-		mu.Lock()
-		defer mu.Unlock()
-		finish(ExpectResult{}, ErrDisconnected)
-	})
-	defer unsub()
-
-	// Re-check session existence after subscribing to avoid race with exit.
-	if _, err := m.get(sessionID); err != nil {
-		return ExpectResult{}, ErrDisconnected
+		return ExpectResult{}, false
 	}
 
-	select {
-	case out := <-done:
-		return out.res, out.err
-	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return ExpectResult{}, ErrTimeout
+	for {
+		ch := s.buf.Changed()
+		if res, ok := check(); ok {
+			return res, nil
 		}
-		return ExpectResult{}, ctx.Err()
+		select {
+		case <-ch:
+			continue
+		case <-s.closedCh:
+			if res, ok := check(); ok {
+				return res, nil
+			}
+			return ExpectResult{}, ErrDisconnected
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return ExpectResult{}, ErrTimeout
+			}
+			return ExpectResult{}, ctx.Err()
+		}
 	}
 }
 

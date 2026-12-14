@@ -78,3 +78,72 @@ func TestExpectRegexAndDisconnect(t *testing.T) {
 		t.Fatalf("expected ErrDisconnected, got %v", err)
 	}
 }
+
+func TestExpectSinceEliminatesRaceCondition(t *testing.T) {
+	m := NewManager(noopEmit{})
+	be, peer := newPipePair()
+	defer peer.Close()
+	info := m.Attach("ssh", "pi", "pi@pi:22", be)
+	defer m.Close(info.ID)
+
+	curBefore, err := m.Cursor(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Simulate fast command finishing BEFORE ExpectSince is called.
+	_, _ = io.WriteString(peer, "output line\r\n__DONE__ 0\r\n")
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if c, _ := m.Cursor(info.ID); c > curBefore {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	time.Sleep(20 * time.Millisecond)
+
+	start := time.Now()
+	res, err := m.ExpectSince(context.Background(), info.ID, &curBefore, "__DONE__ 0", false, 2*time.Second)
+	if err != nil {
+		t.Fatalf("ExpectSince should match already-buffered output, got %v", err)
+	}
+	if time.Since(start) > 200*time.Millisecond {
+		t.Fatalf("ExpectSince took too long: %v", time.Since(start))
+	}
+	if res.Matched != "__DONE__ 0" || res.Line != "__DONE__ 0" {
+		t.Fatalf("unexpected match: %+v", res)
+	}
+}
+
+func TestReadSinceIncremental(t *testing.T) {
+	m := NewManager(noopEmit{})
+	be, peer := newPipePair()
+	defer peer.Close()
+	info := m.Attach("local", "sh", "local", be)
+	defer m.Close(info.ID)
+
+	_, _ = io.WriteString(peer, "old1\r\nold2\r\n")
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if tail, _ := m.TailLines(info.ID, 10); len(tail) >= 2 {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	cur, err := m.Cursor(info.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(peer, "new1\r\nnew2\r\n")
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if c, _ := m.Cursor(info.ID); c > cur {
+			res, err := m.ReadSince(info.ID, &cur, 50, 32768)
+			if err == nil && len(res.Lines) == 2 && res.Lines[0] == "new1" && res.Lines[1] == "new2" {
+				return
+			}
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	res, _ := m.ReadSince(info.ID, &cur, 50, 32768)
+	t.Fatalf("unexpected incremental read: %+v", res)
+}
