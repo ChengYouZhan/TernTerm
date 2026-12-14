@@ -1217,7 +1217,8 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 	start := time.Now()
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
-		cmd = exec.CommandContext(execCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", command)
+		wrapped := "[Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false); " + command
+		cmd = exec.CommandContext(execCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", wrapped)
 	} else {
 		cmd = exec.CommandContext(execCtx, "sh", "-c", command)
 	}
@@ -1552,7 +1553,7 @@ func toolDefinitions() []map[string]any {
 		{"name": "wait_for_output", "description": "Wait until terminal output matches a substring or regex. Pass sinceCursor (from send_input) to scan buffered output first and avoid race conditions.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "pattern": s("Substring or regex pattern"), "sinceCursor": i("Optional cursor offset to start scanning from"), "regex": b("Treat pattern as regex (default true)"), "timeoutMs": i("Timeout in ms (default 10000)")}, "sessionId", "pattern")},
 		{"name": "ssh_exec", "description": "Execute a non-interactive command over an open SSH session's exec channel (no PTY). Returns exact stdout, stderr, exitCode, and durationMs. Ideal for multi-line scripts and heredocs.", "inputSchema": obj(map[string]any{"sessionId": s("Open SSH session ID"), "command": s("Shell command to run"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "sessionId", "command")},
 		{"name": "adb_exec", "description": "Execute a non-interactive shell command on an Android device via ADB shell v2 (no PTY). Returns exact stdout, stderr, exitCode, and durationMs.", "inputSchema": obj(map[string]any{"serial": s("ADB device serial"), "command": s("Shell command to run"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "serial", "command")},
-		{"name": "local_exec", "description": "Execute a non-interactive command on the local machine (no PTY). Returns exact stdout, stderr, exitCode, and durationMs.", "inputSchema": obj(map[string]any{"command": s("Command to run (PowerShell on Windows, sh elsewhere)"), "cwd": s("Optional working directory"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "command")},
+		{"name": "local_exec", "description": "Execute a non-interactive command on the local machine (no PTY). Returns exact stdout, stderr, exitCode, and durationMs. Windows defaults to PowerShell 5.1 (UTF-8 output enabled; && is not supported, use ;).", "inputSchema": obj(map[string]any{"command": s("Command to run (PowerShell 5.1 on Windows, sh elsewhere)"), "cwd": s("Optional working directory"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "command")},
 		{"name": "fs_list", "description": "List directory entries on local ('local'), SSH ('<sessionId>'), or ADB ('adb:<serial>').", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "dir": s("Directory path")}, "fsId", "dir")},
 		{"name": "fs_read_text", "description": "Read a text file from local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File path")}, "fsId", "path")},
 		{"name": "fs_write_text", "description": "Write a text file on local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File path"), "content": s("File contents")}, "fsId", "path", "content")},

@@ -419,6 +419,23 @@ func TestLocalExecAndApproval(t *testing.T) {
 		t.Fatalf("unexpected local_exec output: %+v", out)
 	}
 
+	// 1b. UTF-8 output (Traditional Chinese) intact without mojibake
+	utf8Cmd := "echo 測試UTF8"
+	if runtime.GOOS == "windows" {
+		utf8Cmd = "Write-Output '測試UTF8'"
+	}
+	resp = rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "local_exec",
+		"arguments": map[string]any{"command": utf8Cmd},
+	})
+	if resp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("local_exec utf8 failed: %+v", resp.Result)
+	}
+	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
+	if out["exitCode"].(float64) != 0 || !strings.Contains(out["stdout"].(string), "測試UTF8") {
+		t.Fatalf("expected UTF-8 output without mojibake, got: %+v", out)
+	}
+
 	// 2. Non-zero exitCode
 	failCmd := "exit 7"
 	resp = rpcCall(t, url, token, "tools/call", map[string]any{
