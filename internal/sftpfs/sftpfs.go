@@ -310,6 +310,49 @@ func (m *Module) Download(sessionID string, remotePaths []string, localDir strin
 	return ids, nil
 }
 
+// UploadPath streams a local file or folder to remotePath (treating remotePath
+// as a destination directory if it ends with "/" or already exists as a dir)
+// and waits until the queued transfer finishes.
+func (m *Module) UploadPath(ctx context.Context, sessionID, localPath, remotePath string) (Transfer, error) {
+	if _, err := os.Stat(localPath); err != nil {
+		return Transfer{}, err
+	}
+	c, err := m.conn(sessionID)
+	if err != nil {
+		return Transfer{}, err
+	}
+	dst := remotePath
+	if strings.HasSuffix(remotePath, "/") {
+		dst = path.Join(remotePath, xfer.BaseName(localPath))
+	} else if fi, err := c.sftp.Stat(remotePath); err == nil && fi.IsDir() {
+		dst = path.Join(remotePath, xfer.BaseName(localPath))
+	}
+	id := m.xfers.Start(m.appCtx(), Transfer{
+		SessionID: sessionID,
+		Direction: xfer.Upload,
+		Name:      xfer.BaseName(localPath),
+		Src:       localPath,
+		Dst:       dst,
+		Engine:    engineSFTP,
+	}, func(tctx context.Context, p *xfer.Progress) error {
+		return m.upload(tctx, p, c, localPath, dst)
+	})
+	return m.xfers.Wait(ctx, id)
+}
+
+// DownloadPath streams a remote file or folder into localDir and waits until
+// the queued transfer finishes.
+func (m *Module) DownloadPath(ctx context.Context, sessionID, remotePath, localDir string) (Transfer, error) {
+	if err := os.MkdirAll(localDir, 0o755); err != nil {
+		return Transfer{}, err
+	}
+	ids, err := m.Download(sessionID, []string{remotePath}, localDir)
+	if err != nil {
+		return Transfer{}, err
+	}
+	return m.xfers.Wait(ctx, ids[0])
+}
+
 func (m *Module) CancelTransfer(id string) { m.xfers.Cancel(id) }
 
 func (m *Module) Transfers() []Transfer { return m.xfers.List() }

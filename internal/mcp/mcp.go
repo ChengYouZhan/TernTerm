@@ -631,7 +631,11 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 	sessionID := strArg(args, "sessionId")
 	cmdPreview := summarizeCommand(tool, args)
 	targetLabel := m.resolveTarget(sessionID, args)
-	sensitive, sensReason := classifySensitive(tool, cmdPreview, strArg(args, "path"), customPats)
+	targetPath := strArg(args, "path")
+	if tool == "fs_upload" {
+		targetPath = strArg(args, "remotePath")
+	}
+	sensitive, sensReason := classifySensitive(tool, cmdPreview, targetPath, customPats)
 	mutating := isMutatingTool(tool)
 
 	entryID := fmt.Sprintf("act%d", m.nextSeq.Add(1))
@@ -996,6 +1000,12 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 
 	case "fs_write_text":
 		return m.execFSWriteText(strArg(args, "fsId"), strArg(args, "path"), strArg(args, "content"))
+
+	case "fs_upload":
+		return m.execFSUpload(ctx, strArg(args, "fsId"), strArg(args, "localPath"), strArg(args, "remotePath"))
+
+	case "fs_download":
+		return m.execFSDownload(ctx, strArg(args, "fsId"), strArg(args, "remotePath"), strArg(args, "localDir"))
 
 	case "fs_remove":
 		return m.execFSRemove(strArg(args, "fsId"), strArg(args, "path"))
@@ -1431,6 +1441,64 @@ func (m *Module) execFSRemove(fsID, p string) (any, error) {
 	return map[string]any{"removed": p}, nil
 }
 
+func (m *Module) execFSUpload(ctx context.Context, fsID, localPath, remotePath string) (any, error) {
+	if strings.TrimSpace(fsID) == "" {
+		return nil, errors.New("fsId is required")
+	}
+	if strings.TrimSpace(localPath) == "" {
+		return nil, errors.New("localPath is required")
+	}
+	if strings.TrimSpace(remotePath) == "" {
+		return nil, errors.New("remotePath is required")
+	}
+	switch {
+	case fsID == "local" || strings.HasPrefix(fsID, "local:"):
+		if m.deps.Local == nil {
+			return nil, errors.New("local module unavailable")
+		}
+		return m.deps.Local.UploadPath(ctx, localPath, remotePath)
+	case strings.HasPrefix(fsID, "adb:"):
+		if m.deps.ADB == nil {
+			return nil, errors.New("ADB module unavailable")
+		}
+		return m.deps.ADB.UploadPath(ctx, strings.TrimPrefix(fsID, "adb:"), localPath, remotePath)
+	default:
+		if m.deps.SFTP == nil {
+			return nil, errors.New("SFTP module unavailable")
+		}
+		return m.deps.SFTP.UploadPath(ctx, fsID, localPath, remotePath)
+	}
+}
+
+func (m *Module) execFSDownload(ctx context.Context, fsID, remotePath, localDir string) (any, error) {
+	if strings.TrimSpace(fsID) == "" {
+		return nil, errors.New("fsId is required")
+	}
+	if strings.TrimSpace(remotePath) == "" {
+		return nil, errors.New("remotePath is required")
+	}
+	if strings.TrimSpace(localDir) == "" {
+		return nil, errors.New("localDir is required")
+	}
+	switch {
+	case fsID == "local" || strings.HasPrefix(fsID, "local:"):
+		if m.deps.Local == nil {
+			return nil, errors.New("local module unavailable")
+		}
+		return m.deps.Local.DownloadPath(ctx, remotePath, localDir)
+	case strings.HasPrefix(fsID, "adb:"):
+		if m.deps.ADB == nil {
+			return nil, errors.New("ADB module unavailable")
+		}
+		return m.deps.ADB.DownloadPath(ctx, strings.TrimPrefix(fsID, "adb:"), remotePath, localDir)
+	default:
+		if m.deps.SFTP == nil {
+			return nil, errors.New("SFTP module unavailable")
+		}
+		return m.deps.SFTP.DownloadPath(ctx, fsID, remotePath, localDir)
+	}
+}
+
 func (m *Module) safeDevices() []device.Device {
 	if m.deps.Devices == nil {
 		return nil
@@ -1487,6 +1555,10 @@ func summarizeCommand(tool string, args map[string]any) string {
 		return "adb shell " + strArg(args, "serial")
 	case "fs_write_text", "fs_remove", "fs_read_text":
 		return strArg(args, "path")
+	case "fs_upload":
+		return fmt.Sprintf("%s -> %s", strArg(args, "localPath"), strArg(args, "remotePath"))
+	case "fs_download":
+		return fmt.Sprintf("%s -> %s", strArg(args, "remotePath"), strArg(args, "localDir"))
 	case "script_run":
 		return "run " + strArg(args, "script")
 	default:
@@ -1733,6 +1805,8 @@ func toolDefinitions() []map[string]any {
 		{"name": "fs_list", "description": "List directory entries on local ('local'), SSH ('<sessionId>'), or ADB ('adb:<serial>').", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "dir": s("Directory path")}, "fsId", "dir")},
 		{"name": "fs_read_text", "description": "Read a text file from local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File path")}, "fsId", "path")},
 		{"name": "fs_write_text", "description": "Write a text file on local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File path"), "content": s("File contents")}, "fsId", "path", "content")},
+		{"name": "fs_upload", "description": "Stream a local file, binary/image, or folder directly to local, SFTP (tar+SSH for folders), or ADB (sync/tar) with live progress in Ternterm's transfer queue — no need to inline file contents into fs_write_text.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID ('local', '<sessionId>', or 'adb:<serial>')"), "localPath": s("Local source file or folder path"), "remotePath": s("Destination path (file or directory on SFTP; destination directory on ADB/local)")}, "fsId", "localPath", "remotePath")},
+		{"name": "fs_download", "description": "Stream a remote file or folder directly from local, SFTP, or ADB into a local directory with live progress in Ternterm's transfer queue.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID ('local', '<sessionId>', or 'adb:<serial>')"), "remotePath": s("Source file or folder path"), "localDir": s("Local destination directory")}, "fsId", "remotePath", "localDir")},
 		{"name": "fs_remove", "description": "Delete a file or directory on local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File or directory path")}, "fsId", "path")},
 		{"name": "ssh_forward_list", "description": "List active SSH port forwards (optionally filtered by sessionId).", "inputSchema": obj(map[string]any{"sessionId": s("Optional SSH session ID")})},
 		{"name": "ssh_forward_add", "description": "Add a local (-L), remote (-R), or dynamic SOCKS5 (-D) SSH port forward.", "inputSchema": obj(map[string]any{"sessionId": s("SSH session ID"), "name": s("Label"), "kind": s("local | remote | dynamic"), "bindHost": s("Bind host"), "bindPort": i("Bind port"), "targetHost": s("Target host"), "targetPort": i("Target port")}, "sessionId", "kind", "bindPort")},

@@ -30,7 +30,7 @@ Every terminal you open appears live in the user's Ternterm GUI with an `AI` bad
    - Check `list_sessions` fields (`altScreen`, `currentLine`, `promptHint`) before typing into an existing session so you do not append onto a half-typed command or pager.
    - Use `send_hex` only for binary serial protocols.
 4. **Use specialized tools when appropriate**:
-   - Use `fs_list` / `fs_read_text` / `fs_write_text` / `fs_remove` instead of `cat`/`echo` hacks when editing files (`fsId`: `"local"`, `"<sshSessionId>"`, or `"adb:<serial>"`).
+   - Use `fs_list` / `fs_read_text` / `fs_write_text` / `fs_upload` / `fs_download` / `fs_remove` instead of `cat`/`echo` hacks when managing files (`fsId`: `"local"`, `"<sshSessionId>"`, or `"adb:<serial>"`). Prefer `fs_upload` when syncing local files, binaries, or folders instead of pasting full contents into `fs_write_text`.
    - Use `sysmon_sample("local" | "<sshSessionId>")` for CPU, memory, disk, and temperature metrics.
    - Use `ssh_forward_add` / `ssh_forward_list` / `ssh_forward_remove` for SSH port forwarding.
    - Use `script_list` / `script_run` / `script_stop` to run deterministic user scripts for repetitive loops.

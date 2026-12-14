@@ -256,6 +256,29 @@ func (m *Module) CopyOut(sessionID string, srcPaths []string, dstDir string) ([]
 	return m.copyItems(sessionID, xfer.Download, srcPaths, dstDir)
 }
 
+// UploadPath copies a local file or folder into dstDir and waits until the
+// queued transfer finishes.
+func (m *Module) UploadPath(ctx context.Context, srcPath, dstDir string) (xfer.Transfer, error) {
+	ids, err := m.CopyIn("local", []string{srcPath}, dstDir)
+	if err != nil {
+		return xfer.Transfer{}, err
+	}
+	return m.xfers.Wait(ctx, ids[0])
+}
+
+// DownloadPath copies a local file or folder into dstDir and waits until the
+// queued transfer finishes.
+func (m *Module) DownloadPath(ctx context.Context, srcPath, dstDir string) (xfer.Transfer, error) {
+	if err := os.MkdirAll(dstDir, 0o755); err != nil {
+		return xfer.Transfer{}, err
+	}
+	ids, err := m.CopyOut("local", []string{srcPath}, dstDir)
+	if err != nil {
+		return xfer.Transfer{}, err
+	}
+	return m.xfers.Wait(ctx, ids[0])
+}
+
 func (m *Module) copyItems(sessionID string, dir xfer.Direction, srcPaths []string, dstDir string) ([]string, error) {
 	ctx, err := m.live()
 	if err != nil {

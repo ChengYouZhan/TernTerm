@@ -13,7 +13,7 @@ const AgentInstructions = "# Ternterm MCP Server — Agent Operating Guide\n\n" 
 	"   - For interactive PTY sessions (including Serial), send via `send_input` (supports optional waitPattern for one-call send+wait) or `send_hex`; pass the returned cursor as sinceCursor to `wait_for_output` or `read_output` to avoid race conditions.\n" +
 	"   - On echoing PTYs, when using waitPattern or `wait_for_output`, prefer `regex: true` with line anchors (e.g. `^MARKER$`) to avoid matching the echoed command itself.\n" +
 	"4. **Specialized tools**:\n" +
-	"   - Files (`fsId`: `\"local\"`, `\"<sessionId>\"` for SSH, or `\"adb:<serial>\"`): `fs_list`, `fs_read_text`, `fs_write_text`, `fs_remove`.\n" +
+	"   - Files (`fsId`: `\"local\"`, `\"<sessionId>\"` for SSH, or `\"adb:<serial>\"`): `fs_list`, `fs_read_text`, `fs_write_text`, `fs_upload`, `fs_download`, `fs_remove`. Prefer `fs_upload` when syncing local files, binaries, or folders instead of pasting full contents into `fs_write_text`.\n" +
 	"   - Metrics, forwarding & scripts: `sysmon_sample`, `ssh_forward_list`/`ssh_forward_add`/`ssh_forward_remove`, `script_list`/`script_run`/`script_stop`.\n\n" +
 	"## Safety & User Feedback\n" +
 	"- If a tool returns `User declined this action and provided alternative instructions: ...`, stop and follow them instead of retrying.\n" +

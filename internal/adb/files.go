@@ -294,6 +294,29 @@ func (m *Module) Download(serial string, remotePaths []string, localDir string) 
 	return ids, nil
 }
 
+// UploadPath streams a local file or folder into remoteDir on the device and
+// waits until the queued transfer finishes.
+func (m *Module) UploadPath(ctx context.Context, serial, localPath, remoteDir string) (xfer.Transfer, error) {
+	ids, err := m.Upload(serial, []string{localPath}, remoteDir)
+	if err != nil {
+		return xfer.Transfer{}, err
+	}
+	return m.xfers.Wait(ctx, ids[0])
+}
+
+// DownloadPath streams a device file or folder into localDir and waits until
+// the queued transfer finishes.
+func (m *Module) DownloadPath(ctx context.Context, serial, remotePath, localDir string) (xfer.Transfer, error) {
+	if err := os.MkdirAll(localDir, 0o755); err != nil {
+		return xfer.Transfer{}, err
+	}
+	ids, err := m.Download(serial, []string{remotePath}, localDir)
+	if err != nil {
+		return xfer.Transfer{}, err
+	}
+	return m.xfers.Wait(ctx, ids[0])
+}
+
 func (m *Module) Transfers() []xfer.Transfer { return m.xfers.List() }
 func (m *Module) CancelTransfer(id string)   { m.xfers.Cancel(id) }
 func (m *Module) ClearFinished()             { m.xfers.ClearFinished() }

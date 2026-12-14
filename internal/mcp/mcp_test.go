@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -19,6 +20,7 @@ import (
 
 	"ternterm/internal/config"
 	"ternterm/internal/device"
+	"ternterm/internal/sftpfs"
 	"ternterm/internal/sshterm"
 	"ternterm/internal/terminal"
 	"ternterm/internal/testsshd"
@@ -154,12 +156,6 @@ func TestAgentInstructionsToolsExist(t *testing.T) {
 		name := m[1]
 		if !toolSet[name] {
 			t.Errorf("instructions references unknown tool %q (not in tools/list)", name)
-		}
-	}
-
-	for _, removed := range []string{"fs_upload", "fs_download"} {
-		if strings.Contains(instructions, removed) {
-			t.Errorf("instructions should not contain removed tool %q", removed)
 		}
 	}
 }
@@ -883,5 +879,126 @@ func TestStdioBridgeExitsWhenServerStops(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for RunStdioBridge to exit after server stopped")
+	}
+}
+
+func TestFSUploadAndDownload(t *testing.T) {
+	if sens, _ := classifySensitive("fs_upload", "", "/etc/hosts", nil); !sens {
+		t.Fatal("expected fs_upload to /etc/hosts to be classified sensitive")
+	}
+
+	remoteRoot := t.TempDir()
+	srv, err := testsshd.Start(testsshd.Config{
+		User:     "dev",
+		Password: "dev",
+		SFTPRoot: remoteRoot,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	dir := t.TempDir()
+	store, err := config.OpenPath(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := terminal.NewManager(noopEmit{})
+	sshMod := sshterm.New(terms, store, nil)
+	if err := sshMod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer sshMod.Stop()
+
+	sftpMod := sftpfs.New(sshMod, noopEmit{})
+	if err := sftpMod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer sftpMod.Stop()
+
+	res, err := sshMod.Connect(sshterm.Options{
+		Host:          "127.0.0.1",
+		Port:          srv.Port(),
+		User:          "dev",
+		Auth:          "password",
+		Password:      "dev",
+		AcceptHostKey: ssh.FingerprintSHA256(srv.HostKey),
+		Cols:          80,
+		Rows:          24,
+	})
+	if err != nil || res.Session == nil {
+		t.Fatalf("ssh connect failed: res=%+v err=%v", res, err)
+	}
+	defer terms.Close(res.Session.ID)
+
+	mod := New(Deps{
+		ConfigDir: dir,
+		Terms:     terms,
+		SSH:       sshMod,
+		SFTP:      sftpMod,
+		Emit:      noopEmit{},
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	mod.mu.Lock()
+	mod.settings.Port = port
+	mod.mu.Unlock()
+	if err := mod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer mod.Stop()
+	st := mod.Status()
+	url := "http://" + st.ListenAddr + "/mcp"
+
+	localSrcDir := t.TempDir()
+	srcFile := filepath.Join(localSrcDir, "sample.png")
+	payload := append([]byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0x00, 0x00, 0x00, 0x0d}, []byte("IHDR-binary-payload-hello")...)
+	if err := os.WriteFile(srcFile, payload, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Upload local binary file to remote SFTP root (named destination).
+	upResp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
+		"name": "fs_upload",
+		"arguments": map[string]any{
+			"fsId":       res.Session.ID,
+			"localPath":  srcFile,
+			"remotePath": "uploaded.png",
+		},
+	})
+	if upResp.Error != nil || upResp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("fs_upload failed: %+v", upResp)
+	}
+	gotRemote, err := os.ReadFile(filepath.Join(remoteRoot, "uploaded.png"))
+	if err != nil {
+		t.Fatalf("read remote uploaded file: %v", err)
+	}
+	if !bytes.Equal(gotRemote, payload) {
+		t.Fatalf("remote uploaded bytes mismatch: got %x want %x", gotRemote, payload)
+	}
+
+	// Download remote file back to a fresh local directory.
+	localDstDir := filepath.Join(t.TempDir(), "downloads")
+	dlResp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
+		"name": "fs_download",
+		"arguments": map[string]any{
+			"fsId":       res.Session.ID,
+			"remotePath": "uploaded.png",
+			"localDir":   localDstDir,
+		},
+	})
+	if dlResp.Error != nil || dlResp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("fs_download failed: %+v", dlResp)
+	}
+	gotLocal, err := os.ReadFile(filepath.Join(localDstDir, "uploaded.png"))
+	if err != nil {
+		t.Fatalf("read downloaded local file: %v", err)
+	}
+	if !bytes.Equal(gotLocal, payload) {
+		t.Fatalf("downloaded bytes mismatch: got %x want %x", gotLocal, payload)
 	}
 }

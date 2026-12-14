@@ -57,6 +57,7 @@ type job struct {
 	bytes  atomic.Int64
 	cancel context.CancelFunc
 	last   time.Time
+	done   chan struct{}
 }
 
 type Queue struct {
@@ -85,7 +86,7 @@ func (q *Queue) Start(ctx context.Context, t Transfer, run RunFunc) string {
 	t.ID = fmt.Sprintf("%s%d", q.prefix, q.next.Add(1))
 	t.State = "queued"
 	t.Started = time.Now().Unix()
-	j := &job{cancel: cancel, t: t}
+	j := &job{cancel: cancel, t: t, done: make(chan struct{})}
 	q.mu.Lock()
 	q.jobs[t.ID] = j
 	q.mu.Unlock()
@@ -126,6 +127,35 @@ func (q *Queue) finish(j *job, err error) {
 		t.Finished = time.Now().Unix()
 	})
 	j.cancel()
+	close(j.done)
+}
+
+// Wait blocks until transfer id finishes or ctx is canceled. If ctx is
+// canceled first, Wait requests cancellation of the transfer.
+func (q *Queue) Wait(ctx context.Context, id string) (Transfer, error) {
+	q.mu.Lock()
+	j, ok := q.jobs[id]
+	q.mu.Unlock()
+	if !ok {
+		return Transfer{}, fmt.Errorf("transfer %s not found", id)
+	}
+	select {
+	case <-j.done:
+	case <-ctx.Done():
+		q.Cancel(id)
+		return Transfer{}, ctx.Err()
+	}
+	j.mu.Lock()
+	t := j.t
+	j.mu.Unlock()
+	switch t.State {
+	case "error":
+		return t, errors.New(t.Error)
+	case "canceled":
+		return t, context.Canceled
+	default:
+		return t, nil
+	}
 }
 
 // publish emits a snapshot; progress-only updates are throttled to one per 150ms.

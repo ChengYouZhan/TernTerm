@@ -151,7 +151,7 @@ func classifySensitive(tool, command, targetPath string, customPatterns []string
 		return true, "Raw binary/hex write to device"
 	case "fs_remove":
 		return true, "File or directory deletion: " + targetPath
-	case "fs_write_text":
+	case "fs_write_text", "fs_upload":
 		low := strings.ToLower(strings.TrimSpace(targetPath))
 		for _, pfx := range sensitivePathPrefixes {
 			if strings.HasPrefix(low, pfx) {
