@@ -91,10 +91,11 @@ type Module struct {
 	srv        *http.Server
 	unsubTap   func()
 	agentName  string
-	pending    map[string]*pendingApproval
-	pendOrd    []string
-	sseClients map[string]chan []byte
-	nextSeq    atomic.Uint64
+	pending      map[string]*pendingApproval
+	pendOrd      []string
+	sseClients   map[string]chan []byte
+	execDisplays map[string]*execDisplay
+	nextSeq      atomic.Uint64
 }
 
 func New(deps Deps) *Module {
@@ -107,6 +108,7 @@ func New(deps Deps) *Module {
 		settings:     s,
 		pending:      map[string]*pendingApproval{},
 		sseClients:   map[string]chan []byte{},
+		execDisplays: map[string]*execDisplay{},
 	}
 }
 
@@ -179,8 +181,18 @@ func (m *Module) Stop() error {
 		close(ch)
 		delete(m.sseClients, id)
 	}
+	disps := make([]*execDisplay, 0, len(m.execDisplays))
+	for k, d := range m.execDisplays {
+		disps = append(disps, d)
+		delete(m.execDisplays, k)
+	}
 	m.mu.Unlock()
 
+	for _, d := range disps {
+		if d != nil && d.be != nil {
+			_ = d.be.Close()
+		}
+	}
 	if unsub != nil {
 		unsub()
 	}
@@ -693,7 +705,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 		}
 	}
 
-	res, err := m.execTool(ctx, tool, args, agentName)
+	res, err := m.execTool(ctx, tool, args, agentName, entryID)
 	if err != nil {
 		m.activity.updateEntry(entryID, "error", err.Error(), "")
 		m.emitActivity()
@@ -753,7 +765,7 @@ func (m *Module) requestApproval(ctx context.Context, req ApprovalRequest) (Appr
 	}
 }
 
-func (m *Module) execTool(ctx context.Context, tool string, args map[string]any, agentName string) (any, error) {
+func (m *Module) execTool(ctx context.Context, tool string, args map[string]any, agentName, entryID string) (any, error) {
 	switch tool {
 	case "list_devices":
 		return map[string]any{"devices": m.safeDevices()}, nil
@@ -968,13 +980,13 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		return res, nil
 
 	case "ssh_exec":
-		return m.execSSH(ctx, strArg(args, "sessionId"), strArg(args, "command"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536))
+		return m.execSSH(ctx, strArg(args, "sessionId"), strArg(args, "command"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536), agentName, entryID)
 
 	case "adb_exec":
-		return m.execADB(ctx, strArg(args, "serial"), strArg(args, "command"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536))
+		return m.execADB(ctx, strArg(args, "serial"), strArg(args, "command"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536), agentName, entryID)
 
 	case "local_exec":
-		return m.execLocal(ctx, strArg(args, "command"), strArg(args, "cwd"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536))
+		return m.execLocal(ctx, strArg(args, "command"), strArg(args, "cwd"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536), agentName, entryID)
 
 	case "fs_list":
 		return m.execFSList(strArg(args, "fsId"), strArg(args, "dir"))
@@ -1111,7 +1123,7 @@ func (c *cappedBuffer) result() (string, bool) {
 	return c.buf.String(), c.truncated
 }
 
-func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, maxBytes int) (any, error) {
+func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, maxBytes int, agentName, entryID string) (any, error) {
 	if m.deps.SSH == nil {
 		return nil, errors.New("SSH module unavailable")
 	}
@@ -1129,6 +1141,23 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	targetLabel := sid
+	machine := sid
+	if m.deps.Terms != nil {
+		if info, ok := m.deps.Terms.Get(sid); ok {
+			if info.Title != "" {
+				targetLabel = info.Title
+			}
+			if info.Machine != "" {
+				machine = info.Machine
+			}
+		}
+	}
+	disp, dispID := m.ensureExecDisplay("ssh:"+sid, "AI Exec · "+targetLabel, machine, agentName)
+	if dispID != "" {
+		m.activity.setEntrySessionID(entryID, dispID)
+	}
+
 	start := time.Now()
 	sess, err := client.NewSession()
 	if err != nil {
@@ -1138,8 +1167,15 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 
 	stdout := &cappedBuffer{max: maxB}
 	stderr := &cappedBuffer{max: maxB}
-	sess.Stdout = stdout
-	sess.Stderr = stderr
+	var outW io.Writer = stdout
+	var errW io.Writer = stderr
+	if disp != nil {
+		disp.WriteHeader("ssh_exec", targetLabel, command)
+		outW = io.MultiWriter(stdout, disp.StdoutWriter())
+		errW = io.MultiWriter(stderr, disp.StderrWriter())
+	}
+	sess.Stdout = outW
+	sess.Stderr = errW
 
 	stop := context.AfterFunc(execCtx, func() {
 		_ = sess.Signal(ssh.SIGKILL)
@@ -1148,6 +1184,7 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 	defer stop()
 
 	runErr := sess.Run(command)
+	durationMs := time.Since(start).Milliseconds()
 	exitCode := 0
 	timedOut := false
 	if runErr != nil {
@@ -1157,10 +1194,19 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 		} else if ee, ok := runErr.(*ssh.ExitError); ok {
 			exitCode = ee.ExitStatus()
 		} else if execCtx.Err() != nil {
+			if disp != nil {
+				disp.WriteFooter(-1, false, durationMs)
+			}
 			return nil, execCtx.Err()
 		} else {
+			if disp != nil {
+				disp.WriteFooter(-1, false, durationMs)
+			}
 			return nil, runErr
 		}
+	}
+	if disp != nil {
+		disp.WriteFooter(exitCode, timedOut, durationMs)
 	}
 	outStr, outTrunc := stdout.result()
 	errStr, errTrunc := stderr.result()
@@ -1172,11 +1218,11 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 		"stdoutTruncated": outTrunc,
 		"stderrTruncated": errTrunc,
 		"timedOut":        timedOut,
-		"durationMs":      time.Since(start).Milliseconds(),
+		"durationMs":      durationMs,
 	}, nil
 }
 
-func (m *Module) execADB(ctx context.Context, serial, command string, timeoutMs, maxBytes int) (any, error) {
+func (m *Module) execADB(ctx context.Context, serial, command string, timeoutMs, maxBytes int, agentName, entryID string) (any, error) {
 	if m.deps.ADB == nil {
 		return nil, errors.New("ADB module unavailable")
 	}
@@ -1190,9 +1236,27 @@ func (m *Module) execADB(ctx context.Context, serial, command string, timeoutMs,
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	res, err := m.deps.ADB.Exec(execCtx, serial, command, maxB)
+	disp, dispID := m.ensureExecDisplay("adb:"+serial, "AI Exec · adb "+serial, "adb:"+serial, agentName)
+	if dispID != "" {
+		m.activity.setEntrySessionID(entryID, dispID)
+	}
+	var outW, errW io.Writer
+	if disp != nil {
+		disp.WriteHeader("adb_exec", serial, command)
+		outW = disp.StdoutWriter()
+		errW = disp.StderrWriter()
+	}
+
+	start := time.Now()
+	res, err := m.deps.ADB.ExecStream(execCtx, serial, command, maxB, outW, errW)
 	if err != nil {
+		if disp != nil {
+			disp.WriteFooter(-1, false, time.Since(start).Milliseconds())
+		}
 		return nil, err
+	}
+	if disp != nil {
+		disp.WriteFooter(res.ExitCode, res.TimedOut, res.DurationMs)
 	}
 	return map[string]any{
 		"target":          "adb:" + serial,
@@ -1206,13 +1270,18 @@ func (m *Module) execADB(ctx context.Context, serial, command string, timeoutMs,
 	}, nil
 }
 
-func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, maxBytes int) (any, error) {
+func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, maxBytes int, agentName, entryID string) (any, error) {
 	if command == "" {
 		return nil, errors.New("command is required")
 	}
 	timeout, maxB := clampExecLimits(timeoutMs, maxBytes)
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+
+	disp, dispID := m.ensureExecDisplay("local", "AI Exec · local", "local", agentName)
+	if dispID != "" {
+		m.activity.setEntrySessionID(entryID, dispID)
+	}
 
 	start := time.Now()
 	var cmd *exec.Cmd
@@ -1227,10 +1296,18 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 	}
 	stdout := &cappedBuffer{max: maxB}
 	stderr := &cappedBuffer{max: maxB}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
+	var outW io.Writer = stdout
+	var errW io.Writer = stderr
+	if disp != nil {
+		disp.WriteHeader("local_exec", "local", command)
+		outW = io.MultiWriter(stdout, disp.StdoutWriter())
+		errW = io.MultiWriter(stderr, disp.StderrWriter())
+	}
+	cmd.Stdout = outW
+	cmd.Stderr = errW
 
 	runErr := cmd.Run()
+	durationMs := time.Since(start).Milliseconds()
 	exitCode := 0
 	timedOut := false
 	if runErr != nil {
@@ -1240,10 +1317,19 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 		} else if ee, ok := runErr.(*exec.ExitError); ok {
 			exitCode = ee.ExitCode()
 		} else if execCtx.Err() != nil {
+			if disp != nil {
+				disp.WriteFooter(-1, false, durationMs)
+			}
 			return nil, execCtx.Err()
 		} else {
+			if disp != nil {
+				disp.WriteFooter(-1, false, durationMs)
+			}
 			return nil, runErr
 		}
+	}
+	if disp != nil {
+		disp.WriteFooter(exitCode, timedOut, durationMs)
 	}
 	outStr, outTrunc := stdout.result()
 	errStr, errTrunc := stderr.result()
@@ -1255,7 +1341,7 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 		"stdoutTruncated": outTrunc,
 		"stderrTruncated": errTrunc,
 		"timedOut":        timedOut,
-		"durationMs":      time.Since(start).Milliseconds(),
+		"durationMs":      durationMs,
 	}, nil
 }
 
@@ -1356,7 +1442,15 @@ func (m *Module) safeSessions() []terminal.SessionSnapshot {
 	if m.deps.Terms == nil {
 		return nil
 	}
-	return m.deps.Terms.ListDetailed()
+	all := m.deps.Terms.ListDetailed()
+	out := make([]terminal.SessionSnapshot, 0, len(all))
+	for _, s := range all {
+		if s.Kind == "exec" {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
 }
 
 func (m *Module) resolveTarget(sessionID string, args map[string]any) string {

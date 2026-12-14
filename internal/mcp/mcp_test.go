@@ -597,3 +597,202 @@ func TestADBExecUnavailableAndSensitive(t *testing.T) {
 		t.Fatalf("expected error when ADB module is unavailable, got %+v", resp.Result)
 	}
 }
+
+func waitForTailLines(t *testing.T, terms *terminal.Manager, sid string, substr string) string {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	var joined string
+	for time.Now().Before(deadline) {
+		lines, err := terms.TailLines(sid, 100)
+		if err == nil {
+			joined = strings.Join(lines, "\n")
+			if strings.Contains(joined, substr) {
+				return joined
+			}
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for %q in TailLines(%s); got:\n%s", substr, sid, joined)
+	return ""
+}
+
+func TestExecDisplayStreamAndRecreate(t *testing.T) {
+	srv, err := testsshd.Start(testsshd.Config{
+		User:     "dev",
+		Password: "dev",
+		Exec: func(cmd string, _ io.Reader, stdout, stderr io.Writer) int {
+			_, _ = io.WriteString(stdout, "ssh-out-ok\n")
+			_, _ = io.WriteString(stderr, "ssh-err-warn\n")
+			return 0
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	dir := t.TempDir()
+	store, err := config.OpenPath(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := terminal.NewManager(noopEmit{})
+	sshMod := sshterm.New(terms, store, nil)
+	if err := sshMod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer sshMod.Stop()
+
+	res, err := sshMod.Connect(sshterm.Options{
+		Host:          "127.0.0.1",
+		Port:          srv.Port(),
+		User:          "dev",
+		Auth:          "password",
+		Password:      "dev",
+		AcceptHostKey: ssh.FingerprintSHA256(srv.HostKey),
+		Cols:          80,
+		Rows:          24,
+	})
+	if err != nil || res.Session == nil {
+		t.Fatalf("ssh connect failed: res=%+v err=%v", res, err)
+	}
+	defer terms.Close(res.Session.ID)
+
+	mod := New(Deps{
+		ConfigDir: dir,
+		Terms:     terms,
+		SSH:       sshMod,
+		Emit:      noopEmit{},
+	})
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	mod.mu.Lock()
+	mod.settings.Port = port
+	mod.mu.Unlock()
+	if err := mod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer mod.Stop()
+	st := mod.Status()
+	url := "http://" + st.ListenAddr + "/mcp"
+
+	// 1. Run local_exec with both stdout and stderr.
+	localCmd := "echo local-out-1; echo local-err-1 >&2"
+	if runtime.GOOS == "windows" {
+		localCmd = "[Console]::Out.WriteLine('local-out-1'); [Console]::Error.WriteLine('local-err-1')"
+	}
+	resp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
+		"name":      "local_exec",
+		"arguments": map[string]any{"command": localCmd},
+	})
+	if resp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("local_exec failed: %+v", resp.Result)
+	}
+
+	// Find the created local exec display session and verify ActivityEntry.SessionID.
+	var localDispID string
+	for _, s := range terms.List() {
+		if s.Kind == "exec" && s.Machine == "local" {
+			localDispID = s.ID
+			break
+		}
+	}
+	if localDispID == "" {
+		t.Fatalf("expected a kind=='exec' display session for local_exec; sessions=%+v", terms.List())
+	}
+	if act := mod.Activity(); len(act.Entries) == 0 || act.Entries[0].SessionID != localDispID {
+		t.Fatalf("expected latest ActivityEntry.SessionID == %q, got %+v", localDispID, act.Entries)
+	}
+	localTail := waitForTailLines(t, terms, localDispID, "✓ exit 0")
+	for _, want := range []string{"local-out-1", "local-err-1", "✓ exit 0"} {
+		if !strings.Contains(localTail, want) {
+			t.Fatalf("local display TailLines missing %q:\n%s", want, localTail)
+		}
+	}
+	if !strings.Contains(localTail, "$ ") {
+		t.Fatalf("local display TailLines missing command prompt:\n%s", localTail)
+	}
+
+	// 2. Run ssh_exec and verify its exec display session output.
+	resp = rpcCall(t, url, st.Token, "tools/call", map[string]any{
+		"name":      "ssh_exec",
+		"arguments": map[string]any{"sessionId": res.Session.ID, "command": "check-health"},
+	})
+	if resp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("ssh_exec failed: %+v", resp.Result)
+	}
+	var sshDispID string
+	for _, s := range terms.List() {
+		if s.Kind == "exec" && s.ID != localDispID {
+			sshDispID = s.ID
+			break
+		}
+	}
+	if sshDispID == "" {
+		t.Fatalf("expected a kind=='exec' display session for ssh_exec; sessions=%+v", terms.List())
+	}
+	sshTail := waitForTailLines(t, terms, sshDispID, "✓ exit 0")
+	for _, want := range []string{"check-health", "ssh-out-ok", "ssh-err-warn", "✓ exit 0"} {
+		if !strings.Contains(sshTail, want) {
+			t.Fatalf("ssh display TailLines missing %q:\n%s", want, sshTail)
+		}
+	}
+
+	// 3. list_sessions must exclude kind == "exec" read-only display tabs.
+	listResp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
+		"name":      "list_sessions",
+		"arguments": map[string]any{},
+	})
+	listText := listResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	var listOut struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	if err := json.Unmarshal([]byte(listText), &listOut); err != nil {
+		t.Fatal(err)
+	}
+	if len(listOut.Sessions) != 1 || listOut.Sessions[0]["id"] != res.Session.ID {
+		t.Fatalf("expected list_sessions to return only SSH session %q (excluding exec tabs), got %+v", res.Session.ID, listOut.Sessions)
+	}
+
+	// 4. Closing the display tab and calling local_exec again recreates a fresh display session.
+	if err := terms.Close(localDispID); err != nil {
+		t.Fatalf("closing local display tab failed: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, ok := terms.Get(localDispID); !ok {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if _, ok := terms.Get(localDispID); ok {
+		t.Fatalf("expected display session %q to close", localDispID)
+	}
+
+	reCmd := "echo recreated-ok"
+	if runtime.GOOS == "windows" {
+		reCmd = "[Console]::Out.WriteLine('recreated-ok')"
+	}
+	resp = rpcCall(t, url, st.Token, "tools/call", map[string]any{
+		"name":      "local_exec",
+		"arguments": map[string]any{"command": reCmd},
+	})
+	if resp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("second local_exec failed: %+v", resp.Result)
+	}
+	var newLocalDispID string
+	for _, s := range terms.List() {
+		if s.Kind == "exec" && s.Machine == "local" {
+			newLocalDispID = s.ID
+			break
+		}
+	}
+	if newLocalDispID == "" || newLocalDispID == localDispID {
+		t.Fatalf("expected a fresh exec display session ID != %q, got %q", localDispID, newLocalDispID)
+	}
+	reTail := waitForTailLines(t, terms, newLocalDispID, "✓ exit 0")
+	if !strings.Contains(reTail, "recreated-ok") {
+		t.Fatalf("recreated display TailLines missing 'recreated-ok':\n%s", reTail)
+	}
+}

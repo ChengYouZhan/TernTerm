@@ -133,6 +133,20 @@ func (a *activityStore) updateEntry(id, status, detail, userNote string) {
 	}
 }
 
+func (a *activityStore) setEntrySessionID(id, sessionID string) {
+	if id == "" || sessionID == "" {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for i := len(a.entries) - 1; i >= 0; i-- {
+		if a.entries[i].ID == id {
+			a.entries[i].SessionID = sessionID
+			return
+		}
+	}
+}
+
 func (a *activityStore) clear() {
 	a.mu.Lock()
 	defer a.mu.Unlock()

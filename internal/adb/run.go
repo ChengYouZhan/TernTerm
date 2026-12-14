@@ -147,6 +147,10 @@ func (b *limitedBuf) Write(p []byte) (int, error) {
 }
 
 func execV2(ctx context.Context, addr, serial, cmd string, maxBytes int) (ExecResult, error) {
+	return execV2Stream(ctx, addr, serial, cmd, maxBytes, nil, nil)
+}
+
+func execV2Stream(ctx context.Context, addr, serial, cmd string, maxBytes int, onStdout, onStderr io.Writer) (ExecResult, error) {
 	start := time.Now()
 	if maxBytes <= 0 {
 		maxBytes = 65536
@@ -187,8 +191,14 @@ func execV2(ctx context.Context, addr, serial, cmd string, maxBytes int) (ExecRe
 		switch id {
 		case idStdout:
 			_, _ = stdout.Write(data)
+			if onStdout != nil {
+				_, _ = onStdout.Write(data)
+			}
 		case idStderr:
 			_, _ = stderr.Write(data)
+			if onStderr != nil {
+				_, _ = onStderr.Write(data)
+			}
 		case idExit:
 			res.ExitCode = 0
 			if len(data) > 0 {

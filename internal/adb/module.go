@@ -3,6 +3,7 @@ package adb
 import (
 	"context"
 	"errors"
+	"io"
 	"sync"
 
 	"ternterm/internal/device"
@@ -72,11 +73,18 @@ func (m *Module) OpenShell(serial string, cols, rows int) (terminal.Info, error)
 // Exec runs a non-interactive shell command on the device via shell protocol v2,
 // returning separate stdout, stderr, and exit code without touching any PTY.
 func (m *Module) Exec(ctx context.Context, serial, cmd string, maxBytes int) (ExecResult, error) {
+	return m.ExecStream(ctx, serial, cmd, maxBytes, nil, nil)
+}
+
+// ExecStream runs a non-interactive shell command on the device via shell protocol v2,
+// streaming stdout and stderr chunks to onStdout/onStderr (when non-nil) while also
+// capturing the full bounded ExecResult.
+func (m *Module) ExecStream(ctx context.Context, serial, cmd string, maxBytes int, onStdout, onStderr io.Writer) (ExecResult, error) {
 	m.mu.Lock()
 	baseCtx := m.ctx
 	m.mu.Unlock()
 	if baseCtx == nil {
 		return ExecResult{}, errors.New("ADB module is disabled")
 	}
-	return execV2(ctx, m.addr, serial, cmd, maxBytes)
+	return execV2Stream(ctx, m.addr, serial, cmd, maxBytes, onStdout, onStderr)
 }
