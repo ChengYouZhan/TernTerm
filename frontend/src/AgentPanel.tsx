@@ -62,36 +62,14 @@ export default function AgentPanel({enabled, visible, onToggleModule, onFocusSes
         )
     }, [activity?.entries, filter])
 
-    const agentPromptMessage = useMemo(() => {
-        const addr = status?.listenAddr || `127.0.0.1:${status?.port || 24680}`
-        const tok = status?.token || '<token>'
-        const mode = status?.mode || 'semi-auto'
-        return [
-            'You can operate my running Ternterm application via its built-in MCP (Model Context Protocol) server.',
-            '',
-            '## Where & How to Connect',
-            `- **Streamable HTTP MCP endpoint**: POST http://${addr}/mcp`,
-            `- **SSE MCP endpoint**: GET http://${addr}/sse`,
-            `- **Authorization Header**: Authorization: Bearer ${tok}`,
-            `- **Stdio MCP command (alternative)**: \`${exePath} --mcp-stdio\``,
-            '',
-            'If your client supports MCP config JSON:',
-            '```json',
-            JSON.stringify({mcpServers: {ternterm: {command: exePath, args: ['--mcp-stdio']}}}, null, 2),
-            '```',
-            '',
-            '## How to Use Ternterm',
-            '1. Call `initialize`, then `tools/list` (or read resource `ternterm://instructions` for full details).',
-            '2. Always discover first: `list_devices`, `list_ssh_profiles`, `list_sessions`.',
-            '3. Open sessions with `open_local_shell`, `connect_ssh` (prefer saved `profileId`), `open_serial`, or `open_adb_shell` — tabs appear live in my Ternterm window.',
-            '4. Run commands with `send_input` (include `\\r` to press Enter) or `send_hex`, and inspect results with `wait_for_output` or `read_output`.',
-            '5. You can also use `fs_list`/`fs_read_text`/`fs_write_text`/`fs_remove`, `ssh_forward_*`, `sysmon_sample`, and `script_list`/`script_run`/`script_stop`.',
-            '',
-            `## Current Security Mode: ${mode}`,
-            '- Every device you connect to and every command you send is visible in my Ternterm Agent panel.',
-            '- In `semi-auto` mode, sensitive commands pause for my confirmation; if I reply with alternative instructions, follow them instead of retrying the blocked command.',
-        ].join('\n')
-    }, [status, exePath])
+    const listenAddr = status?.listenAddr || `127.0.0.1:${status?.port || 24680}`
+
+    const agentPromptMessage = useMemo(() => [
+        'Ternterm (my terminal app: local shell / SSH / serial / ADB) is available as MCP server "ternterm".',
+        'If its tools are not loaded yet, add this stdio MCP config and reload:',
+        JSON.stringify({mcpServers: {ternterm: {command: exePath, args: ['--mcp-stdio']}}}),
+        'Read resource `ternterm://instructions` (or initialize instructions) for usage guidelines.',
+    ].join('\n'), [exePath])
 
     const stdioConfigJSON = useMemo(() => JSON.stringify({
         mcpServers: {
@@ -105,13 +83,13 @@ export default function AgentPanel({enabled, visible, onToggleModule, onFocusSes
     const httpConfigJSON = useMemo(() => JSON.stringify({
         mcpServers: {
             ternterm: {
-                url: `http://${status?.listenAddr || `127.0.0.1:${status?.port || 24680}`}/mcp`,
+                url: `http://${listenAddr}/mcp`,
                 headers: {
                     Authorization: `Bearer ${status?.token || '<token>'}`,
                 },
             },
         },
-    }, null, 2), [status])
+    }, null, 2), [listenAddr, status?.token])
 
     const copyText = (text: string, label: string) => {
         navigator.clipboard?.writeText(text).then(() => onNotify(t('agent.copied', {label}))).catch(() => {})
@@ -184,9 +162,12 @@ export default function AgentPanel({enabled, visible, onToggleModule, onFocusSes
                             </select>
                         </div>
 
-                        <div style={{display: 'flex', gap: 4}}>
-                            <button className="mini primary" style={{flex: 1}} onClick={() => copyText(agentPromptMessage, t('agent.promptLabel'))}>
-                                📋 {t('agent.copyPrompt')}
+                        <div style={{display: 'flex', flexWrap: 'wrap', gap: 4}}>
+                            <button className="mini primary" style={{flex: '1 1 auto'}} onClick={() => copyText(stdioConfigJSON, 'Stdio JSON')}>
+                                📋 {t('agent.copyStdio')}
+                            </button>
+                            <button className="mini" style={{flex: '1 1 auto'}} onClick={() => copyText(agentPromptMessage, t('agent.promptLabel'))}>
+                                {t('agent.copyPrompt')}
                             </button>
                             <button className="mini" onClick={() => setShowSetup(s => !s)}>
                                 {showSetup ? t('agent.hideSetup') : t('agent.showSetup')}
@@ -208,7 +189,7 @@ export default function AgentPanel({enabled, visible, onToggleModule, onFocusSes
                             </div>
                             <pre style={{margin: 0, fontSize: 10, overflowX: 'auto'}}>{stdioConfigJSON}</pre>
                             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
-                                <strong>HTTP / SSE ({status?.listenAddr})</strong>
+                                <strong>HTTP / SSE ({listenAddr})</strong>
                                 <div style={{display: 'flex', gap: 4}}>
                                     <button className="mini" onClick={() => copyText(httpConfigJSON, 'HTTP JSON')}>{t('agent.copy')}</button>
                                     <button className="mini" onClick={() => MCPRegenerateToken().then(() => onNotify(t('agent.tokenRotated')))}>{t('agent.rotateToken')}</button>
