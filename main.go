@@ -51,13 +51,22 @@ func main() {
 	}
 	app := NewApp(store, pluginsFS())
 
+	var singleLock *options.SingleInstanceLock
+	if os.Getenv("TERNTERM_ALLOW_MULTI") != "1" {
+		singleLock = &options.SingleInstanceLock{
+			UniqueId:               "io.github.chengyouzhan.ternterm",
+			OnSecondInstanceLaunch: app.onSecondInstanceLaunch,
+		}
+	}
+
 	err = wails.Run(&options.App{
-		Title:     "Ternterm",
-		Width:     1200,
-		Height:    780,
-		MinWidth:  640,
-		MinHeight: 400,
-		Frameless: true,
+		Title:              "Ternterm",
+		Width:              1200,
+		Height:             780,
+		MinWidth:           640,
+		MinHeight:          400,
+		Frameless:          true,
+		SingleInstanceLock: singleLock,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
 		},

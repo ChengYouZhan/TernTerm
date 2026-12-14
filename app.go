@@ -35,6 +35,7 @@ import (
 	"ternterm/internal/version"
 	"ternterm/internal/xfer"
 
+	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
@@ -123,6 +124,15 @@ func (a *App) startup(ctx context.Context) {
 
 func (a *App) shutdown(context.Context) {
 	a.modules.StopAll()
+}
+
+func (a *App) onSecondInstanceLaunch(_ options.SecondInstanceData) {
+	if a.ctx == nil {
+		return
+	}
+	runtime.WindowUnminimise(a.ctx)
+	runtime.WindowShow(a.ctx)
+	runtime.Show(a.ctx)
 }
 
 // --- version & updates ---
