@@ -1,6 +1,6 @@
 # Ternterm MCP Server 使用教學
 
-> [English](mcp-guide.md) | **繁體中文** | [給 Agent 的操作說明](mcp-agent-instructions.md)
+> [English](mcp-guide.md) | **繁體中文** | [給 Agent 的操作說明](mcp-agent-instructions.md) | [已知問題與改善規格 (RFC)](mcp-improvements-rfc.zh-TW.md)
 
 Ternterm 內建標準 **Model Context Protocol (MCP)** 伺服器，讓外部 AI Agent（如 Claude Desktop、Cursor、Antigravity、Claude Code 等）可以直接操作整個 Ternterm——包含探索 Serial/ADB 裝置、開啟 SSH/Serial/ADB/Local 連線、執行終端指令、讀取輸出、管理遠端與本地檔案、建立埠轉發與執行自動化腳本——同時**你可以在介面上即時看到 Agent 連了哪些設備、輸入了哪些指令**。
 
