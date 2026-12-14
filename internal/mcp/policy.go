@@ -132,52 +132,77 @@ func newRandomHex(nBytes int) string {
 }
 
 // isMutatingTool returns true for tools that change session/device/filesystem state.
-func isMutatingTool(tool string) bool {
+func isMutatingTool(tool string, args map[string]any) bool {
 	switch tool {
-	case "list_devices", "list_ssh_profiles", "list_sessions",
-		"read_output", "wait_for_output",
-		"fs_list", "fs_read_text",
-		"ssh_forward_list", "sysmon_sample", "script_list":
+	case "discover", "read_output", "sysmon_sample":
 		return false
+	case "fs_op":
+		action := strArg(args, "action")
+		return action != "list" && action != "read"
+	case "ssh_forward", "script":
+		return strArg(args, "action") != "list"
 	default:
 		return true
 	}
 }
 
-// classifySensitive returns (sensitive, reason) for a tool call.
-func classifySensitive(tool, command, targetPath string, customPatterns []string) (bool, string) {
-	switch tool {
-	case "send_hex":
-		return true, "Raw binary/hex write to device"
-	case "fs_remove":
-		return true, "File or directory deletion: " + targetPath
-	case "fs_write_text", "fs_upload":
-		low := strings.ToLower(strings.TrimSpace(targetPath))
-		for _, pfx := range sensitivePathPrefixes {
-			if strings.HasPrefix(low, pfx) {
-				return true, "Writing to system path: " + targetPath
-			}
+func matchesSensitivePath(p string) (bool, string) {
+	low := strings.ToLower(strings.TrimSpace(p))
+	for _, pfx := range sensitivePathPrefixes {
+		if strings.HasPrefix(low, pfx) {
+			return true, "Writing to system path: " + p
 		}
-		return false, ""
-	case "send_input", "ssh_exec", "adb_exec", "local_exec":
-		trimmed := strings.TrimSpace(command)
-		for _, re := range builtinSensitivePatterns {
+	}
+	return false, ""
+}
+
+func matchesSensitiveCommand(command string, customPatterns []string) (bool, string) {
+	trimmed := strings.TrimSpace(command)
+	for _, re := range builtinSensitivePatterns {
+		if re.MatchString(trimmed) {
+			return true, "Matches sensitive command pattern: " + re.String()
+		}
+	}
+	for _, pat := range customPatterns {
+		pat = strings.TrimSpace(pat)
+		if pat == "" {
+			continue
+		}
+		if re, err := regexp.Compile(pat); err == nil {
 			if re.MatchString(trimmed) {
-				return true, "Matches sensitive command pattern: " + re.String()
+				return true, "Matches custom sensitive pattern: " + pat
 			}
+		} else if strings.Contains(strings.ToLower(trimmed), strings.ToLower(pat)) {
+			return true, "Matches custom sensitive keyword: " + pat
 		}
-		for _, pat := range customPatterns {
-			pat = strings.TrimSpace(pat)
-			if pat == "" {
-				continue
-			}
-			if re, err := regexp.Compile(pat); err == nil {
-				if re.MatchString(trimmed) {
-					return true, "Matches custom sensitive pattern: " + pat
-				}
-			} else if strings.Contains(strings.ToLower(trimmed), strings.ToLower(pat)) {
-				return true, "Matches custom sensitive keyword: " + pat
-			}
+	}
+	return false, ""
+}
+
+// classifySensitive returns (sensitive, reason) for a tool call.
+func classifySensitive(tool string, args map[string]any, command string, customPatterns []string) (bool, string) {
+	switch tool {
+	case "send_input":
+		if strArg(args, "hex") != "" {
+			return true, "Raw binary/hex write to device"
+		}
+		return matchesSensitiveCommand(command, customPatterns)
+	case "exec":
+		return matchesSensitiveCommand(command, customPatterns)
+	case "fs_op":
+		action := strArg(args, "action")
+		path := strArg(args, "path")
+		switch action {
+		case "remove":
+			return true, "File or directory deletion: " + path
+		case "write":
+			return matchesSensitivePath(path)
+		default:
+			return false, ""
+		}
+	case "fs_transfer":
+		if strArg(args, "direction") == "upload" {
+			return matchesSensitivePath(strArg(args, "remotePath"))
 		}
 		return false, ""
 	default:

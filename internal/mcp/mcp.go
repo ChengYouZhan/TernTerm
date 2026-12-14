@@ -56,19 +56,20 @@ type OpenedEvent struct {
 
 // Deps bundles the Ternterm subsystems that MCP tools operate on.
 type Deps struct {
-	ConfigDir string
-	Store     *config.Store
-	Terms     *terminal.Manager
-	Devices   *device.Registry
-	Local     *localshell.Module
-	SSH       *sshterm.Module
-	SSHFwd    *sshfwd.Module
-	SysMon    *sysmon.Module
-	SFTP      *sftpfs.Module
-	Serial    *serialconsole.Module
-	ADB       *adb.Module
-	Scripts   *scripts.Module
-	Emit      events.Emitter
+	ConfigDir       string
+	Store           *config.Store
+	Terms           *terminal.Manager
+	Devices         *device.Registry
+	Local           *localshell.Module
+	SSH             *sshterm.Module
+	SSHFwd          *sshfwd.Module
+	SysMon          *sysmon.Module
+	SFTP            *sftpfs.Module
+	Serial          *serialconsole.Module
+	ADB             *adb.Module
+	Scripts         *scripts.Module
+	Emit            events.Emitter
+	IsModuleEnabled func(id string) bool
 }
 
 type pendingApproval struct {
@@ -115,6 +116,23 @@ func New(deps Deps) *Module {
 func (m *Module) ID() string           { return "mcp" }
 func (m *Module) Name() string         { return "MCP Server" }
 func (m *Module) DefaultEnabled() bool { return false }
+
+func (m *Module) moduleOn(id string) bool {
+	return m.deps.IsModuleEnabled == nil || m.deps.IsModuleEnabled(id)
+}
+
+// NotifyToolsChanged broadcasts a notifications/tools/list_changed event to all connected SSE clients.
+func (m *Module) NotifyToolsChanged() {
+	raw := []byte(`{"jsonrpc":"2.0","method":"notifications/tools/list_changed"}`)
+	m.mu.Lock()
+	for _, ch := range m.sseClients {
+		select {
+		case ch <- raw:
+		default:
+		}
+	}
+	m.mu.Unlock()
+}
 
 func (m *Module) Start(ctx context.Context) error {
 	m.mu.Lock()
@@ -500,7 +518,7 @@ func (m *Module) dispatchRPC(ctx context.Context, r rpcRequest) (rpcResponse, bo
 			Result: map[string]any{
 				"protocolVersion": protocolVersion,
 				"capabilities": map[string]any{
-					"tools":     map[string]any{},
+					"tools":     map[string]any{"listChanged": true},
 					"resources": map[string]any{},
 				},
 				"serverInfo": map[string]any{
@@ -518,7 +536,7 @@ func (m *Module) dispatchRPC(ctx context.Context, r rpcRequest) (rpcResponse, bo
 		return rpcResponse{JSONRPC: "2.0", ID: r.ID, Result: map[string]any{}}, false
 
 	case "tools/list":
-		return rpcResponse{JSONRPC: "2.0", ID: r.ID, Result: map[string]any{"tools": toolDefinitions()}}, false
+		return rpcResponse{JSONRPC: "2.0", ID: r.ID, Result: map[string]any{"tools": m.toolDefinitions()}}, false
 
 	case "resources/list":
 		return rpcResponse{
@@ -631,12 +649,8 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 	sessionID := strArg(args, "sessionId")
 	cmdPreview := summarizeCommand(tool, args)
 	targetLabel := m.resolveTarget(sessionID, args)
-	targetPath := strArg(args, "path")
-	if tool == "fs_upload" {
-		targetPath = strArg(args, "remotePath")
-	}
-	sensitive, sensReason := classifySensitive(tool, cmdPreview, targetPath, customPats)
-	mutating := isMutatingTool(tool)
+	sensitive, sensReason := classifySensitive(tool, args, cmdPreview, customPats)
+	mutating := isMutatingTool(tool, args)
 
 	entryID := fmt.Sprintf("act%d", m.nextSeq.Add(1))
 	m.activity.addEntry(ActivityEntry{
@@ -720,7 +734,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 	if sessionID != "" && m.deps.Terms != nil {
 		if info, ok := m.deps.Terms.Get(sessionID); ok {
 			cmd := ""
-			if tool == "send_input" || tool == "send_hex" {
+			if tool == "send_input" {
 				cmd = cmdPreview
 			}
 			m.activity.touchSession(info.ID, info.Kind, info.Title, info.Machine, agentName, false, cmd)
@@ -771,123 +785,142 @@ func (m *Module) requestApproval(ctx context.Context, req ApprovalRequest) (Appr
 
 func (m *Module) execTool(ctx context.Context, tool string, args map[string]any, agentName, entryID string) (any, error) {
 	switch tool {
-	case "list_devices":
-		return map[string]any{"devices": m.safeDevices()}, nil
-
-	case "list_ssh_profiles":
-		if m.deps.Store == nil {
-			return map[string]any{"profiles": []any{}}, nil
+	case "discover":
+		scope := strArg(args, "scope")
+		if scope == "" {
+			scope = "all"
 		}
-		profs := m.deps.Store.SSHProfiles()
-		// Strip any sensitive flags/fields if ever added.
-		return map[string]any{"profiles": profs}, nil
-
-	case "list_sessions":
-		return map[string]any{"sessions": m.safeSessions()}, nil
-
-	case "open_local_shell":
-		if m.deps.Local == nil {
-			return nil, errors.New("local shell module unavailable")
+		profiles := func() any {
+			if m.deps.Store == nil {
+				return []any{}
+			}
+			return m.deps.Store.SSHProfiles()
 		}
+		switch scope {
+		case "all":
+			return map[string]any{
+				"sessions": m.safeSessions(),
+				"profiles": profiles(),
+				"devices":  m.safeDevices(),
+			}, nil
+		case "sessions":
+			return map[string]any{"sessions": m.safeSessions()}, nil
+		case "profiles":
+			return map[string]any{"profiles": profiles()}, nil
+		case "devices":
+			return map[string]any{"devices": m.safeDevices()}, nil
+		default:
+			return nil, fmt.Errorf("invalid scope %q (expected all, sessions, profiles, or devices)", scope)
+		}
+
+	case "open_session":
+		kind := strArg(args, "kind")
 		cols := intArg(args, "cols", 100)
 		rows := intArg(args, "rows", 30)
-		info, err := m.deps.Local.Open(cols, rows)
-		if err != nil {
-			return nil, err
-		}
-		m.announceOpened(info, "local:"+info.ID, "", agentName)
-		return info, nil
+		switch kind {
+		case "local":
+			if m.deps.Local == nil {
+				return nil, errors.New("local shell module unavailable")
+			}
+			info, err := m.deps.Local.Open(cols, rows)
+			if err != nil {
+				return nil, err
+			}
+			m.announceOpened(info, "local:"+info.ID, "", agentName)
+			return info, nil
 
-	case "connect_ssh":
-		if m.deps.SSH == nil {
-			return nil, errors.New("SSH module unavailable")
-		}
-		opts := sshterm.Options{
-			ProfileID: strArg(args, "profileId"),
-			Name:      strArg(args, "name"),
-			Host:      strArg(args, "host"),
-			Port:      intArg(args, "port", 22),
-			User:      strArg(args, "user"),
-			Auth:      strArg(args, "auth"),
-			KeyPath:   strArg(args, "keyPath"),
-			Cols:      intArg(args, "cols", 100),
-			Rows:      intArg(args, "rows", 30),
-		}
-		// Fill fields from saved profile when profileId is provided.
-		if opts.ProfileID != "" && m.deps.Store != nil {
-			for _, p := range m.deps.Store.SSHProfiles() {
-				if p.ID == opts.ProfileID || p.Name == opts.ProfileID {
-					opts.ProfileID = p.ID
-					if opts.Host == "" {
-						opts.Host = p.Host
+		case "ssh":
+			if m.deps.SSH == nil {
+				return nil, errors.New("SSH module unavailable")
+			}
+			_, hasSSHPort := args["sshPort"]
+			opts := sshterm.Options{
+				ProfileID: strArg(args, "target"),
+				Name:      strArg(args, "name"),
+				Host:      strArg(args, "host"),
+				Port:      intArg(args, "sshPort", 22),
+				User:      strArg(args, "user"),
+				Auth:      strArg(args, "auth"),
+				KeyPath:   strArg(args, "keyPath"),
+				Cols:      cols,
+				Rows:      rows,
+			}
+			if opts.ProfileID != "" && m.deps.Store != nil {
+				for _, p := range m.deps.Store.SSHProfiles() {
+					if p.ID == opts.ProfileID || p.Name == opts.ProfileID {
+						opts.ProfileID = p.ID
+						if opts.Host == "" {
+							opts.Host = p.Host
+						}
+						if (!hasSSHPort || opts.Port == 0) && p.Port != 0 {
+							opts.Port = p.Port
+						}
+						if opts.User == "" {
+							opts.User = p.User
+						}
+						if opts.Auth == "" {
+							opts.Auth = p.Auth
+						}
+						if opts.KeyPath == "" {
+							opts.KeyPath = p.KeyPath
+						}
+						if opts.Name == "" {
+							opts.Name = p.Name
+						}
+						opts.ProxyCommand = p.ProxyCommand
+						break
 					}
-					if opts.Port == 0 || opts.Port == 22 && p.Port != 0 {
-						opts.Port = p.Port
-					}
-					if opts.User == "" {
-						opts.User = p.User
-					}
-					if opts.Auth == "" {
-						opts.Auth = p.Auth
-					}
-					if opts.KeyPath == "" {
-						opts.KeyPath = p.KeyPath
-					}
-					if opts.Name == "" {
-						opts.Name = p.Name
-					}
-					opts.ProxyCommand = p.ProxyCommand
-					break
 				}
 			}
-		}
-		res, err := m.deps.SSH.Connect(opts)
-		if err != nil {
-			return nil, err
-		}
-		if res.HostKey != nil {
-			return nil, fmt.Errorf("SSH host key verification required for %s (fingerprint %s); please trust this host manually in Ternterm first", res.HostKey.Host, res.HostKey.Fingerprint)
-		}
-		if res.Session != nil {
-			m.announceOpened(*res.Session, res.Session.ID, "", agentName)
-		}
-		return res.Session, nil
+			res, err := m.deps.SSH.Connect(opts)
+			if err != nil {
+				return nil, err
+			}
+			if res.HostKey != nil {
+				return nil, fmt.Errorf("SSH host key verification required for %s (fingerprint %s); please trust this host manually in Ternterm first", res.HostKey.Host, res.HostKey.Fingerprint)
+			}
+			if res.Session != nil {
+				m.announceOpened(*res.Session, res.Session.ID, "", agentName)
+			}
+			return res.Session, nil
 
-	case "open_serial":
-		if m.deps.Serial == nil {
-			return nil, errors.New("serial module unavailable")
-		}
-		port := strArg(args, "port")
-		if port == "" {
-			return nil, errors.New("port is required")
-		}
-		opts := serialconsole.Defaults(port)
-		if b := intArg(args, "baud", 0); b > 0 {
-			opts.Baud = b
-		}
-		info, err := m.deps.Serial.Open(opts)
-		if err != nil {
-			return nil, err
-		}
-		m.announceOpened(info, "", port, agentName)
-		return info, nil
+		case "serial":
+			if m.deps.Serial == nil {
+				return nil, errors.New("serial module unavailable")
+			}
+			port := strArg(args, "target")
+			if port == "" {
+				return nil, errors.New("target (serial port) is required")
+			}
+			opts := serialconsole.Defaults(port)
+			if b := intArg(args, "baud", 0); b > 0 {
+				opts.Baud = b
+			}
+			info, err := m.deps.Serial.Open(opts)
+			if err != nil {
+				return nil, err
+			}
+			m.announceOpened(info, "", port, agentName)
+			return info, nil
 
-	case "open_adb_shell":
-		if m.deps.ADB == nil {
-			return nil, errors.New("ADB module unavailable")
+		case "adb":
+			if m.deps.ADB == nil {
+				return nil, errors.New("ADB module unavailable")
+			}
+			serial := strArg(args, "target")
+			if serial == "" {
+				return nil, errors.New("target (ADB serial) is required")
+			}
+			info, err := m.deps.ADB.OpenShell(serial, cols, rows)
+			if err != nil {
+				return nil, err
+			}
+			m.announceOpened(info, "adb:"+serial, serial, agentName)
+			return info, nil
+
+		default:
+			return nil, fmt.Errorf("invalid session kind %q (expected local, ssh, serial, or adb)", kind)
 		}
-		serial := strArg(args, "serial")
-		if serial == "" {
-			return nil, errors.New("serial is required")
-		}
-		cols := intArg(args, "cols", 100)
-		rows := intArg(args, "rows", 30)
-		info, err := m.deps.ADB.OpenShell(serial, cols, rows)
-		if err != nil {
-			return nil, err
-		}
-		m.announceOpened(info, "adb:"+serial, serial, agentName)
-		return info, nil
 
 	case "close_session":
 		sid := strArg(args, "sessionId")
@@ -899,11 +932,51 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		}
 		return map[string]any{"closed": sid}, nil
 
+	case "exec":
+		target := strArg(args, "target")
+		if target == "" {
+			return nil, errors.New("target is required")
+		}
+		command := strArg(args, "command")
+		timeoutMs := intArg(args, "timeoutMs", 30000)
+		maxBytes := intArg(args, "maxBytes", 65536)
+		switch {
+		case target == "local":
+			return m.execLocal(ctx, command, strArg(args, "cwd"), timeoutMs, maxBytes, agentName, entryID)
+		case strings.HasPrefix(target, "adb:"):
+			return m.execADB(ctx, strings.TrimPrefix(target, "adb:"), command, timeoutMs, maxBytes, agentName, entryID)
+		default:
+			return m.execSSH(ctx, target, command, timeoutMs, maxBytes, agentName, entryID)
+		}
+
 	case "send_input":
 		sid := strArg(args, "sessionId")
-		text := strArg(args, "text")
 		if sid == "" {
 			return nil, errors.New("sessionId is required")
+		}
+		text := strArg(args, "text")
+		hexStr := strArg(args, "hex")
+		if text == "" && hexStr == "" {
+			return nil, errors.New("either text or hex is required")
+		}
+		if hexStr != "" {
+			if text != "" {
+				return nil, errors.New("specify either text or hex, not both")
+			}
+			cleaned := strings.Map(func(c rune) rune {
+				if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ':' || c == '-' {
+					return -1
+				}
+				return c
+			}, hexStr)
+			raw, err := hex.DecodeString(cleaned)
+			if err != nil {
+				return nil, fmt.Errorf("invalid hex: %w", err)
+			}
+			if err := m.deps.Terms.WriteBytes(sid, raw); err != nil {
+				return nil, err
+			}
+			return map[string]any{"ok": true, "bytes": len(raw)}, nil
 		}
 		cursorBefore, err := m.deps.Terms.Cursor(sid)
 		if err != nil {
@@ -932,32 +1005,20 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		}
 		return resp, nil
 
-	case "send_hex":
-		sid := strArg(args, "sessionId")
-		hexStr := strArg(args, "hex")
-		if sid == "" {
-			return nil, errors.New("sessionId is required")
-		}
-		cleaned := strings.Map(func(c rune) rune {
-			if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ':' || c == '-' {
-				return -1
-			}
-			return c
-		}, hexStr)
-		raw, err := hex.DecodeString(cleaned)
-		if err != nil {
-			return nil, fmt.Errorf("invalid hex: %w", err)
-		}
-		if err := m.deps.Terms.WriteBytes(sid, raw); err != nil {
-			return nil, err
-		}
-		return map[string]any{"ok": true, "bytes": len(raw)}, nil
-
 	case "read_output":
 		sid := strArg(args, "sessionId")
+		since := uint64PtrArg(args, "sinceCursor")
+		if waitPat := strArg(args, "waitPattern"); waitPat != "" {
+			isRegex := boolArg(args, "regex", true)
+			timeoutMs := intArg(args, "timeoutMs", 10000)
+			res, err := m.deps.Terms.ExpectSince(ctx, sid, since, waitPat, isRegex, time.Duration(timeoutMs)*time.Millisecond)
+			if err != nil {
+				return nil, err
+			}
+			return res, nil
+		}
 		lines := intArg(args, "lines", 50)
 		maxBytes := intArg(args, "maxBytes", 32768)
-		since := uint64PtrArg(args, "sinceCursor")
 		res, err := m.deps.Terms.ReadSince(sid, since, lines, maxBytes)
 		if err != nil {
 			return nil, err
@@ -971,104 +1032,92 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			"currentLine": res.CurrentLine,
 		}, nil
 
-	case "wait_for_output":
-		sid := strArg(args, "sessionId")
-		pattern := strArg(args, "pattern")
-		isRegex := boolArg(args, "regex", true)
-		timeoutMs := intArg(args, "timeoutMs", 10000)
-		since := uint64PtrArg(args, "sinceCursor")
-		res, err := m.deps.Terms.ExpectSince(ctx, sid, since, pattern, isRegex, time.Duration(timeoutMs)*time.Millisecond)
-		if err != nil {
-			return nil, err
+	case "fs_op":
+		fsID := strArg(args, "fsId")
+		action := strArg(args, "action")
+		path := strArg(args, "path")
+		switch action {
+		case "list":
+			return m.execFSList(fsID, path)
+		case "read":
+			return m.execFSReadText(fsID, path)
+		case "write":
+			return m.execFSWriteText(fsID, path, strArg(args, "content"))
+		case "remove":
+			return m.execFSRemove(fsID, path)
+		default:
+			return nil, fmt.Errorf("invalid fs_op action %q (expected list, read, write, or remove)", action)
 		}
-		return res, nil
 
-	case "ssh_exec":
-		return m.execSSH(ctx, strArg(args, "sessionId"), strArg(args, "command"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536), agentName, entryID)
+	case "fs_transfer":
+		fsID := strArg(args, "fsId")
+		dir := strArg(args, "direction")
+		localPath := strArg(args, "localPath")
+		remotePath := strArg(args, "remotePath")
+		switch dir {
+		case "upload":
+			return m.execFSUpload(ctx, fsID, localPath, remotePath)
+		case "download":
+			return m.execFSDownload(ctx, fsID, remotePath, localPath)
+		default:
+			return nil, fmt.Errorf("invalid fs_transfer direction %q (expected upload or download)", dir)
+		}
 
-	case "adb_exec":
-		return m.execADB(ctx, strArg(args, "serial"), strArg(args, "command"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536), agentName, entryID)
-
-	case "local_exec":
-		return m.execLocal(ctx, strArg(args, "command"), strArg(args, "cwd"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536), agentName, entryID)
-
-	case "fs_list":
-		return m.execFSList(strArg(args, "fsId"), strArg(args, "dir"))
-
-	case "fs_read_text":
-		return m.execFSReadText(strArg(args, "fsId"), strArg(args, "path"))
-
-	case "fs_write_text":
-		return m.execFSWriteText(strArg(args, "fsId"), strArg(args, "path"), strArg(args, "content"))
-
-	case "fs_upload":
-		return m.execFSUpload(ctx, strArg(args, "fsId"), strArg(args, "localPath"), strArg(args, "remotePath"))
-
-	case "fs_download":
-		return m.execFSDownload(ctx, strArg(args, "fsId"), strArg(args, "remotePath"), strArg(args, "localDir"))
-
-	case "fs_remove":
-		return m.execFSRemove(strArg(args, "fsId"), strArg(args, "path"))
-
-	case "ssh_forward_list":
-		if m.deps.SSHFwd == nil {
+	case "ssh_forward":
+		if !m.moduleOn("sshfwd") || m.deps.SSHFwd == nil {
 			return nil, errors.New("SSH forward module unavailable")
 		}
-		return map[string]any{"tunnels": m.deps.SSHFwd.List(strArg(args, "sessionId"))}, nil
+		switch action := strArg(args, "action"); action {
+		case "list":
+			return map[string]any{"tunnels": m.deps.SSHFwd.List(strArg(args, "sessionId"))}, nil
+		case "add":
+			rule := config.ForwardRule{
+				Name:       strArg(args, "name"),
+				Kind:       strArg(args, "kind"),
+				BindHost:   strArg(args, "bindHost"),
+				BindPort:   intArg(args, "bindPort", 0),
+				TargetHost: strArg(args, "targetHost"),
+				TargetPort: intArg(args, "targetPort", 0),
+			}
+			return m.deps.SSHFwd.Add(strArg(args, "sessionId"), rule)
+		case "remove":
+			id := strArg(args, "id")
+			if err := m.deps.SSHFwd.Remove(id); err != nil {
+				return nil, err
+			}
+			return map[string]any{"removed": id}, nil
+		default:
+			return nil, fmt.Errorf("invalid ssh_forward action %q (expected list, add, or remove)", action)
+		}
 
-	case "ssh_forward_add":
-		if m.deps.SSHFwd == nil {
-			return nil, errors.New("SSH forward module unavailable")
+	case "script":
+		if !m.moduleOn("scripts") || m.deps.Scripts == nil {
+			return nil, errors.New("scripts module unavailable")
 		}
-		rule := config.ForwardRule{
-			Name:       strArg(args, "name"),
-			Kind:       strArg(args, "kind"),
-			BindHost:   strArg(args, "bindHost"),
-			BindPort:   intArg(args, "bindPort", 0),
-			TargetHost: strArg(args, "targetHost"),
-			TargetPort: intArg(args, "targetPort", 0),
+		switch action := strArg(args, "action"); action {
+		case "list":
+			list, err := m.deps.Scripts.List()
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"scripts": list}, nil
+		case "run":
+			return m.deps.Scripts.Run(strArg(args, "sessionId"), strArg(args, "script"), strArg(args, "mode"))
+		case "stop":
+			runID := strArg(args, "runId")
+			if err := m.deps.Scripts.StopRun(runID); err != nil {
+				return nil, err
+			}
+			return map[string]any{"stopped": runID}, nil
+		default:
+			return nil, fmt.Errorf("invalid script action %q (expected list, run, or stop)", action)
 		}
-		return m.deps.SSHFwd.Add(strArg(args, "sessionId"), rule)
-
-	case "ssh_forward_remove":
-		if m.deps.SSHFwd == nil {
-			return nil, errors.New("SSH forward module unavailable")
-		}
-		if err := m.deps.SSHFwd.Remove(strArg(args, "id")); err != nil {
-			return nil, err
-		}
-		return map[string]any{"removed": strArg(args, "id")}, nil
 
 	case "sysmon_sample":
-		if m.deps.SysMon == nil {
+		if !m.moduleOn("sysmon") || m.deps.SysMon == nil {
 			return nil, errors.New("sysmon module unavailable")
 		}
 		return m.deps.SysMon.Sample(strArg(args, "sessionId"))
-
-	case "script_list":
-		if m.deps.Scripts == nil {
-			return nil, errors.New("scripts module unavailable")
-		}
-		list, err := m.deps.Scripts.List()
-		if err != nil {
-			return nil, err
-		}
-		return map[string]any{"scripts": list}, nil
-
-	case "script_run":
-		if m.deps.Scripts == nil {
-			return nil, errors.New("scripts module unavailable")
-		}
-		return m.deps.Scripts.Run(strArg(args, "sessionId"), strArg(args, "script"), strArg(args, "mode"))
-
-	case "script_stop":
-		if m.deps.Scripts == nil {
-			return nil, errors.New("scripts module unavailable")
-		}
-		if err := m.deps.Scripts.StopRun(strArg(args, "runId")); err != nil {
-			return nil, err
-		}
-		return map[string]any{"stopped": strArg(args, "runId")}, nil
 
 	default:
 		return nil, fmt.Errorf("unknown tool: %s", tool)
@@ -1536,7 +1585,7 @@ func (m *Module) resolveTarget(sessionID string, args map[string]any) string {
 		}
 		return sessionID
 	}
-	for _, k := range []string{"profileId", "host", "port", "serial", "fsId", "script"} {
+	for _, k := range []string{"target", "fsId", "script", "host", "id"} {
 		if v := strArg(args, k); v != "" {
 			return v
 		}
@@ -1547,28 +1596,57 @@ func (m *Module) resolveTarget(sessionID string, args map[string]any) string {
 func summarizeCommand(tool string, args map[string]any) string {
 	switch tool {
 	case "send_input":
-		return strings.TrimRight(strArg(args, "text"), "\r\n")
-	case "ssh_exec", "adb_exec", "local_exec":
-		return strings.TrimRight(strArg(args, "command"), "\r\n")
-	case "send_hex":
-		return "HEX: " + strArg(args, "hex")
-	case "connect_ssh":
-		if pid := strArg(args, "profileId"); pid != "" {
-			return "ssh profile:" + pid
+		if h := strArg(args, "hex"); h != "" {
+			return "HEX: " + h
 		}
-		return fmt.Sprintf("ssh %s@%s", strArg(args, "user"), strArg(args, "host"))
-	case "open_serial":
-		return fmt.Sprintf("serial %s @ %d", strArg(args, "port"), intArg(args, "baud", 115200))
-	case "open_adb_shell":
-		return "adb shell " + strArg(args, "serial")
-	case "fs_write_text", "fs_remove", "fs_read_text":
-		return strArg(args, "path")
-	case "fs_upload":
+		return strings.TrimRight(strArg(args, "text"), "\r\n")
+	case "exec":
+		return strings.TrimRight(strArg(args, "command"), "\r\n")
+	case "open_session":
+		switch strArg(args, "kind") {
+		case "local":
+			return "local shell"
+		case "ssh":
+			if t := strArg(args, "target"); t != "" {
+				return "ssh profile:" + t
+			}
+			return fmt.Sprintf("ssh %s@%s", strArg(args, "user"), strArg(args, "host"))
+		case "serial":
+			return fmt.Sprintf("serial %s @ %d", strArg(args, "target"), intArg(args, "baud", 115200))
+		case "adb":
+			return "adb shell " + strArg(args, "target")
+		default:
+			return strArg(args, "kind")
+		}
+	case "close_session":
+		return "close " + strArg(args, "sessionId")
+	case "fs_op":
+		return fmt.Sprintf("%s %s", strArg(args, "action"), strArg(args, "path"))
+	case "fs_transfer":
+		if strArg(args, "direction") == "download" {
+			return fmt.Sprintf("%s -> %s", strArg(args, "remotePath"), strArg(args, "localPath"))
+		}
 		return fmt.Sprintf("%s -> %s", strArg(args, "localPath"), strArg(args, "remotePath"))
-	case "fs_download":
-		return fmt.Sprintf("%s -> %s", strArg(args, "remotePath"), strArg(args, "localDir"))
-	case "script_run":
-		return "run " + strArg(args, "script")
+	case "ssh_forward":
+		action := strArg(args, "action")
+		switch action {
+		case "add":
+			return fmt.Sprintf("add %s :%d -> %s:%d", strArg(args, "kind"), intArg(args, "bindPort", 0), strArg(args, "targetHost"), intArg(args, "targetPort", 0))
+		case "remove":
+			return "remove " + strArg(args, "id")
+		default:
+			return action
+		}
+	case "script":
+		action := strArg(args, "action")
+		switch action {
+		case "run":
+			return "run " + strArg(args, "script")
+		case "stop":
+			return "stop " + strArg(args, "runId")
+		default:
+			return action
+		}
 	default:
 		return ""
 	}
@@ -1782,7 +1860,7 @@ func DefaultConfigDir() string {
 	return filepath.Join(base, "Ternterm")
 }
 
-func toolDefinitions() []map[string]any {
+func (m *Module) toolDefinitions() []map[string]any {
 	obj := func(props map[string]any, req ...string) map[string]any {
 		m := map[string]any{"type": "object", "properties": props}
 		if len(req) > 0 {
@@ -1791,37 +1869,140 @@ func toolDefinitions() []map[string]any {
 		return m
 	}
 	s := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+	e := func(desc string, vals ...string) map[string]any {
+		return map[string]any{"type": "string", "enum": vals, "description": desc}
+	}
 	i := func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
 	b := func(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
 
-	return []map[string]any{
-		{"name": "list_devices", "description": "List connected Serial ports and ADB Android devices.", "inputSchema": obj(map[string]any{})},
-		{"name": "list_ssh_profiles", "description": "List saved SSH connection profiles (passwords are never returned).", "inputSchema": obj(map[string]any{})},
-		{"name": "list_sessions", "description": "List all currently open terminal sessions with connection state, cols/rows, cursor, idleMs, altScreen, currentLine, and promptHint.", "inputSchema": obj(map[string]any{})},
-		{"name": "open_local_shell", "description": "Open a new local shell terminal tab.", "inputSchema": obj(map[string]any{"cols": i("Columns"), "rows": i("Rows")})},
-		{"name": "connect_ssh", "description": "Connect to an SSH host (prefer saved profileId) and open a terminal tab.", "inputSchema": obj(map[string]any{"profileId": s("Saved SSH profile ID or name"), "host": s("Hostname/IP"), "port": i("SSH port"), "user": s("Username"), "auth": s("password or key"), "keyPath": s("Private key path")})},
-		{"name": "open_serial", "description": "Open a Serial Console terminal tab for a COM/tty port.", "inputSchema": obj(map[string]any{"port": s("Serial port name, e.g. COM3 or /dev/ttyUSB0"), "baud": i("Baud rate, default 115200")}, "port")},
-		{"name": "open_adb_shell", "description": "Open an ADB shell terminal tab for a connected Android device.", "inputSchema": obj(map[string]any{"serial": s("ADB device serial")}, "serial")},
-		{"name": "close_session", "description": "Close an open terminal session.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID")}, "sessionId")},
-		{"name": "send_input", "description": "Send text/command to an open terminal session. Include \\r or \\n to press Enter. Multi-line input is automatically chunked and paced. Returns cursor before write; optionally set waitPattern to wait and capture incremental output in one call.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "text": s("Text to send"), "normalizeNewlines": b("Convert CRLF/LF to CR (default true)"), "waitPattern": s("Optional pattern to wait for after sending (race-free from pre-write cursor). On echoing PTYs, prefer regex: true with line anchors (e.g. ^MARKER$) to avoid matching the echoed command itself."), "regex": b("Treat waitPattern as regex (default true)"), "timeoutMs": i("Wait timeout in ms (default 10000)")}, "sessionId", "text")},
-		{"name": "send_hex", "description": "Send raw hex bytes (e.g. 'AA 55 01') to a terminal session (Serial binary protocols).", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "hex": s("Hex bytes")}, "sessionId", "hex")},
-		{"name": "read_output", "description": "Read cleaned output lines from a terminal session. Pass sinceCursor for incremental reads after a send_input cursor.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "sinceCursor": i("Optional cursor offset to read only new output after"), "lines": i("Max number of lines (default 50, max 500)"), "maxBytes": i("Max bytes to return (default 32768)")}, "sessionId")},
-		{"name": "wait_for_output", "description": "Wait until terminal output matches a substring or regex. Pass sinceCursor (from send_input) to scan buffered output first and avoid race conditions.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "pattern": s("Substring or regex pattern. On echoing PTYs, prefer regex: true with line anchors (e.g. ^MARKER$) to avoid matching the echoed command itself."), "sinceCursor": i("Optional cursor offset to start scanning from"), "regex": b("Treat pattern as regex (default true)"), "timeoutMs": i("Timeout in ms (default 10000)")}, "sessionId", "pattern")},
-		{"name": "ssh_exec", "description": "Execute a non-interactive command over an open SSH session's exec channel (no PTY). Returns exact stdout, stderr, exitCode, and durationMs. Ideal for multi-line scripts and heredocs.", "inputSchema": obj(map[string]any{"sessionId": s("Open SSH session ID"), "command": s("Shell command to run"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "sessionId", "command")},
-		{"name": "adb_exec", "description": "Execute a non-interactive shell command on an Android device via ADB shell v2 (no PTY). Returns exact stdout, stderr, exitCode, and durationMs.", "inputSchema": obj(map[string]any{"serial": s("ADB device serial"), "command": s("Shell command to run"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "serial", "command")},
-		{"name": "local_exec", "description": "Execute a non-interactive command on the local machine (no PTY). Returns exact stdout, stderr, exitCode, and durationMs. Windows defaults to PowerShell 5.1 (UTF-8 output enabled; && is not supported, use ;).", "inputSchema": obj(map[string]any{"command": s("Command to run (PowerShell 5.1 on Windows, sh elsewhere)"), "cwd": s("Optional working directory"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "command")},
-		{"name": "fs_list", "description": "List directory entries on local ('local'), SSH ('<sessionId>'), or ADB ('adb:<serial>').", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "dir": s("Directory path")}, "fsId", "dir")},
-		{"name": "fs_read_text", "description": "Read a text file from local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File path")}, "fsId", "path")},
-		{"name": "fs_write_text", "description": "Write a text file on local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File path"), "content": s("File contents")}, "fsId", "path", "content")},
-		{"name": "fs_upload", "description": "Stream a local file, binary/image, or folder directly to local, SFTP (tar+SSH for folders), or ADB (sync/tar) with live progress in Ternterm's transfer queue — no need to inline file contents into fs_write_text.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID ('local', '<sessionId>', or 'adb:<serial>')"), "localPath": s("Local source file or folder path"), "remotePath": s("Destination path (file or directory on SFTP; destination directory on ADB/local)")}, "fsId", "localPath", "remotePath")},
-		{"name": "fs_download", "description": "Stream a remote file or folder directly from local, SFTP, or ADB into a local directory with live progress in Ternterm's transfer queue.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID ('local', '<sessionId>', or 'adb:<serial>')"), "remotePath": s("Source file or folder path"), "localDir": s("Local destination directory")}, "fsId", "remotePath", "localDir")},
-		{"name": "fs_remove", "description": "Delete a file or directory on local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File or directory path")}, "fsId", "path")},
-		{"name": "ssh_forward_list", "description": "List active SSH port forwards (optionally filtered by sessionId).", "inputSchema": obj(map[string]any{"sessionId": s("Optional SSH session ID")})},
-		{"name": "ssh_forward_add", "description": "Add a local (-L), remote (-R), or dynamic SOCKS5 (-D) SSH port forward.", "inputSchema": obj(map[string]any{"sessionId": s("SSH session ID"), "name": s("Label"), "kind": s("local | remote | dynamic"), "bindHost": s("Bind host"), "bindPort": i("Bind port"), "targetHost": s("Target host"), "targetPort": i("Target port")}, "sessionId", "kind", "bindPort")},
-		{"name": "ssh_forward_remove", "description": "Stop and remove an SSH port forward by ID.", "inputSchema": obj(map[string]any{"id": s("Tunnel ID")}, "id")},
-		{"name": "sysmon_sample", "description": "Sample CPU, memory, disk, and temperature metrics ('local' or an SSH sessionId).", "inputSchema": obj(map[string]any{"sessionId": s("'local' or SSH session ID")}, "sessionId")},
-		{"name": "script_list", "description": "List available user automation scripts in Ternterm.", "inputSchema": obj(map[string]any{})},
-		{"name": "script_run", "description": "Run a user automation script against a terminal session.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "script": s("Script filename"), "mode": s("rpc or stdio")}, "sessionId", "script")},
-		{"name": "script_stop", "description": "Stop a running automation script by runId.", "inputSchema": obj(map[string]any{"runId": s("Script run ID")}, "runId")},
+	tools := []map[string]any{
+		{
+			"name":        "discover",
+			"description": "Discover open terminal sessions (with state, cols/rows, cursor, idleMs, altScreen, currentLine, promptHint), saved SSH profiles (no passwords), and connected Serial/ADB devices.",
+			"inputSchema": obj(map[string]any{
+				"scope": e("What to return (default 'all')", "all", "sessions", "profiles", "devices"),
+			}),
+		},
+		{
+			"name":        "open_session",
+			"description": "Open a new local, SSH (prefer saved profileId/name in target), Serial Console, or ADB shell terminal tab.",
+			"inputSchema": obj(map[string]any{
+				"kind":    e("Session type", "local", "ssh", "serial", "adb"),
+				"target":  s("SSH profileId/name, Serial port (e.g. COM3 or /dev/ttyUSB0), or ADB device serial"),
+				"baud":    i("Serial baud rate (default 115200)"),
+				"host":    s("SSH hostname/IP when not using a saved profile"),
+				"sshPort": i("SSH port (default 22)"),
+				"user":    s("SSH username"),
+				"keyPath": s("SSH private key path"),
+			}, "kind"),
+		},
+		{
+			"name":        "close_session",
+			"description": "Close an open terminal session.",
+			"inputSchema": obj(map[string]any{
+				"sessionId": s("Terminal session ID"),
+			}, "sessionId"),
+		},
+		{
+			"name":        "exec",
+			"description": "Execute a non-interactive command (no PTY) on 'local' (PowerShell 5.1 on Windows, sh elsewhere), 'adb:<serial>', or an open SSH '<sessionId>'. Returns exact stdout, stderr, exitCode, and durationMs.",
+			"inputSchema": obj(map[string]any{
+				"target":    s("Execution target: 'local', 'adb:<serial>', or open SSH '<sessionId>'"),
+				"command":   s("Shell command to run"),
+				"cwd":       s("Optional working directory (local only)"),
+				"timeoutMs": i("Timeout in ms (default 30000, max 300000)"),
+				"maxBytes":  i("Max stdout/stderr bytes each (default 65536)"),
+			}, "target", "command"),
+		},
+		{
+			"name":        "send_input",
+			"description": "Send text (include \\r or \\n for Enter; multi-line is chunked and paced; returns pre-write cursor and optionally waits for waitPattern) or raw hex bytes (e.g. 'AA 55 01') to an open terminal session.",
+			"inputSchema": obj(map[string]any{
+				"sessionId":         s("Terminal session ID"),
+				"text":              s("Text to send (mutually exclusive with hex)"),
+				"hex":               s("Raw hex bytes to send (mutually exclusive with text)"),
+				"normalizeNewlines": b("Convert CRLF/LF to CR for text (default true)"),
+				"waitPattern":       s("Optional pattern to wait for after sending text (race-free from pre-write cursor; prefer regex: true with line anchors like ^MARKER$)"),
+				"regex":             b("Treat waitPattern as regex (default true)"),
+				"timeoutMs":         i("Wait timeout in ms (default 10000)"),
+			}, "sessionId"),
+		},
+		{
+			"name":        "read_output",
+			"description": "Read cleaned output lines from a terminal session, or wait until output matches waitPattern (pass sinceCursor from send_input for race-free incremental reads/waits).",
+			"inputSchema": obj(map[string]any{
+				"sessionId":   s("Terminal session ID"),
+				"sinceCursor": i("Optional cursor offset to read/scan only new output after"),
+				"waitPattern": s("Optional substring or regex pattern to wait for (prefer regex: true with line anchors like ^MARKER$)"),
+				"regex":       b("Treat waitPattern as regex (default true)"),
+				"timeoutMs":   i("Wait timeout in ms (default 10000)"),
+				"lines":       i("Max number of lines when reading without waitPattern (default 50, max 500)"),
+				"maxBytes":    i("Max bytes to return when reading without waitPattern (default 32768)"),
+			}, "sessionId"),
+		},
+		{
+			"name":        "fs_op",
+			"description": "List a directory or read/write/remove a text file or directory on local ('local'), SFTP ('<sessionId>'), or ADB ('adb:<serial>').",
+			"inputSchema": obj(map[string]any{
+				"fsId":    s("Filesystem ID ('local', '<sessionId>', or 'adb:<serial>')"),
+				"action":  e("Filesystem operation", "list", "read", "write", "remove"),
+				"path":    s("Directory or file path"),
+				"content": s("File contents (required for action='write')"),
+			}, "fsId", "action", "path"),
+		},
+		{
+			"name":        "fs_transfer",
+			"description": "Stream-upload or download a file, binary, or folder with live progress in Ternterm's transfer queue.",
+			"inputSchema": obj(map[string]any{
+				"fsId":       s("Filesystem ID ('local', '<sessionId>', or 'adb:<serial>')"),
+				"direction":  e("Transfer direction", "upload", "download"),
+				"localPath":  s("Local source file/folder (upload) or local destination directory (download)"),
+				"remotePath": s("Remote destination path (upload) or remote source file/folder (download)"),
+			}, "fsId", "direction", "localPath", "remotePath"),
+		},
 	}
+
+	if m.moduleOn("sshfwd") {
+		tools = append(tools, map[string]any{
+			"name":        "ssh_forward",
+			"description": "List, add (-L/-R/-D), or remove SSH port forwards.",
+			"inputSchema": obj(map[string]any{
+				"action":     e("Port forward action", "list", "add", "remove"),
+				"sessionId":  s("SSH session ID (optional filter for list, required for add)"),
+				"id":         s("Tunnel ID (required for remove)"),
+				"name":       s("Tunnel label (for add)"),
+				"kind":       e("Forward kind (for add)", "local", "remote", "dynamic"),
+				"bindHost":   s("Bind host (for add)"),
+				"bindPort":   i("Bind port (for add)"),
+				"targetHost": s("Target host (for add)"),
+				"targetPort": i("Target port (for add)"),
+			}, "action"),
+		})
+	}
+
+	if m.moduleOn("scripts") {
+		tools = append(tools, map[string]any{
+			"name":        "script",
+			"description": "List, run, or stop Ternterm user automation scripts.",
+			"inputSchema": obj(map[string]any{
+				"action":    e("Script action", "list", "run", "stop"),
+				"sessionId": s("Terminal session ID (for run)"),
+				"script":    s("Script filename (for run)"),
+				"mode":      s("Execution mode: rpc or stdio (for run)"),
+				"runId":     s("Script run ID (for stop)"),
+			}, "action"),
+		})
+	}
+
+	if m.moduleOn("sysmon") {
+		tools = append(tools, map[string]any{
+			"name":        "sysmon_sample",
+			"description": "Sample CPU, memory, disk, and temperature metrics ('local' or an SSH sessionId).",
+			"inputSchema": obj(map[string]any{
+				"sessionId": s("'local' or SSH session ID"),
+			}, "sessionId"),
+		})
+	}
+
+	return tools
 }

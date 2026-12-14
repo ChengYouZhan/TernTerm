@@ -116,8 +116,8 @@ func TestInitializeAndResources(t *testing.T) {
 
 	toolsResp := rpcCall(t, url, token, "tools/list", map[string]any{})
 	tools := toolsResp.Result.(map[string]any)["tools"].([]any)
-	if len(tools) < 15 {
-		t.Fatalf("expected full toolset, got %d tools", len(tools))
+	if len(tools) != 11 {
+		t.Fatalf("expected 11 tools when all modules enabled, got %d tools", len(tools))
 	}
 
 	resRead := rpcCall(t, url, token, "resources/read", map[string]any{"uri": "ternterm://instructions"})
@@ -148,16 +148,128 @@ func TestAgentInstructionsToolsExist(t *testing.T) {
 		toolSet[name] = true
 	}
 
-	re := regexp.MustCompile("`([a-z]+_[a-z0-9_]+)`")
+	expectedTools := []string{
+		"discover", "open_session", "close_session", "exec",
+		"send_input", "read_output", "fs_op", "fs_transfer",
+		"ssh_forward", "script", "sysmon_sample",
+	}
+	if len(toolSet) != len(expectedTools) {
+		t.Fatalf("expected %d tools in tools/list, got %d: %+v", len(expectedTools), len(toolSet), toolSet)
+	}
+	for _, name := range expectedTools {
+		if !toolSet[name] {
+			t.Errorf("expected tool %q in tools/list", name)
+		}
+	}
+
+	re := regexp.MustCompile("`([a-z][a-z0-9_]*)`")
 	matches := re.FindAllStringSubmatch(instructions, -1)
-	if len(matches) < 10 {
-		t.Fatalf("expected at least 10 backticked tool names in instructions, got %d", len(matches))
+	if len(matches) < 6 {
+		t.Fatalf("expected at least 6 backticked tool names in instructions, got %d", len(matches))
 	}
 	for _, m := range matches {
 		name := m[1]
 		if !toolSet[name] {
 			t.Errorf("instructions references unknown tool %q (not in tools/list)", name)
 		}
+	}
+}
+
+func TestDynamicToolFilteringByModule(t *testing.T) {
+	dir := t.TempDir()
+	enabled := map[string]bool{
+		"sshfwd":  false,
+		"scripts": false,
+		"sysmon":  false,
+	}
+	mod := New(Deps{
+		ConfigDir:       dir,
+		Terms:           terminal.NewManager(noopEmit{}),
+		Devices:         device.NewRegistry(noopEmit{}),
+		Emit:            noopEmit{},
+		IsModuleEnabled: func(id string) bool { return enabled[id] },
+	})
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	mod.mu.Lock()
+	mod.settings.Port = port
+	mod.mu.Unlock()
+	if err := mod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mod.Stop() })
+	st := mod.Status()
+	url := "http://" + st.ListenAddr + "/mcp"
+
+	toolsResp := rpcCall(t, url, st.Token, "tools/list", map[string]any{})
+	if toolsResp.Error != nil {
+		t.Fatalf("tools/list error: %+v", toolsResp.Error)
+	}
+	tools := toolsResp.Result.(map[string]any)["tools"].([]any)
+	if len(tools) != 8 {
+		t.Fatalf("expected 8 core tools when sshfwd/scripts/sysmon disabled, got %d", len(tools))
+	}
+	coreSet := make(map[string]bool, len(tools))
+	for _, raw := range tools {
+		coreSet[raw.(map[string]any)["name"].(string)] = true
+	}
+	for _, adv := range []string{"ssh_forward", "script", "sysmon_sample"} {
+		if coreSet[adv] {
+			t.Errorf("expected disabled module tool %q to be absent from tools/list", adv)
+		}
+	}
+
+	// Enable sshfwd and scripts dynamically -> 10 tools.
+	enabled["sshfwd"] = true
+	enabled["scripts"] = true
+	toolsResp = rpcCall(t, url, st.Token, "tools/list", map[string]any{})
+	tools = toolsResp.Result.(map[string]any)["tools"].([]any)
+	if len(tools) != 10 {
+		t.Fatalf("expected 10 tools after enabling sshfwd and scripts, got %d", len(tools))
+	}
+}
+
+func TestPolicyPerAction(t *testing.T) {
+	if isMutatingTool("fs_op", map[string]any{"action": "list"}) {
+		t.Error("expected fs_op(list) to be non-mutating")
+	}
+	if isMutatingTool("fs_op", map[string]any{"action": "read"}) {
+		t.Error("expected fs_op(read) to be non-mutating")
+	}
+	if !isMutatingTool("fs_op", map[string]any{"action": "write"}) {
+		t.Error("expected fs_op(write) to be mutating")
+	}
+	if !isMutatingTool("fs_op", map[string]any{"action": "remove"}) {
+		t.Error("expected fs_op(remove) to be mutating")
+	}
+	if isMutatingTool("ssh_forward", map[string]any{"action": "list"}) {
+		t.Error("expected ssh_forward(list) to be non-mutating")
+	}
+	if !isMutatingTool("ssh_forward", map[string]any{"action": "add"}) {
+		t.Error("expected ssh_forward(add) to be mutating")
+	}
+	if isMutatingTool("script", map[string]any{"action": "list"}) {
+		t.Error("expected script(list) to be non-mutating")
+	}
+	if !isMutatingTool("script", map[string]any{"action": "run"}) {
+		t.Error("expected script(run) to be mutating")
+	}
+
+	if sens, _ := classifySensitive("fs_op", map[string]any{"action": "remove", "path": "/tmp/a"}, "", nil); !sens {
+		t.Error("expected fs_op(remove) to be sensitive")
+	}
+	if sens, _ := classifySensitive("send_input", map[string]any{"hex": "AA 55 01"}, "", nil); !sens {
+		t.Error("expected send_input(hex) to be sensitive")
+	}
+	if sens, _ := classifySensitive("fs_transfer", map[string]any{"direction": "upload", "remotePath": "/etc/hosts"}, "", nil); !sens {
+		t.Error("expected fs_transfer(upload, /etc/hosts) to be sensitive")
+	}
+	if sens, _ := classifySensitive("fs_transfer", map[string]any{"direction": "download", "remotePath": "/etc/hosts"}, "", nil); sens {
+		t.Error("expected fs_transfer(download, /etc/hosts) not to be sensitive")
 	}
 }
 
@@ -318,13 +430,13 @@ func TestCursorRaceFreeWaitAndIncrementalRead(t *testing.T) {
 	_, _ = io.WriteString(peer, "result-a\r\nMARK_1\r\n")
 	time.Sleep(25 * time.Millisecond)
 
-	// 2. wait_for_output with sinceCursor matches immediately.
+	// 2. read_output with waitPattern and sinceCursor matches immediately.
 	waitResp := rpcCall(t, url, token, "tools/call", map[string]any{
-		"name":      "wait_for_output",
-		"arguments": map[string]any{"sessionId": info.ID, "pattern": "MARK_1", "sinceCursor": cursor, "timeoutMs": 1000},
+		"name":      "read_output",
+		"arguments": map[string]any{"sessionId": info.ID, "waitPattern": "MARK_1", "sinceCursor": cursor, "timeoutMs": 1000},
 	})
 	if waitResp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("expected wait_for_output(sinceCursor) to succeed: %+v", waitResp.Result)
+		t.Fatalf("expected read_output(waitPattern, sinceCursor) to succeed: %+v", waitResp.Result)
 	}
 
 	// 3. read_output with sinceCursor returns only new lines (no history-line).
@@ -371,11 +483,11 @@ func TestListSessionsEnhanced(t *testing.T) {
 	time.Sleep(25 * time.Millisecond)
 
 	resp := rpcCall(t, url, token, "tools/call", map[string]any{
-		"name":      "list_sessions",
-		"arguments": map[string]any{},
+		"name":      "discover",
+		"arguments": map[string]any{"scope": "sessions"},
 	})
 	if resp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("list_sessions failed: %+v", resp.Result)
+		t.Fatalf("discover(sessions) failed: %+v", resp.Result)
 	}
 	text := resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
 	var out struct {
@@ -405,16 +517,16 @@ func TestLocalExecAndApproval(t *testing.T) {
 		okCmd = "Write-Output hello-local"
 	}
 	resp := rpcCall(t, url, token, "tools/call", map[string]any{
-		"name":      "local_exec",
-		"arguments": map[string]any{"command": okCmd},
+		"name":      "exec",
+		"arguments": map[string]any{"target": "local", "command": okCmd},
 	})
 	if resp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("local_exec failed: %+v", resp.Result)
+		t.Fatalf("exec(local) failed: %+v", resp.Result)
 	}
 	var out map[string]any
 	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
 	if out["exitCode"].(float64) != 0 || !strings.Contains(out["stdout"].(string), "hello-local") {
-		t.Fatalf("unexpected local_exec output: %+v", out)
+		t.Fatalf("unexpected exec(local) output: %+v", out)
 	}
 
 	// 1b. UTF-8 output (Traditional Chinese) intact without mojibake
@@ -423,11 +535,11 @@ func TestLocalExecAndApproval(t *testing.T) {
 		utf8Cmd = "Write-Output '測試UTF8'"
 	}
 	resp = rpcCall(t, url, token, "tools/call", map[string]any{
-		"name":      "local_exec",
-		"arguments": map[string]any{"command": utf8Cmd},
+		"name":      "exec",
+		"arguments": map[string]any{"target": "local", "command": utf8Cmd},
 	})
 	if resp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("local_exec utf8 failed: %+v", resp.Result)
+		t.Fatalf("exec(local) utf8 failed: %+v", resp.Result)
 	}
 	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
 	if out["exitCode"].(float64) != 0 || !strings.Contains(out["stdout"].(string), "測試UTF8") {
@@ -437,8 +549,8 @@ func TestLocalExecAndApproval(t *testing.T) {
 	// 2. Non-zero exitCode
 	failCmd := "exit 7"
 	resp = rpcCall(t, url, token, "tools/call", map[string]any{
-		"name":      "local_exec",
-		"arguments": map[string]any{"command": failCmd},
+		"name":      "exec",
+		"arguments": map[string]any{"target": "local", "command": failCmd},
 	})
 	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
 	if out["exitCode"].(float64) != 7 {
@@ -451,8 +563,8 @@ func TestLocalExecAndApproval(t *testing.T) {
 		sleepCmd = "Start-Sleep -Seconds 5"
 	}
 	resp = rpcCall(t, url, token, "tools/call", map[string]any{
-		"name":      "local_exec",
-		"arguments": map[string]any{"command": sleepCmd, "timeoutMs": 150},
+		"name":      "exec",
+		"arguments": map[string]any{"target": "local", "command": sleepCmd, "timeoutMs": 150},
 	})
 	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
 	if out["timedOut"] != true || out["exitCode"].(float64) != -1 {
@@ -463,8 +575,8 @@ func TestLocalExecAndApproval(t *testing.T) {
 	resCh := make(chan rpcResponse, 1)
 	go func() {
 		resCh <- rpcCall(t, url, token, "tools/call", map[string]any{
-			"name":      "local_exec",
-			"arguments": map[string]any{"command": "rm -rf /tmp/nonexistent-test"},
+			"name":      "exec",
+			"arguments": map[string]any{"target": "local", "command": "rm -rf /tmp/nonexistent-test"},
 		})
 	}()
 	var pendingID string
@@ -478,7 +590,7 @@ func TestLocalExecAndApproval(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	if pendingID == "" {
-		t.Fatalf("expected local_exec sensitive command to pause for approval")
+		t.Fatalf("expected exec(local) sensitive command to pause for approval")
 	}
 	_ = mod.ResolveApproval(pendingID, DecisionDeny, "test deny")
 	denyResp := <-resCh
@@ -553,23 +665,23 @@ func TestSSHExecWithTestSSHD(t *testing.T) {
 
 	// 1. Success exec
 	resp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
-		"name":      "ssh_exec",
-		"arguments": map[string]any{"sessionId": res.Session.ID, "command": "uname -a"},
+		"name":      "exec",
+		"arguments": map[string]any{"target": res.Session.ID, "command": "uname -a"},
 	})
 	var out map[string]any
 	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
 	if out["exitCode"].(float64) != 0 || out["stdout"].(string) != "ran:uname -a\n" {
-		t.Fatalf("unexpected ssh_exec ok result: %+v", out)
+		t.Fatalf("unexpected exec(ssh) ok result: %+v", out)
 	}
 
 	// 2. Non-zero exitCode + stderr
 	resp = rpcCall(t, url, st.Token, "tools/call", map[string]any{
-		"name":      "ssh_exec",
-		"arguments": map[string]any{"sessionId": res.Session.ID, "command": "fail"},
+		"name":      "exec",
+		"arguments": map[string]any{"target": res.Session.ID, "command": "fail"},
 	})
 	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
 	if out["exitCode"].(float64) != 42 || out["stderr"].(string) != "boom\n" {
-		t.Fatalf("unexpected ssh_exec fail result: %+v", out)
+		t.Fatalf("unexpected exec(ssh) fail result: %+v", out)
 	}
 
 	// 3. Check activity log records exit code detail
@@ -580,16 +692,16 @@ func TestSSHExecWithTestSSHD(t *testing.T) {
 }
 
 func TestADBExecUnavailableAndSensitive(t *testing.T) {
-	if sens, _ := classifySensitive("adb_exec", "sudo reboot", "", nil); !sens {
-		t.Fatal("expected adb_exec 'sudo reboot' to be classified sensitive")
+	if sens, _ := classifySensitive("exec", map[string]any{"target": "adb:emu-5554"}, "sudo reboot", nil); !sens {
+		t.Fatal("expected exec(adb) 'sudo reboot' to be classified sensitive")
 	}
-	if !isMutatingTool("ssh_exec") || !isMutatingTool("adb_exec") || !isMutatingTool("local_exec") {
-		t.Fatal("expected *_exec tools to be mutating")
+	if !isMutatingTool("exec", map[string]any{"target": "local"}) {
+		t.Fatal("expected exec to be mutating")
 	}
 	_, _, url, token := startTestMCP(t)
 	resp := rpcCall(t, url, token, "tools/call", map[string]any{
-		"name":      "adb_exec",
-		"arguments": map[string]any{"serial": "emu-5554", "command": "getprop ro.build.version.release"},
+		"name":      "exec",
+		"arguments": map[string]any{"target": "adb:emu-5554", "command": "getprop ro.build.version.release"},
 	})
 	if resp.Result.(map[string]any)["isError"] != true {
 		t.Fatalf("expected error when ADB module is unavailable, got %+v", resp.Result)
@@ -675,17 +787,17 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 	st := mod.Status()
 	url := "http://" + st.ListenAddr + "/mcp"
 
-	// 1. Run local_exec with both stdout and stderr.
+	// 1. Run exec(local) with both stdout and stderr.
 	localCmd := "echo local-out-1; echo local-err-1 >&2"
 	if runtime.GOOS == "windows" {
 		localCmd = "[Console]::Out.WriteLine('local-out-1'); [Console]::Error.WriteLine('local-err-1')"
 	}
 	resp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
-		"name":      "local_exec",
-		"arguments": map[string]any{"command": localCmd},
+		"name":      "exec",
+		"arguments": map[string]any{"target": "local", "command": localCmd},
 	})
 	if resp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("local_exec failed: %+v", resp.Result)
+		t.Fatalf("exec(local) failed: %+v", resp.Result)
 	}
 
 	// Find the created local exec display session and verify ActivityEntry.SessionID.
@@ -697,7 +809,7 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 		}
 	}
 	if localDispID == "" {
-		t.Fatalf("expected a kind=='exec' display session for local_exec; sessions=%+v", terms.List())
+		t.Fatalf("expected a kind=='exec' display session for exec(local); sessions=%+v", terms.List())
 	}
 	if act := mod.Activity(); len(act.Entries) == 0 || act.Entries[0].SessionID != localDispID {
 		t.Fatalf("expected latest ActivityEntry.SessionID == %q, got %+v", localDispID, act.Entries)
@@ -712,13 +824,13 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 		t.Fatalf("local display TailLines missing command prompt:\n%s", localTail)
 	}
 
-	// 2. Run ssh_exec and verify its exec display session output.
+	// 2. Run exec(ssh) and verify its exec display session output.
 	resp = rpcCall(t, url, st.Token, "tools/call", map[string]any{
-		"name":      "ssh_exec",
-		"arguments": map[string]any{"sessionId": res.Session.ID, "command": "check-health"},
+		"name":      "exec",
+		"arguments": map[string]any{"target": res.Session.ID, "command": "check-health"},
 	})
 	if resp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("ssh_exec failed: %+v", resp.Result)
+		t.Fatalf("exec(ssh) failed: %+v", resp.Result)
 	}
 	var sshDispID string
 	for _, s := range terms.List() {
@@ -728,7 +840,7 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 		}
 	}
 	if sshDispID == "" {
-		t.Fatalf("expected a kind=='exec' display session for ssh_exec; sessions=%+v", terms.List())
+		t.Fatalf("expected a kind=='exec' display session for exec(ssh); sessions=%+v", terms.List())
 	}
 	sshTail := waitForTailLines(t, terms, sshDispID, "✓ exit 0")
 	for _, want := range []string{"check-health", "ssh-out-ok", "ssh-err-warn", "✓ exit 0"} {
@@ -737,10 +849,10 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 		}
 	}
 
-	// 3. list_sessions must exclude kind == "exec" read-only display tabs.
+	// 3. discover(sessions) must exclude kind == "exec" read-only display tabs.
 	listResp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
-		"name":      "list_sessions",
-		"arguments": map[string]any{},
+		"name":      "discover",
+		"arguments": map[string]any{"scope": "sessions"},
 	})
 	listText := listResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
 	var listOut struct {
@@ -750,10 +862,10 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(listOut.Sessions) != 1 || listOut.Sessions[0]["id"] != res.Session.ID {
-		t.Fatalf("expected list_sessions to return only SSH session %q (excluding exec tabs), got %+v", res.Session.ID, listOut.Sessions)
+		t.Fatalf("expected discover(sessions) to return only SSH session %q (excluding exec tabs), got %+v", res.Session.ID, listOut.Sessions)
 	}
 
-	// 4. Closing the display tab and calling local_exec again recreates a fresh display session.
+	// 4. Closing the display tab and calling exec(local) again recreates a fresh display session.
 	if err := terms.Close(localDispID); err != nil {
 		t.Fatalf("closing local display tab failed: %v", err)
 	}
@@ -773,11 +885,11 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 		reCmd = "[Console]::Out.WriteLine('recreated-ok')"
 	}
 	resp = rpcCall(t, url, st.Token, "tools/call", map[string]any{
-		"name":      "local_exec",
-		"arguments": map[string]any{"command": reCmd},
+		"name":      "exec",
+		"arguments": map[string]any{"target": "local", "command": reCmd},
 	})
 	if resp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("second local_exec failed: %+v", resp.Result)
+		t.Fatalf("second exec(local) failed: %+v", resp.Result)
 	}
 	var newLocalDispID string
 	for _, s := range terms.List() {
@@ -884,8 +996,8 @@ func TestStdioBridgeExitsWhenServerStops(t *testing.T) {
 }
 
 func TestFSUploadAndDownload(t *testing.T) {
-	if sens, _ := classifySensitive("fs_upload", "", "/etc/hosts", nil); !sens {
-		t.Fatal("expected fs_upload to /etc/hosts to be classified sensitive")
+	if sens, _ := classifySensitive("fs_transfer", map[string]any{"direction": "upload", "remotePath": "/etc/hosts"}, "", nil); !sens {
+		t.Fatal("expected fs_transfer(upload) to /etc/hosts to be classified sensitive")
 	}
 
 	remoteRoot := t.TempDir()
@@ -964,15 +1076,16 @@ func TestFSUploadAndDownload(t *testing.T) {
 
 	// Upload local binary file to remote SFTP root (named destination).
 	upResp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
-		"name": "fs_upload",
+		"name": "fs_transfer",
 		"arguments": map[string]any{
 			"fsId":       res.Session.ID,
+			"direction":  "upload",
 			"localPath":  srcFile,
 			"remotePath": "uploaded.png",
 		},
 	})
 	if upResp.Error != nil || upResp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("fs_upload failed: %+v", upResp)
+		t.Fatalf("fs_transfer(upload) failed: %+v", upResp)
 	}
 	gotRemote, err := os.ReadFile(filepath.Join(remoteRoot, "uploaded.png"))
 	if err != nil {
@@ -985,15 +1098,16 @@ func TestFSUploadAndDownload(t *testing.T) {
 	// Download remote file back to a fresh local directory.
 	localDstDir := filepath.Join(t.TempDir(), "downloads")
 	dlResp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
-		"name": "fs_download",
+		"name": "fs_transfer",
 		"arguments": map[string]any{
 			"fsId":       res.Session.ID,
+			"direction":  "download",
 			"remotePath": "uploaded.png",
-			"localDir":   localDstDir,
+			"localPath":  localDstDir,
 		},
 	})
 	if dlResp.Error != nil || dlResp.Result.(map[string]any)["isError"] == true {
-		t.Fatalf("fs_download failed: %+v", dlResp)
+		t.Fatalf("fs_transfer(download) failed: %+v", dlResp)
 	}
 	gotLocal, err := os.ReadFile(filepath.Join(localDstDir, "uploaded.png"))
 	if err != nil {

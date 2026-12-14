@@ -95,23 +95,24 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
 	a.sessionlog = sessionlog.New(terms, emit)
 	a.scripts = scripts.New(filepath.Join(store.Dir(), "scripts"), terms, emit)
+	a.modules = module.NewManager(store)
 	a.mcp = mcp.New(mcp.Deps{
-		ConfigDir: store.Dir(),
-		Store:     store,
-		Terms:     terms,
-		Devices:   devices,
-		Local:     a.local,
-		SSH:       a.ssh,
-		SSHFwd:    a.sshfwd,
-		SysMon:    a.sysmon,
-		SFTP:      a.sftp,
-		Serial:    a.serial,
-		ADB:       a.adb,
-		Scripts:   a.scripts,
-		Emit:      emit,
+		ConfigDir:       store.Dir(),
+		Store:           store,
+		Terms:           terms,
+		Devices:         devices,
+		Local:           a.local,
+		SSH:             a.ssh,
+		SSHFwd:          a.sshfwd,
+		SysMon:          a.sysmon,
+		SFTP:            a.sftp,
+		Serial:          a.serial,
+		ADB:             a.adb,
+		Scripts:         a.scripts,
+		Emit:            emit,
+		IsModuleEnabled: a.modules.Enabled,
 	})
 	a.backup = backup.New(store, a.history)
-	a.modules = module.NewManager(store)
 	a.modules.Register(a.local, a.ssh, a.sshfwd, a.sysmon, a.sftp, a.serial, a.adb, a.history, a.sessionlog, a.scripts, a.mcp, a.plugins)
 	return a
 }
@@ -591,6 +592,7 @@ func (a *App) SetModuleEnabled(id string, on bool) ([]module.Info, error) {
 	if err := a.modules.SetEnabled(id, on); err != nil {
 		return nil, err
 	}
+	a.mcp.NotifyToolsChanged()
 	return a.modules.List(), nil
 }
 
