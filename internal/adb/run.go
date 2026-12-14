@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 )
 
 // errNoShellV2 means the device is too old for the shell v2 protocol
@@ -109,6 +110,98 @@ func runLegacy(ctx context.Context, addr, serial, cmd string) error {
 		return fmt.Errorf("%s", firstLine(msg))
 	}
 	return nil
+}
+
+// ExecResult holds the captured outcome of a non-interactive ADB shell v2 command.
+type ExecResult struct {
+	Stdout          string `json:"stdout"`
+	Stderr          string `json:"stderr"`
+	ExitCode        int    `json:"exitCode"`
+	StdoutTruncated bool   `json:"stdoutTruncated"`
+	StderrTruncated bool   `json:"stderrTruncated"`
+	TimedOut        bool   `json:"timedOut"`
+	DurationMs      int64  `json:"durationMs"`
+}
+
+type limitedBuf struct {
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (b *limitedBuf) Write(p []byte) (int, error) {
+	if b.max <= 0 {
+		return b.buf.Write(p)
+	}
+	rem := b.max - b.buf.Len()
+	if rem <= 0 {
+		b.truncated = true
+		return len(p), nil
+	}
+	if len(p) > rem {
+		b.truncated = true
+		_, _ = b.buf.Write(p[:rem])
+		return len(p), nil
+	}
+	return b.buf.Write(p)
+}
+
+func execV2(ctx context.Context, addr, serial, cmd string, maxBytes int) (ExecResult, error) {
+	start := time.Now()
+	if maxBytes <= 0 {
+		maxBytes = 65536
+	}
+	c, err := dialDevice(ctx, addr, serial)
+	if err != nil {
+		return ExecResult{}, err
+	}
+	if err := c.call("shell,v2,raw:" + cmd); err != nil {
+		c.Close()
+		return ExecResult{}, errNoShellV2
+	}
+	defer c.Close()
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	defer stop()
+	_ = writePacket(c.Conn, idCloseStdin, nil)
+
+	stdout := &limitedBuf{max: maxBytes}
+	stderr := &limitedBuf{max: maxBytes}
+	res := ExecResult{ExitCode: -1}
+	for {
+		id, data, err := readPacket(c)
+		if err != nil {
+			res.Stdout = stdout.buf.String()
+			res.Stderr = stderr.buf.String()
+			res.StdoutTruncated = stdout.truncated
+			res.StderrTruncated = stderr.truncated
+			res.DurationMs = time.Since(start).Milliseconds()
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				res.TimedOut = true
+				return res, nil
+			}
+			if ctx.Err() != nil {
+				return res, ctx.Err()
+			}
+			return res, err
+		}
+		switch id {
+		case idStdout:
+			_, _ = stdout.Write(data)
+		case idStderr:
+			_, _ = stderr.Write(data)
+		case idExit:
+			res.ExitCode = 0
+			if len(data) > 0 {
+				res.ExitCode = int(data[0])
+			}
+			res.Stdout = stdout.buf.String()
+			res.Stderr = stderr.buf.String()
+			res.StdoutTruncated = stdout.truncated
+			res.StderrTruncated = stderr.truncated
+			res.DurationMs = time.Since(start).Milliseconds()
+			return res, nil
+		}
+	}
 }
 
 func firstLine(s string) string {

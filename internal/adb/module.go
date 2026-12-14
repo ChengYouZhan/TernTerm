@@ -68,3 +68,15 @@ func (m *Module) OpenShell(serial string, cols, rows int) (terminal.Info, error)
 	}
 	return m.terms.Attach(Kind, "adb "+serial, "adb:"+serial, sh), nil
 }
+
+// Exec runs a non-interactive shell command on the device via shell protocol v2,
+// returning separate stdout, stderr, and exit code without touching any PTY.
+func (m *Module) Exec(ctx context.Context, serial, cmd string, maxBytes int) (ExecResult, error) {
+	m.mu.Lock()
+	baseCtx := m.ctx
+	m.mu.Unlock()
+	if baseCtx == nil {
+		return ExecResult{}, errors.New("ADB module is disabled")
+	}
+	return execV2(ctx, m.addr, serial, cmd, maxBytes)
+}

@@ -7,13 +7,20 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
+	"ternterm/internal/config"
 	"ternterm/internal/device"
+	"ternterm/internal/sshterm"
 	"ternterm/internal/terminal"
+	"ternterm/internal/testsshd"
 )
 
 type noopEmit struct{}
@@ -388,5 +395,188 @@ func TestListSessionsEnhanced(t *testing.T) {
 	}
 	if !strings.Contains(s["currentLine"].(string), "cd project/elec_fish_bowl/") {
 		t.Fatalf("expected currentLine to show half-typed command, got %q", s["currentLine"])
+	}
+}
+
+func TestLocalExecAndApproval(t *testing.T) {
+	mod, _, url, token := startTestMCP(t)
+
+	// 1. Success (exitCode 0)
+	okCmd := "echo hello-local"
+	if runtime.GOOS == "windows" {
+		okCmd = "Write-Output hello-local"
+	}
+	resp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "local_exec",
+		"arguments": map[string]any{"command": okCmd},
+	})
+	if resp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("local_exec failed: %+v", resp.Result)
+	}
+	var out map[string]any
+	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
+	if out["exitCode"].(float64) != 0 || !strings.Contains(out["stdout"].(string), "hello-local") {
+		t.Fatalf("unexpected local_exec output: %+v", out)
+	}
+
+	// 2. Non-zero exitCode
+	failCmd := "exit 7"
+	resp = rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "local_exec",
+		"arguments": map[string]any{"command": failCmd},
+	})
+	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
+	if out["exitCode"].(float64) != 7 {
+		t.Fatalf("expected exitCode 7, got %+v", out)
+	}
+
+	// 3. Timeout
+	sleepCmd := "sleep 5"
+	if runtime.GOOS == "windows" {
+		sleepCmd = "Start-Sleep -Seconds 5"
+	}
+	resp = rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "local_exec",
+		"arguments": map[string]any{"command": sleepCmd, "timeoutMs": 150},
+	})
+	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
+	if out["timedOut"] != true || out["exitCode"].(float64) != -1 {
+		t.Fatalf("expected timeout, got %+v", out)
+	}
+
+	// 4. Sensitive command requires approval in semi-auto mode
+	resCh := make(chan rpcResponse, 1)
+	go func() {
+		resCh <- rpcCall(t, url, token, "tools/call", map[string]any{
+			"name":      "local_exec",
+			"arguments": map[string]any{"command": "rm -rf /tmp/nonexistent-test"},
+		})
+	}()
+	var pendingID string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		act := mod.Activity()
+		if len(act.Pending) == 1 {
+			pendingID = act.Pending[0].ID
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if pendingID == "" {
+		t.Fatalf("expected local_exec sensitive command to pause for approval")
+	}
+	_ = mod.ResolveApproval(pendingID, DecisionDeny, "test deny")
+	denyResp := <-resCh
+	if denyResp.Result.(map[string]any)["isError"] != true {
+		t.Fatalf("expected denied error, got %+v", denyResp.Result)
+	}
+}
+
+func TestSSHExecWithTestSSHD(t *testing.T) {
+	srv, err := testsshd.Start(testsshd.Config{
+		User:     "dev",
+		Password: "dev",
+		Exec: func(cmd string, _ io.Reader, stdout, stderr io.Writer) int {
+			if cmd == "fail" {
+				_, _ = io.WriteString(stderr, "boom\n")
+				return 42
+			}
+			_, _ = io.WriteString(stdout, "ran:"+cmd+"\n")
+			return 0
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+
+	dir := t.TempDir()
+	store, err := config.OpenPath(filepath.Join(dir, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := terminal.NewManager(noopEmit{})
+	sshMod := sshterm.New(terms, store, nil)
+	if err := sshMod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer sshMod.Stop()
+
+	res, err := sshMod.Connect(sshterm.Options{
+		Host:          "127.0.0.1",
+		Port:          srv.Port(),
+		User:          "dev",
+		Auth:          "password",
+		Password:      "dev",
+		AcceptHostKey: ssh.FingerprintSHA256(srv.HostKey),
+		Cols:          80,
+		Rows:          24,
+	})
+	if err != nil || res.Session == nil {
+		t.Fatalf("ssh connect failed: res=%+v err=%v", res, err)
+	}
+	defer terms.Close(res.Session.ID)
+
+	mod := New(Deps{
+		ConfigDir: dir,
+		Terms:     terms,
+		SSH:       sshMod,
+		Emit:      noopEmit{},
+	})
+	ln, _ := net.Listen("tcp", "127.0.0.1:0")
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	mod.mu.Lock()
+	mod.settings.Port = port
+	mod.mu.Unlock()
+	if err := mod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer mod.Stop()
+	st := mod.Status()
+	url := "http://" + st.ListenAddr + "/mcp"
+
+	// 1. Success exec
+	resp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
+		"name":      "ssh_exec",
+		"arguments": map[string]any{"sessionId": res.Session.ID, "command": "uname -a"},
+	})
+	var out map[string]any
+	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
+	if out["exitCode"].(float64) != 0 || out["stdout"].(string) != "ran:uname -a\n" {
+		t.Fatalf("unexpected ssh_exec ok result: %+v", out)
+	}
+
+	// 2. Non-zero exitCode + stderr
+	resp = rpcCall(t, url, st.Token, "tools/call", map[string]any{
+		"name":      "ssh_exec",
+		"arguments": map[string]any{"sessionId": res.Session.ID, "command": "fail"},
+	})
+	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
+	if out["exitCode"].(float64) != 42 || out["stderr"].(string) != "boom\n" {
+		t.Fatalf("unexpected ssh_exec fail result: %+v", out)
+	}
+
+	// 3. Check activity log records exit code detail
+	act := mod.Activity()
+	if len(act.Entries) == 0 || act.Entries[0].Detail != "exit=42" {
+		t.Fatalf("expected activity detail exit=42, got %+v", act.Entries)
+	}
+}
+
+func TestADBExecUnavailableAndSensitive(t *testing.T) {
+	if sens, _ := classifySensitive("adb_exec", "sudo reboot", "", nil); !sens {
+		t.Fatal("expected adb_exec 'sudo reboot' to be classified sensitive")
+	}
+	if !isMutatingTool("ssh_exec") || !isMutatingTool("adb_exec") || !isMutatingTool("local_exec") {
+		t.Fatal("expected *_exec tools to be mutating")
+	}
+	_, _, url, token := startTestMCP(t)
+	resp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "adb_exec",
+		"arguments": map[string]any{"serial": "emu-5554", "command": "getprop ro.build.version.release"},
+	})
+	if resp.Result.(map[string]any)["isError"] != true {
+		t.Fatalf("expected error when ADB module is unavailable, got %+v", resp.Result)
 	}
 }

@@ -17,11 +17,15 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"ternterm/internal/adb"
 	"ternterm/internal/config"
@@ -706,7 +710,13 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 			m.activity.touchSession(info.ID, info.Kind, info.Title, info.Machine, agentName, false, cmd)
 		}
 	}
-	m.activity.updateEntry(entryID, "ok", "", "")
+	detail := ""
+	if resMap, ok := res.(map[string]any); ok {
+		if code, ok := resMap["exitCode"]; ok {
+			detail = fmt.Sprintf("exit=%v", code)
+		}
+	}
+	m.activity.updateEntry(entryID, "ok", detail, "")
 	m.emitActivity()
 	m.emitStatus()
 
@@ -957,6 +967,15 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		}
 		return res, nil
 
+	case "ssh_exec":
+		return m.execSSH(ctx, strArg(args, "sessionId"), strArg(args, "command"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536))
+
+	case "adb_exec":
+		return m.execADB(ctx, strArg(args, "serial"), strArg(args, "command"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536))
+
+	case "local_exec":
+		return m.execLocal(ctx, strArg(args, "command"), strArg(args, "cwd"), intArg(args, "timeoutMs", 30000), intArg(args, "maxBytes", 65536))
+
 	case "fs_list":
 		return m.execFSList(strArg(args, "fsId"), strArg(args, "dir"))
 
@@ -1045,6 +1064,198 @@ func (m *Module) announceOpened(info terminal.Info, fsID, deviceID, agentName st
 			AgentName: agentName,
 		})
 	}
+}
+
+func clampExecLimits(timeoutMs, maxBytes int) (time.Duration, int) {
+	if timeoutMs <= 0 {
+		timeoutMs = 30000
+	}
+	if timeoutMs > 300000 {
+		timeoutMs = 300000
+	}
+	if maxBytes <= 0 {
+		maxBytes = 65536
+	}
+	if maxBytes > 1024*1024 {
+		maxBytes = 1024 * 1024
+	}
+	return time.Duration(timeoutMs) * time.Millisecond, maxBytes
+}
+
+type cappedBuffer struct {
+	mu        sync.Mutex
+	buf       bytes.Buffer
+	max       int
+	truncated bool
+}
+
+func (c *cappedBuffer) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	rem := c.max - c.buf.Len()
+	if rem <= 0 {
+		c.truncated = true
+		return len(p), nil
+	}
+	if len(p) > rem {
+		c.truncated = true
+		_, _ = c.buf.Write(p[:rem])
+		return len(p), nil
+	}
+	return c.buf.Write(p)
+}
+
+func (c *cappedBuffer) result() (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.buf.String(), c.truncated
+}
+
+func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, maxBytes int) (any, error) {
+	if m.deps.SSH == nil {
+		return nil, errors.New("SSH module unavailable")
+	}
+	if sid == "" {
+		return nil, errors.New("sessionId is required")
+	}
+	if command == "" {
+		return nil, errors.New("command is required")
+	}
+	client, err := m.deps.SSH.Client(sid)
+	if err != nil {
+		return nil, err
+	}
+	timeout, maxB := clampExecLimits(timeoutMs, maxBytes)
+	execCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	start := time.Now()
+	sess, err := client.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	defer sess.Close()
+
+	stdout := &cappedBuffer{max: maxB}
+	stderr := &cappedBuffer{max: maxB}
+	sess.Stdout = stdout
+	sess.Stderr = stderr
+
+	stop := context.AfterFunc(execCtx, func() {
+		_ = sess.Signal(ssh.SIGKILL)
+		_ = sess.Close()
+	})
+	defer stop()
+
+	runErr := sess.Run(command)
+	exitCode := 0
+	timedOut := false
+	if runErr != nil {
+		if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+			timedOut = true
+			exitCode = -1
+		} else if ee, ok := runErr.(*ssh.ExitError); ok {
+			exitCode = ee.ExitStatus()
+		} else if execCtx.Err() != nil {
+			return nil, execCtx.Err()
+		} else {
+			return nil, runErr
+		}
+	}
+	outStr, outTrunc := stdout.result()
+	errStr, errTrunc := stderr.result()
+	return map[string]any{
+		"target":          sid,
+		"exitCode":        exitCode,
+		"stdout":          outStr,
+		"stderr":          errStr,
+		"stdoutTruncated": outTrunc,
+		"stderrTruncated": errTrunc,
+		"timedOut":        timedOut,
+		"durationMs":      time.Since(start).Milliseconds(),
+	}, nil
+}
+
+func (m *Module) execADB(ctx context.Context, serial, command string, timeoutMs, maxBytes int) (any, error) {
+	if m.deps.ADB == nil {
+		return nil, errors.New("ADB module unavailable")
+	}
+	if serial == "" {
+		return nil, errors.New("serial is required")
+	}
+	if command == "" {
+		return nil, errors.New("command is required")
+	}
+	timeout, maxB := clampExecLimits(timeoutMs, maxBytes)
+	execCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	res, err := m.deps.ADB.Exec(execCtx, serial, command, maxB)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"target":          "adb:" + serial,
+		"exitCode":        res.ExitCode,
+		"stdout":          res.Stdout,
+		"stderr":          res.Stderr,
+		"stdoutTruncated": res.StdoutTruncated,
+		"stderrTruncated": res.StderrTruncated,
+		"timedOut":        res.TimedOut,
+		"durationMs":      res.DurationMs,
+	}, nil
+}
+
+func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, maxBytes int) (any, error) {
+	if command == "" {
+		return nil, errors.New("command is required")
+	}
+	timeout, maxB := clampExecLimits(timeoutMs, maxBytes)
+	execCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	start := time.Now()
+	var cmd *exec.Cmd
+	if runtime.GOOS == "windows" {
+		cmd = exec.CommandContext(execCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", command)
+	} else {
+		cmd = exec.CommandContext(execCtx, "sh", "-c", command)
+	}
+	if cwd != "" {
+		cmd.Dir = cwd
+	}
+	stdout := &cappedBuffer{max: maxB}
+	stderr := &cappedBuffer{max: maxB}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+
+	runErr := cmd.Run()
+	exitCode := 0
+	timedOut := false
+	if runErr != nil {
+		if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
+			timedOut = true
+			exitCode = -1
+		} else if ee, ok := runErr.(*exec.ExitError); ok {
+			exitCode = ee.ExitCode()
+		} else if execCtx.Err() != nil {
+			return nil, execCtx.Err()
+		} else {
+			return nil, runErr
+		}
+	}
+	outStr, outTrunc := stdout.result()
+	errStr, errTrunc := stderr.result()
+	return map[string]any{
+		"target":          "local",
+		"exitCode":        exitCode,
+		"stdout":          outStr,
+		"stderr":          errStr,
+		"stdoutTruncated": outTrunc,
+		"stderrTruncated": errTrunc,
+		"timedOut":        timedOut,
+		"durationMs":      time.Since(start).Milliseconds(),
+	}, nil
 }
 
 func (m *Module) execFSList(fsID, dir string) (any, error) {
@@ -1166,6 +1377,8 @@ func summarizeCommand(tool string, args map[string]any) string {
 	switch tool {
 	case "send_input":
 		return strings.TrimRight(strArg(args, "text"), "\r\n")
+	case "ssh_exec", "adb_exec", "local_exec":
+		return strings.TrimRight(strArg(args, "command"), "\r\n")
 	case "send_hex":
 		return "HEX: " + strArg(args, "hex")
 	case "connect_ssh":
@@ -1337,6 +1550,9 @@ func toolDefinitions() []map[string]any {
 		{"name": "send_hex", "description": "Send raw hex bytes (e.g. 'AA 55 01') to a terminal session (Serial binary protocols).", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "hex": s("Hex bytes")}, "sessionId", "hex")},
 		{"name": "read_output", "description": "Read cleaned output lines from a terminal session. Pass sinceCursor for incremental reads after a send_input cursor.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "sinceCursor": i("Optional cursor offset to read only new output after"), "lines": i("Max number of lines (default 50, max 500)"), "maxBytes": i("Max bytes to return (default 32768)")}, "sessionId")},
 		{"name": "wait_for_output", "description": "Wait until terminal output matches a substring or regex. Pass sinceCursor (from send_input) to scan buffered output first and avoid race conditions.", "inputSchema": obj(map[string]any{"sessionId": s("Terminal session ID"), "pattern": s("Substring or regex pattern"), "sinceCursor": i("Optional cursor offset to start scanning from"), "regex": b("Treat pattern as regex (default true)"), "timeoutMs": i("Timeout in ms (default 10000)")}, "sessionId", "pattern")},
+		{"name": "ssh_exec", "description": "Execute a non-interactive command over an open SSH session's exec channel (no PTY). Returns exact stdout, stderr, exitCode, and durationMs. Ideal for multi-line scripts and heredocs.", "inputSchema": obj(map[string]any{"sessionId": s("Open SSH session ID"), "command": s("Shell command to run"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "sessionId", "command")},
+		{"name": "adb_exec", "description": "Execute a non-interactive shell command on an Android device via ADB shell v2 (no PTY). Returns exact stdout, stderr, exitCode, and durationMs.", "inputSchema": obj(map[string]any{"serial": s("ADB device serial"), "command": s("Shell command to run"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "serial", "command")},
+		{"name": "local_exec", "description": "Execute a non-interactive command on the local machine (no PTY). Returns exact stdout, stderr, exitCode, and durationMs.", "inputSchema": obj(map[string]any{"command": s("Command to run (PowerShell on Windows, sh elsewhere)"), "cwd": s("Optional working directory"), "timeoutMs": i("Timeout in ms (default 30000, max 300000)"), "maxBytes": i("Max stdout/stderr bytes each (default 65536)")}, "command")},
 		{"name": "fs_list", "description": "List directory entries on local ('local'), SSH ('<sessionId>'), or ADB ('adb:<serial>').", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "dir": s("Directory path")}, "fsId", "dir")},
 		{"name": "fs_read_text", "description": "Read a text file from local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File path")}, "fsId", "path")},
 		{"name": "fs_write_text", "description": "Write a text file on local, SFTP, or ADB.", "inputSchema": obj(map[string]any{"fsId": s("Filesystem ID"), "path": s("File path"), "content": s("File contents")}, "fsId", "path", "content")},

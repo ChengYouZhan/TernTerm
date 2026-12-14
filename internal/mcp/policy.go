@@ -159,7 +159,7 @@ func classifySensitive(tool, command, targetPath string, customPatterns []string
 			}
 		}
 		return false, ""
-	case "send_input":
+	case "send_input", "ssh_exec", "adb_exec", "local_exec":
 		trimmed := strings.TrimSpace(command)
 		for _, re := range builtinSensitivePatterns {
 			if re.MatchString(trimmed) {
