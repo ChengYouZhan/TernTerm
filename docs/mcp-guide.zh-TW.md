@@ -42,7 +42,7 @@ Ternterm 內建標準 **Model Context Protocol (MCP)** 伺服器，讓外部 AI 
 
 | 模式 | 行為說明 |
 |---|---|
-| **半自動（預設）** | 查詢與一般指令自動執行；遇到**敏感指令**（如 `rm -rf`、`sudo`、`reboot`、`shutdown`、`dd`、`mkfs`、`fastboot`、`flash`、`kill -9`、原始 Hex 寫入、刪除檔案、修改系統目錄檔案）時暫停並於 UI 詢問你。 |
+| **半自動（預設）** | 唯讀查詢（`discover`、`read_output`、`sysmon_sample`、`fs_op` 的 `list`/`read`、`ssh_forward` 的 `list`、`script` 的 `list`）與一般指令自動執行；遇到**敏感動作**（如 `rm -rf`、`sudo`、`reboot`、`shutdown`、`dd`、`mkfs`、`fastboot`、`flash`、`kill -9`、`send_input` 傳送 `hex`、`fs_op` 執行 `remove`、透過 `fs_op` `write` 或 `fs_transfer` `upload` 寫入系統目錄）時暫停並於 UI 詢問你。 |
 | **手動** | 所有會改變狀態的操作（連線、送出指令、寫檔、跑腳本）都會先詢問確認。 |
 | **全自動** | 所有操作自動執行，不彈出詢問（仍會完整記錄，且可隨時按緊急暫停）。 |
 
@@ -60,9 +60,18 @@ Ternterm 內建標準 **Model Context Protocol (MCP)** 伺服器，讓外部 AI 
 - **Agent 已連線設備**：列出所有 Agent 連線或操作中的設備卡片、已執行指令數，點擊卡片立即跳轉到該分頁，或一鍵關閉連線。
 - **Agent 指令與操作紀錄**：即時更新的時間軸，清楚顯示每筆動作的時間、目標設備、輸入的完整指令與狀態，支援關鍵字篩選與清除。
 
-## 5. 可靠互動與非互動式執行
+## 5. 精簡 11 工具架構與可靠互動
 
-- **無競態游標（`cursor` / `sinceCursor`）**：`send_input` 會在寫入前擷取游標並回傳 `cursor`，可傳給 `wait_for_output` 或 `read_output` 的 `sinceCursor` 做零競態等待與增量讀取；也可以直接帶入 `waitPattern` 一次完成「送出 → 等待 → 回傳增量輸出」。
-- **多行輸入節流與 VT 清理**：`send_input` 會自動將多行內容分塊節流並正規化換行；`read_output` 採用有狀態的 `vtBuffer` 清理 ANSI/VT 控制碼（含冒號 256 色 SGR、Keypad 模式、`\r` 覆寫、`\b` 退格與 BEL）。
-- **Session 狀態增強**：`list_sessions` 除了基本識別資訊外，也會回報 `state`、`cols`/`rows`、`cursor`、`idleMs`、`altScreen`、`currentLine` 與 `promptHint`（如 `idle` / `busy` / `password_prompt` / `pager` / `alt_screen`）。
-- **非互動式執行工具**：`ssh_exec`、`adb_exec`、`local_exec` 不經過互動式 PTY，直接回傳分離的 `stdout`、`stderr`、`exitCode`、`timedOut` 與 `durationMs`，適合多行腳本、Heredoc 與需要精確 Exit Code 的自動化操作（同樣受安全審核與 GUI 審計紀錄控管）。
+Ternterm 提供 **8 個核心工具** 與 **3 個依模組啟用狀態動態顯示的進階工具**（切換模組時會透過 SSE 廣播 `notifications/tools/list_changed`）：
+
+- **核心工具（8 個）**：
+  - `discover`（`scope`：`all` | `sessions` | `profiles` | `devices`）— 探索已連線裝置、已儲存 SSH 設定檔（不回傳密碼）與開啟中的終端機 Session（含 `state`、`cols`/`rows`、`cursor`、`idleMs`、`altScreen`、`currentLine` 與 `promptHint`：`idle` / `busy` / `password_prompt` / `pager` / `alt_screen`）。
+  - `open_session`（`kind`：`local` | `ssh` | `serial` | `adb`）與 `close_session` — 開啟與關閉終端機分頁。
+  - `exec`（`target`：`"local"`、`"adb:<serial>"` 或 SSH `"<sessionId>"`）— 不經過互動式 PTY，直接回傳分離的 `stdout`、`stderr`、`exitCode`、`timedOut` 與 `durationMs`（同樣受安全審核控管，並即時串流到唯讀 `AI Exec` 分頁與審計紀錄）。
+  - `send_input` — 傳送自動分塊節流與正規化換行的 `text`（寫入前擷取並回傳 `cursor`，可帶入 `waitPattern` 一次完成送出與等待），或傳送原始 `hex` 位元組。
+  - `read_output` — 採用有狀態 `vtBuffer` 清理 ANSI/VT 控制碼，支援傳入 `sinceCursor` 增量讀取與 `waitPattern` 樣式等待。
+  - `fs_op`（`action`：`list` | `read` | `write` | `remove`）與 `fs_transfer`（`direction`：`upload` | `download`）— 支援 `local`、SFTP 與 ADB 的目錄/文字檔操作與即時進度檔案傳輸。
+- **模組閘控進階工具（3 個）**：
+  - `ssh_forward`（`action`：`list` | `add` | `remove`）— 於 `sshfwd` 模組啟用時提供。
+  - `script`（`action`：`list` | `run` | `stop`）— 於 `scripts` 模組啟用時提供。
+  - `sysmon_sample`（`sessionId`）— 於 `sysmon` 模組啟用時提供。

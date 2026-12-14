@@ -42,7 +42,7 @@ Choose your preferred control mode anytime in the **Agent** tab:
 
 | Mode | Behavior |
 |---|---|
-| **Semi-auto** *(Default)* | Read-only and normal operations run automatically. **Sensitive commands** (`rm -rf`, `sudo`, `reboot`, `shutdown`, `dd`, `mkfs`, `fastboot`, `flash`, `kill -9`, `send_hex`, file deletion, system path edits) pause and prompt you in the UI. |
+| **Semi-auto** *(Default)* | Read-only operations (`discover`, `read_output`, `sysmon_sample`, `fs_op` `list`/`read`, `ssh_forward` `list`, `script` `list`) and normal commands run automatically. **Sensitive actions** (`rm -rf`, `sudo`, `reboot`, `shutdown`, `dd`, `mkfs`, `fastboot`, `flash`, `kill -9`, `send_input` with `hex`, `fs_op` `remove`, writing/uploading to system paths via `fs_op` `write` or `fs_transfer` `upload`) pause and prompt you in the UI. |
 | **Manual** | Every state-changing operation (opening sessions, sending input, writing files, starting scripts) pauses for your decision. |
 | **Full-auto** | All operations run automatically without prompting. |
 
@@ -61,9 +61,18 @@ Click **Pause** at the top of the **Agent** tab at any time to immediately block
 - **Agent Connected Devices**: Lists every device/session the Agent opened or interacted with, command count, and quick click-to-focus or close buttons.
 - **Agent Command Log**: Real-time searchable audit timeline showing timestamp, target device, tool name, exact command sent, and status (`ok`, `denied`, `custom`, `error`).
 
-## 5. Reliable Terminal Interaction & Non-Interactive Execution
+## 5. Consolidated 11-Tool Schema & Reliable Interaction
 
-- **Race-free cursors (`cursor` / `sinceCursor`)**: `send_input` captures and returns a pre-write `cursor`. Pass it as `sinceCursor` to `wait_for_output` or `read_output` for race-free waiting and incremental reads, or pass `waitPattern` directly to `send_input` to send, wait, and capture new output in one call.
-- **Paced multi-line input & stateful VT cleaning**: Multi-line `send_input` payloads are normalized and chunk-paced automatically. `read_output` is backed by a stateful VT/ANSI cleaner handling colon-delimited SGR, keypad escapes, `\r` overwrites, `\b` backspaces, BEL, and split escape sequences.
-- **Enhanced `list_sessions`**: Reports `state`, `cols`/`rows`, `cursor`, `idleMs`, `altScreen`, `currentLine`, and `promptHint` (`idle` / `busy` / `password_prompt` / `pager` / `alt_screen`).
-- **Non-interactive exec tools**: `ssh_exec`, `adb_exec`, and `local_exec` bypass interactive PTYs and return separate `stdout`, `stderr`, `exitCode`, `timedOut`, and `durationMs` (still gated by the same security approval modes and logged in the Agent panel).
+Ternterm exposes **8 core tools** plus **3 module-gated advanced tools** (dynamically filtered by enabled modules, emitting `notifications/tools/list_changed` when modules are toggled):
+
+- **Core tools (8)**:
+  - `discover` (`scope`: `all` | `sessions` | `profiles` | `devices`) — inspects open sessions (including `state`, `cols`/`rows`, `cursor`, `idleMs`, `altScreen`, `currentLine`, and `promptHint`: `idle` / `busy` / `password_prompt` / `pager` / `alt_screen`), saved SSH profiles (never returns passwords), and connected Serial/ADB devices.
+  - `open_session` (`kind`: `local` | `ssh` | `serial` | `adb`) & `close_session` — open and close terminal tabs.
+  - `exec` (`target`: `"local"`, `"adb:<serial>"`, or SSH `"<sessionId>"`) — bypasses interactive PTYs and returns separate `stdout`, `stderr`, `exitCode`, `timedOut`, and `durationMs` (still gated by security approval modes and streamed live to an `AI Exec` tab).
+  - `send_input` — sends paced/newline-normalized `text` (returning a pre-write `cursor`, with optional one-call `waitPattern`) or raw `hex` bytes to a session.
+  - `read_output` — stateful VT/ANSI-cleaned output reader supporting `sinceCursor` incremental reads and `waitPattern` matching.
+  - `fs_op` (`action`: `list` | `read` | `write` | `remove`) & `fs_transfer` (`direction`: `upload` | `download`) — filesystem operations and live-progress file/folder transfers across `local`, SFTP, and ADB.
+- **Module-gated advanced tools (3)**:
+  - `ssh_forward` (`action`: `list` | `add` | `remove`) — available when `sshfwd` module is enabled.
+  - `script` (`action`: `list` | `run` | `stop`) — available when `scripts` module is enabled.
+  - `sysmon_sample` (`sessionId`) — available when `sysmon` module is enabled.

@@ -16,24 +16,27 @@ Every terminal you open appears live in the user's Ternterm GUI with an `AI` bad
 ## Standard Operating Procedure
 
 1. **Discover before acting**:
-   - Call `list_devices`, `list_ssh_profiles`, and `list_sessions` first.
+   - Call `discover` (`scope`: `"all"`, `"sessions"`, `"profiles"`, or `"devices"`) first.
    - Prefer reusing an already open session if it matches your target.
 2. **Connect cleanly**:
-   - Use `connect_ssh` with a saved `profileId` whenever possible — never ask the user to paste passwords into chat.
-   - If `connect_ssh` reports an untrusted SSH host key, ask the user to verify and trust it in Ternterm first.
-   - Use `open_serial(port, baud)` for serial ports and `open_adb_shell(serial)` for Android devices.
+   - Call `open_session` with `kind` (`"local"`, `"ssh"`, `"serial"`, or `"adb"`).
+   - For SSH, pass a saved `profileId` or profile name in `target` whenever possible — never ask the user to paste passwords into chat. If `open_session` reports an untrusted SSH host key, ask the user to verify and trust it in Ternterm first.
+   - For Serial, pass the port (e.g. `COM3` or `/dev/ttyUSB0`) in `target` and optional `baud` (default `115200`). For ADB, pass the device serial in `target`.
+   - Call `close_session(sessionId)` when finished with an interactive session.
 3. **Interact reliably with terminals**:
-   - For multi-line scripts, heredocs, or exact exit codes, prefer `ssh_exec`, `adb_exec`, or `local_exec` (no PTY interference).
-   - For interactive PTY sessions (including Serial), include `\r` or `\n` at the end of `send_input`. Multi-line input is automatically chunked and paced.
-   - `send_input` returns a pre-write `cursor`; pass it as `sinceCursor` to `wait_for_output` or `read_output` to avoid race conditions and read only new output (or pass `waitPattern` directly to `send_input` for one-call send + wait).
-   - On echoing PTYs, when using `waitPattern` or `wait_for_output`, prefer `regex: true` with line anchors (e.g. `^MARKER$`) to avoid matching the echoed command itself.
-   - Check `list_sessions` fields (`altScreen`, `currentLine`, `promptHint`) before typing into an existing session so you do not append onto a half-typed command or pager.
-   - Use `send_hex` only for binary serial protocols.
+   - For multi-line scripts, heredocs, or exact exit codes, prefer `exec` (`target`: `"local"`, `"adb:<serial>"`, or SSH `"<sessionId>"`) — no PTY interference.
+   - For interactive PTY sessions (including Serial), use `send_input`: pass `text` (include `\r` or `\n` at the end; multi-line input is automatically chunked and paced) or `hex` (raw binary bytes, e.g. `"AA 55 01"`, for binary serial protocols).
+   - `send_input` (for `text`) returns a pre-write `cursor`; pass it as `sinceCursor` to `read_output` to avoid race conditions and read only new output (or pass `waitPattern` directly to `send_input` for one-call send + wait, or to `read_output` to wait for matching output).
+   - On echoing PTYs, when using `waitPattern`, prefer `regex: true` with line anchors (e.g. `^MARKER$`) to avoid matching the echoed command itself.
+   - Check `discover(scope: "sessions")` fields (`altScreen`, `currentLine`, `promptHint`) before typing into an existing session so you do not append onto a half-typed command or pager.
 4. **Use specialized tools when appropriate**:
-   - Use `fs_list` / `fs_read_text` / `fs_write_text` / `fs_upload` / `fs_download` / `fs_remove` instead of `cat`/`echo` hacks when managing files (`fsId`: `"local"`, `"<sshSessionId>"`, or `"adb:<serial>"`). Prefer `fs_upload` when syncing local files, binaries, or folders instead of pasting full contents into `fs_write_text`.
-   - Use `sysmon_sample("local" | "<sshSessionId>")` for CPU, memory, disk, and temperature metrics.
-   - Use `ssh_forward_add` / `ssh_forward_list` / `ssh_forward_remove` for SSH port forwarding.
-   - Use `script_list` / `script_run` / `script_stop` to run deterministic user scripts for repetitive loops.
+   - Files (`fsId`: `"local"`, `"<sshSessionId>"`, or `"adb:<serial>"`):
+     - Use `fs_op` (`action`: `"list"` | `"read"` | `"write"` | `"remove"`) instead of `cat`/`echo` hacks.
+     - Use `fs_transfer` (`direction`: `"upload"` | `"download"`) when syncing local files, binaries, or folders with live progress instead of pasting large contents into `fs_op`.
+   - **Module-gated advanced tools** (exposed dynamically when their Ternterm module is enabled):
+     - `ssh_forward` (`action`: `"list"` | `"add"` | `"remove"`, `sshfwd` module) for SSH port forwarding.
+     - `script` (`action`: `"list"` | `"run"` | `"stop"`, `scripts` module) to run deterministic user automation scripts.
+     - `sysmon_sample` (`sessionId`: `"local"` or `"<sshSessionId>"`, `sysmon` module) for CPU, memory, disk, and temperature metrics.
 
 ## Respecting User Security Controls
 
