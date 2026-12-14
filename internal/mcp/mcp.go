@@ -1567,48 +1567,130 @@ func boolArg(args map[string]any, key string, def bool) bool {
 // running Ternterm instance's local MCP HTTP endpoint using settings from
 // <configDir>/mcp.json.
 func RunStdioBridge(configDir string, in io.Reader, out io.Writer) error {
-	s, err := loadOrInitSettings(filepath.Join(configDir, "mcp.json"))
+	settingsPath := filepath.Join(configDir, "mcp.json")
+	s, err := loadOrInitSettings(settingsPath)
 	if err != nil {
 		return err
 	}
-	endpoint := fmt.Sprintf("http://127.0.0.1:%d/mcp", s.Port)
+
+	watchCtx, cancelWatch := context.WithCancel(context.Background())
+	defer cancelWatch()
+
 	client := &http.Client{Timeout: 0} // tool calls may wait for user approval or expect
-	sc := bufio.NewScanner(in)
-	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 {
-			continue
-		}
-		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(line))
-		if err != nil {
-			continue
-		}
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Authorization", "Bearer "+s.Token)
-		resp, err := client.Do(req)
-		if err != nil {
-			// Return a clean JSON-RPC error so MCP clients know Ternterm MCP isn't enabled/running.
-			var orig rpcRequest
-			_ = json.Unmarshal(line, &orig)
-			if len(orig.ID) > 0 && string(orig.ID) != "null" {
-				errResp, _ := json.Marshal(rpcResponse{
-					JSONRPC: "2.0",
-					ID:      orig.ID,
-					Error:   &rpcError{Code: -32000, Message: "Cannot reach Ternterm MCP server (" + endpoint + "). Please open Ternterm and enable the MCP Server module."},
-				})
-				_, _ = out.Write(append(errResp, '\n'))
+	serverGone := make(chan struct{})
+
+	// Watch the running Ternterm MCP server via /sse so the stdio bridge exits
+	// automatically when the GUI (or MCP module) stops.
+	go func() {
+		cur := s
+		for {
+			if watchCtx.Err() != nil {
+				return
 			}
-			continue
+			cur = reloadBridgeSettings(settingsPath, cur)
+			sseURL := fmt.Sprintf("http://127.0.0.1:%d/sse", cur.Port)
+			req, reqErr := http.NewRequestWithContext(watchCtx, http.MethodGet, sseURL, nil)
+			if reqErr == nil {
+				req.Header.Set("Authorization", "Bearer "+cur.Token)
+				resp, doErr := client.Do(req)
+				if doErr == nil && resp.StatusCode == http.StatusOK {
+					_, _ = io.Copy(io.Discard, resp.Body)
+					_ = resp.Body.Close()
+					if watchCtx.Err() == nil {
+						close(serverGone)
+					}
+					return
+				}
+				if resp != nil {
+					_ = resp.Body.Close()
+				}
+			}
+			timer := time.NewTimer(1 * time.Second)
+			select {
+			case <-watchCtx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
 		}
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		body = bytes.TrimSpace(body)
-		if len(body) > 0 {
-			_, _ = out.Write(append(body, '\n'))
+	}()
+
+	linesCh := make(chan []byte)
+	scanDone := make(chan error, 1)
+	go func() {
+		sc := bufio.NewScanner(in)
+		sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+		for sc.Scan() {
+			trimmed := bytes.TrimSpace(sc.Bytes())
+			if len(trimmed) == 0 {
+				continue
+			}
+			line := append([]byte(nil), trimmed...)
+			select {
+			case linesCh <- line:
+			case <-watchCtx.Done():
+				return
+			}
+		}
+		scanDone <- sc.Err()
+	}()
+
+	for {
+		select {
+		case <-serverGone:
+			return nil
+		case err := <-scanDone:
+			return err
+		case line := <-linesCh:
+			s = reloadBridgeSettings(settingsPath, s)
+			endpoint := fmt.Sprintf("http://127.0.0.1:%d/mcp", s.Port)
+			req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(line))
+			if err != nil {
+				continue
+			}
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Authorization", "Bearer "+s.Token)
+			resp, err := client.Do(req)
+			if err != nil {
+				// Return a clean JSON-RPC error so MCP clients know Ternterm MCP isn't enabled/running.
+				var orig rpcRequest
+				_ = json.Unmarshal(line, &orig)
+				if len(orig.ID) > 0 && string(orig.ID) != "null" {
+					errResp, _ := json.Marshal(rpcResponse{
+						JSONRPC: "2.0",
+						ID:      orig.ID,
+						Error:   &rpcError{Code: -32000, Message: "Cannot reach Ternterm MCP server (" + endpoint + "). Please open Ternterm and enable the MCP Server module."},
+					})
+					_, _ = out.Write(append(errResp, '\n'))
+				}
+				continue
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			body = bytes.TrimSpace(body)
+			if len(body) > 0 {
+				_, _ = out.Write(append(body, '\n'))
+			}
 		}
 	}
-	return sc.Err()
+}
+
+func reloadBridgeSettings(path string, fallback Settings) Settings {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return fallback
+	}
+	var next Settings
+	if err := json.Unmarshal(raw, &next); err != nil {
+		return fallback
+	}
+	if next.Port <= 0 || next.Port > 65535 {
+		next.Port = fallback.Port
+	}
+	if next.Token == "" {
+		next.Token = fallback.Token
+	}
+	return next
 }
 
 // DefaultConfigDir matches internal/config's user config directory.

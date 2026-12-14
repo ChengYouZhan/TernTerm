@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -794,5 +795,93 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 	reTail := waitForTailLines(t, terms, newLocalDispID, "✓ exit 0")
 	if !strings.Contains(reTail, "recreated-ok") {
 		t.Fatalf("recreated display TailLines missing 'recreated-ok':\n%s", reTail)
+	}
+}
+
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestStdioBridgeExitsWhenServerStops(t *testing.T) {
+	dir := t.TempDir()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+
+	mod := New(Deps{
+		ConfigDir: dir,
+		Terms:     terminal.NewManager(noopEmit{}),
+		Devices:   device.NewRegistry(noopEmit{}),
+		Emit:      noopEmit{},
+	})
+	mod.mu.Lock()
+	mod.settings.Port = port
+	s := mod.settings
+	mod.mu.Unlock()
+	if err := saveSettings(filepath.Join(dir, "mcp.json"), s); err != nil {
+		t.Fatal(err)
+	}
+	if err := mod.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mod.Stop() })
+
+	pr, pw := io.Pipe()
+	t.Cleanup(func() {
+		_ = pw.Close()
+		_ = pr.Close()
+	})
+	var out syncBuffer
+
+	bridgeErr := make(chan error, 1)
+	go func() {
+		bridgeErr <- RunStdioBridge(dir, pr, &out)
+	}()
+
+	if _, err := io.WriteString(pw, `{"jsonrpc":"2.0","id":1,"method":"ping"}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if strings.Contains(out.String(), `"result"`) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(out.String(), `"result"`) {
+		t.Fatalf("timed out waiting for ping result in bridge output; got %q", out.String())
+	}
+
+	// Allow the SSE watcher to establish /sse before stopping the server.
+	time.Sleep(100 * time.Millisecond)
+
+	if err := mod.Stop(); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-bridgeErr:
+		if err != nil {
+			t.Fatalf("expected RunStdioBridge to exit with nil when server stops, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for RunStdioBridge to exit after server stopped")
 	}
 }
