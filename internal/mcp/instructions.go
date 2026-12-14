@@ -11,6 +11,7 @@ const AgentInstructions = "# Ternterm MCP Server — Agent Operating Guide\n\n" 
 	"3. **Run & inspect**:\n" +
 	"   - For multi-line scripts, heredocs, or exact exit codes, prefer `ssh_exec`, `adb_exec`, or `local_exec` (no PTY interference).\n" +
 	"   - For interactive PTY sessions (including Serial), send via `send_input` (supports optional waitPattern for one-call send+wait) or `send_hex`; pass the returned cursor as sinceCursor to `wait_for_output` or `read_output` to avoid race conditions.\n" +
+	"   - On echoing PTYs, when using waitPattern or `wait_for_output`, prefer `regex: true` with line anchors (e.g. `^MARKER$`) to avoid matching the echoed command itself.\n" +
 	"4. **Specialized tools**:\n" +
 	"   - Files (`fsId`: `\"local\"`, `\"<sessionId>\"` for SSH, or `\"adb:<serial>\"`): `fs_list`, `fs_read_text`, `fs_write_text`, `fs_remove`.\n" +
 	"   - Metrics, forwarding & scripts: `sysmon_sample`, `ssh_forward_list`/`ssh_forward_add`/`ssh_forward_remove`, `script_list`/`script_run`/`script_stop`.\n\n" +
