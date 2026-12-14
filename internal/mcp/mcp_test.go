@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -105,6 +106,47 @@ func TestInitializeAndResources(t *testing.T) {
 	resRead := rpcCall(t, url, token, "resources/read", map[string]any{"uri": "ternterm://instructions"})
 	if resRead.Error != nil {
 		t.Fatalf("resources/read error: %+v", resRead.Error)
+	}
+}
+
+func TestAgentInstructionsToolsExist(t *testing.T) {
+	_, _, url, token := startTestMCP(t)
+
+	initResp := rpcCall(t, url, token, "initialize", map[string]any{
+		"clientInfo": map[string]string{"name": "Antigravity Test"},
+	})
+	if initResp.Error != nil {
+		t.Fatalf("initialize error: %+v", initResp.Error)
+	}
+	instructions := initResp.Result.(map[string]any)["instructions"].(string)
+
+	toolsResp := rpcCall(t, url, token, "tools/list", map[string]any{})
+	if toolsResp.Error != nil {
+		t.Fatalf("tools/list error: %+v", toolsResp.Error)
+	}
+	tools := toolsResp.Result.(map[string]any)["tools"].([]any)
+	toolSet := make(map[string]bool, len(tools))
+	for _, raw := range tools {
+		name := raw.(map[string]any)["name"].(string)
+		toolSet[name] = true
+	}
+
+	re := regexp.MustCompile("`([a-z]+_[a-z0-9_]+)`")
+	matches := re.FindAllStringSubmatch(instructions, -1)
+	if len(matches) < 10 {
+		t.Fatalf("expected at least 10 backticked tool names in instructions, got %d", len(matches))
+	}
+	for _, m := range matches {
+		name := m[1]
+		if !toolSet[name] {
+			t.Errorf("instructions references unknown tool %q (not in tools/list)", name)
+		}
+	}
+
+	for _, removed := range []string{"fs_upload", "fs_download"} {
+		if strings.Contains(instructions, removed) {
+			t.Errorf("instructions should not contain removed tool %q", removed)
+		}
 	}
 }
 

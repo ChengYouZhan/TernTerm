@@ -34,10 +34,9 @@ Every terminal you open appears live in the user's Ternterm GUI with an `AI` bad
 
 ## Respecting User Security Controls
 
-- **Semi-auto mode (default)** pauses sensitive commands (`rm -rf`, `sudo`, `reboot`, `dd`, `mkfs`, `fastboot`, `send_hex`, file deletion, system file writes) for user confirmation.
-- **Manual mode** pauses all state-changing actions for user confirmation.
+- Ternterm enforces the user's configured security controls on the server and communicates any approval prompts, pauses, or denials inline in tool responses.
 - **Custom user instructions**: If a tool returns:
   > `User declined this action and provided alternative instructions: <text>`
-  
+
   **Do not retry the declined action.** Immediately follow the user's alternative instructions.
-- If a tool reports that Agent control is paused, inform the user and wait until they resume it.
+- **Paused or denied actions**: If a tool reports that Agent control is paused or an action was denied, stop and inform the user rather than retrying.
