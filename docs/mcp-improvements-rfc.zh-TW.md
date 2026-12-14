@@ -1,7 +1,7 @@
 # RFC：MCP Server 實測問題紀錄與改善規格書
 
 > [MCP 使用教學](mcp-guide.zh-TW.md) | [給 Agent 的操作說明](mcp-agent-instructions.md)  
-> 狀態：**草案（待實作）**  
+> 狀態：**已實作**  
 > 範圍：改善 `internal/terminal` 共用終端層與 `internal/mcp` 工具介面，解決實際操作中遇到的競態條件、多行輸入遺失、ANSI 清理不完整、缺乏增量讀取、Session 狀態不足與缺少非互動式 Exit Code 等問題。所有變更均維持與現有 MCP 工具**完全向後相容**。
 
 ---

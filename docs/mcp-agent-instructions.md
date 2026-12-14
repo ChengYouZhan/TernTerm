@@ -23,8 +23,10 @@ Every terminal you open appears live in the user's Ternterm GUI with an `AI` bad
    - If `connect_ssh` reports an untrusted SSH host key, ask the user to verify and trust it in Ternterm first.
    - Use `open_serial(port, baud)` for serial ports and `open_adb_shell(serial)` for Android devices.
 3. **Interact reliably with terminals**:
-   - Include `\r` or `\n` at the end of `send_input` when executing shell commands.
-   - After sending a command, call `wait_for_output` (matching a prompt or marker) or `read_output(sessionId, lines)` to read ANSI-stripped terminal output.
+   - For multi-line scripts, heredocs, or exact exit codes, prefer `ssh_exec`, `adb_exec`, or `local_exec` (no PTY interference).
+   - For interactive PTY sessions (including Serial), include `\r` or `\n` at the end of `send_input`. Multi-line input is automatically chunked and paced.
+   - `send_input` returns a pre-write `cursor`; pass it as `sinceCursor` to `wait_for_output` or `read_output` to avoid race conditions and read only new output (or pass `waitPattern` directly to `send_input` for one-call send + wait).
+   - Check `list_sessions` fields (`altScreen`, `currentLine`, `promptHint`) before typing into an existing session so you do not append onto a half-typed command or pager.
    - Use `send_hex` only for binary serial protocols.
 4. **Use specialized tools when appropriate**:
    - Use `fs_list` / `fs_read_text` / `fs_write_text` / `fs_remove` instead of `cat`/`echo` hacks when editing files (`fsId`: `"local"`, `"<sshSessionId>"`, or `"adb:<serial>"`).

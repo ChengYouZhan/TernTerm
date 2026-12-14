@@ -1,6 +1,6 @@
 # Ternterm MCP Server — User Guide
 
-> **English** | [繁體中文](mcp-guide.zh-TW.md) | [Agent Operating Guide](mcp-agent-instructions.md)
+> **English** | [繁體中文](mcp-guide.zh-TW.md) | [Agent Operating Guide](mcp-agent-instructions.md) | [Known Issues & Improvement RFC (zh-TW)](mcp-improvements-rfc.zh-TW.md)
 
 Ternterm includes a built-in **Model Context Protocol (MCP)** server so external AI Agents (Claude Desktop, Cursor, Antigravity, Claude Code, etc.) can operate the entire Ternterm application — discovering Serial/ADB devices, opening SSH/Serial/ADB/Local sessions, running commands, reading output, editing files, managing port forwards, and running automation scripts — while **you see every connected device and every command live in the UI**.
 
@@ -60,3 +60,10 @@ Click **Pause** at the top of the **Agent** tab at any time to immediately block
 - **AI Tab Badge**: Any terminal tab opened by an Agent displays an **`AI`** badge in the tab bar so you can watch its live output and take over manually anytime.
 - **Agent Connected Devices**: Lists every device/session the Agent opened or interacted with, command count, and quick click-to-focus or close buttons.
 - **Agent Command Log**: Real-time searchable audit timeline showing timestamp, target device, tool name, exact command sent, and status (`ok`, `denied`, `custom`, `error`).
+
+## 5. Reliable Terminal Interaction & Non-Interactive Execution
+
+- **Race-free cursors (`cursor` / `sinceCursor`)**: `send_input` captures and returns a pre-write `cursor`. Pass it as `sinceCursor` to `wait_for_output` or `read_output` for race-free waiting and incremental reads, or pass `waitPattern` directly to `send_input` to send, wait, and capture new output in one call.
+- **Paced multi-line input & stateful VT cleaning**: Multi-line `send_input` payloads are normalized and chunk-paced automatically. `read_output` is backed by a stateful VT/ANSI cleaner handling colon-delimited SGR, keypad escapes, `\r` overwrites, `\b` backspaces, BEL, and split escape sequences.
+- **Enhanced `list_sessions`**: Reports `state`, `cols`/`rows`, `cursor`, `idleMs`, `altScreen`, `currentLine`, and `promptHint` (`idle` / `busy` / `password_prompt` / `pager` / `alt_screen`).
+- **Non-interactive exec tools**: `ssh_exec`, `adb_exec`, and `local_exec` bypass interactive PTYs and return separate `stdout`, `stderr`, `exitCode`, `timedOut`, and `durationMs` (still gated by the same security approval modes and logged in the Agent panel).

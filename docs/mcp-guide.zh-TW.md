@@ -59,3 +59,10 @@ Ternterm 內建標準 **Model Context Protocol (MCP)** 伺服器，讓外部 AI 
 - **分頁 `AI` 徽章**：凡是 Agent 開啟的終端機分頁都會自動出現在視窗並標記 **`AI`** 徽章，你可以即時觀看畫面並隨時手動接手輸入。
 - **Agent 已連線設備**：列出所有 Agent 連線或操作中的設備卡片、已執行指令數，點擊卡片立即跳轉到該分頁，或一鍵關閉連線。
 - **Agent 指令與操作紀錄**：即時更新的時間軸，清楚顯示每筆動作的時間、目標設備、輸入的完整指令與狀態，支援關鍵字篩選與清除。
+
+## 5. 可靠互動與非互動式執行
+
+- **無競態游標（`cursor` / `sinceCursor`）**：`send_input` 會在寫入前擷取游標並回傳 `cursor`，可傳給 `wait_for_output` 或 `read_output` 的 `sinceCursor` 做零競態等待與增量讀取；也可以直接帶入 `waitPattern` 一次完成「送出 → 等待 → 回傳增量輸出」。
+- **多行輸入節流與 VT 清理**：`send_input` 會自動將多行內容分塊節流並正規化換行；`read_output` 採用有狀態的 `vtBuffer` 清理 ANSI/VT 控制碼（含冒號 256 色 SGR、Keypad 模式、`\r` 覆寫、`\b` 退格與 BEL）。
+- **Session 狀態增強**：`list_sessions` 除了基本識別資訊外，也會回報 `state`、`cols`/`rows`、`cursor`、`idleMs`、`altScreen`、`currentLine` 與 `promptHint`（如 `idle` / `busy` / `password_prompt` / `pager` / `alt_screen`）。
+- **非互動式執行工具**：`ssh_exec`、`adb_exec`、`local_exec` 不經過互動式 PTY，直接回傳分離的 `stdout`、`stderr`、`exitCode`、`timedOut` 與 `durationMs`，適合多行腳本、Heredoc 與需要精確 Exit Code 的自動化操作（同樣受安全審核與 GUI 審計紀錄控管）。
