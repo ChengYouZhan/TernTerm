@@ -1140,11 +1140,11 @@ func (m *Module) safeDevices() []device.Device {
 	return m.deps.Devices.All()
 }
 
-func (m *Module) safeSessions() []terminal.Info {
+func (m *Module) safeSessions() []terminal.SessionSnapshot {
 	if m.deps.Terms == nil {
 		return nil
 	}
-	return m.deps.Terms.List()
+	return m.deps.Terms.ListDetailed()
 }
 
 func (m *Module) resolveTarget(sessionID string, args map[string]any) string {
@@ -1327,7 +1327,7 @@ func toolDefinitions() []map[string]any {
 	return []map[string]any{
 		{"name": "list_devices", "description": "List connected Serial ports and ADB Android devices.", "inputSchema": obj(map[string]any{})},
 		{"name": "list_ssh_profiles", "description": "List saved SSH connection profiles (passwords are never returned).", "inputSchema": obj(map[string]any{})},
-		{"name": "list_sessions", "description": "List all currently open terminal sessions in Ternterm.", "inputSchema": obj(map[string]any{})},
+		{"name": "list_sessions", "description": "List all currently open terminal sessions with connection state, cols/rows, cursor, idleMs, altScreen, currentLine, and promptHint.", "inputSchema": obj(map[string]any{})},
 		{"name": "open_local_shell", "description": "Open a new local shell terminal tab.", "inputSchema": obj(map[string]any{"cols": i("Columns"), "rows": i("Rows")})},
 		{"name": "connect_ssh", "description": "Connect to an SSH host (prefer saved profileId) and open a terminal tab.", "inputSchema": obj(map[string]any{"profileId": s("Saved SSH profile ID or name"), "host": s("Hostname/IP"), "port": i("SSH port"), "user": s("Username"), "auth": s("password or key"), "keyPath": s("Private key path")})},
 		{"name": "open_serial", "description": "Open a Serial Console terminal tab for a COM/tty port.", "inputSchema": obj(map[string]any{"port": s("Serial port name, e.g. COM3 or /dev/ttyUSB0"), "baud": i("Baud rate, default 115200")}, "port")},

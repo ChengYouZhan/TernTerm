@@ -354,3 +354,39 @@ func TestCursorRaceFreeWaitAndIncrementalRead(t *testing.T) {
 		t.Fatalf("expected matched output in send_input response, got %s", comboText)
 	}
 }
+
+func TestListSessionsEnhanced(t *testing.T) {
+	_, terms, url, token := startTestMCP(t)
+	be, peer := newPipePair()
+	defer peer.Close()
+	info := terms.Attach("ssh", "pi", "pi@pi:22", be)
+	_ = terms.Resize(info.ID, 100, 30)
+
+	_, _ = io.WriteString(peer, "pi@dennispi:~$ cd project/elec_fish_bowl/")
+	time.Sleep(25 * time.Millisecond)
+
+	resp := rpcCall(t, url, token, "tools/call", map[string]any{
+		"name":      "list_sessions",
+		"arguments": map[string]any{},
+	})
+	if resp.Result.(map[string]any)["isError"] == true {
+		t.Fatalf("list_sessions failed: %+v", resp.Result)
+	}
+	text := resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	var out struct {
+		Sessions []map[string]any `json:"sessions"`
+	}
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out.Sessions) != 1 {
+		t.Fatalf("expected 1 session, got %d", len(out.Sessions))
+	}
+	s := out.Sessions[0]
+	if s["state"] != "connected" || s["cols"].(float64) != 100 || s["rows"].(float64) != 30 {
+		t.Fatalf("unexpected session state/dims: %+v", s)
+	}
+	if !strings.Contains(s["currentLine"].(string), "cd project/elec_fish_bowl/") {
+		t.Fatalf("expected currentLine to show half-typed command, got %q", s["currentLine"])
+	}
+}

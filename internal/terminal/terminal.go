@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -73,11 +74,51 @@ func (m *Manager) AddTap(onOutput func(info Info, data []byte), onExit func(sess
 	}
 }
 
+// SessionSnapshot extends Info with live state and cursor diagnostics for MCP.
+type SessionSnapshot struct {
+	Info
+	State        string `json:"state"`
+	Cols         int    `json:"cols"`
+	Rows         int    `json:"rows"`
+	Cursor       uint64 `json:"cursor"`
+	LastOutputAt int64  `json:"lastOutputAt,omitempty"`
+	LastInputAt  int64  `json:"lastInputAt,omitempty"`
+	IdleMs       int64  `json:"idleMs"`
+	AltScreen    bool   `json:"altScreen"`
+	CurrentLine  string `json:"currentLine"`
+	PromptHint   string `json:"promptHint"`
+}
+
+var (
+	passwordPromptRe = regexp.MustCompile(`(?i)(password|passphrase).*:\s*$`)
+	pagerPromptRe    = regexp.MustCompile(`--More--|^\(END\)|^:\s*$`)
+)
+
+func computePromptHint(altScreen bool, idleMs int64, currentLine string) string {
+	if altScreen {
+		return "alt_screen"
+	}
+	if passwordPromptRe.MatchString(currentLine) {
+		return "password_prompt"
+	}
+	if pagerPromptRe.MatchString(currentLine) {
+		return "pager"
+	}
+	if idleMs < 500 {
+		return "busy"
+	}
+	return "idle"
+}
+
 type session struct {
-	info     Info
-	be       *onceCloser
-	buf      *vtBuffer
-	closedCh chan struct{}
+	info         Info
+	be           *onceCloser
+	buf          *vtBuffer
+	closedCh     chan struct{}
+	cols         atomic.Int32
+	rows         atomic.Int32
+	lastOutputAt atomic.Int64 // UnixMilli
+	lastInputAt  atomic.Int64 // UnixMilli
 }
 
 var ErrNoSession = errors.New("terminal: no such session")
@@ -113,6 +154,9 @@ func (m *Manager) Attach(kind, title, machine string, be Backend) Info {
 		buf:      newVTBuffer(defaultVTMaxLines, defaultVTMaxBytes),
 		closedCh: make(chan struct{}),
 	}
+	now := time.Now().UnixMilli()
+	s.lastOutputAt.Store(now)
+	s.lastInputAt.Store(now)
 	m.mu.Lock()
 	m.sessions[id] = s
 	var hooks []func(Info)
@@ -162,6 +206,7 @@ func (m *Manager) pump(s *session) {
 		n, err := s.be.Read(buf)
 		if n > 0 {
 			s.buf.Write(buf[:n])
+			s.lastOutputAt.Store(time.Now().UnixMilli())
 			m.emit.Emit("term:data:"+s.info.ID, base64.StdEncoding.EncodeToString(buf[:n]))
 			m.mu.Lock()
 			var extra []func(Info, []byte)
@@ -224,6 +269,7 @@ func (m *Manager) Write(id, data string) error {
 	if err != nil {
 		return err
 	}
+	s.lastInputAt.Store(time.Now().UnixMilli())
 	_, err = io.WriteString(s.be, data)
 	return err
 }
@@ -266,6 +312,7 @@ func (m *Manager) WritePaced(ctx context.Context, id, data string, opts WriteOpt
 	}
 
 	// Fast path: short single-line input (at most a trailing '\r') writes immediately.
+	s.lastInputAt.Store(time.Now().UnixMilli())
 	crCount := strings.Count(data, "\r")
 	if len(data) <= opts.ChunkSize && (crCount == 0 || (crCount == 1 && strings.HasSuffix(data, "\r"))) {
 		_, err = io.WriteString(s.be, data)
@@ -322,6 +369,7 @@ func (m *Manager) WriteBytes(id string, data []byte) error {
 	if err != nil {
 		return err
 	}
+	s.lastInputAt.Store(time.Now().UnixMilli())
 	if rw, ok := s.be.Backend.(RawWriter); ok {
 		_, err = rw.WriteRaw(data, len(data))
 	} else {
@@ -338,6 +386,8 @@ func (m *Manager) Resize(id string, cols, rows int) error {
 	if err != nil {
 		return err
 	}
+	s.cols.Store(int32(cols))
+	s.rows.Store(int32(rows))
 	return s.be.Resize(cols, rows)
 }
 
@@ -370,6 +420,56 @@ func (m *Manager) List() []Info {
 	out := make([]Info, 0, len(m.sessions))
 	for _, s := range m.sessions {
 		out = append(out, s.info)
+	}
+	return out
+}
+
+// ListDetailed returns enriched session snapshots for MCP list_sessions.
+func (m *Manager) ListDetailed() []SessionSnapshot {
+	m.mu.Lock()
+	list := make([]*session, 0, len(m.sessions))
+	for _, s := range m.sessions {
+		list = append(list, s)
+	}
+	m.mu.Unlock()
+
+	now := time.Now().UnixMilli()
+	out := make([]SessionSnapshot, 0, len(list))
+	for _, s := range list {
+		lastOut := s.lastOutputAt.Load()
+		lastIn := s.lastInputAt.Load()
+		lastAct := lastOut
+		if lastIn > lastAct {
+			lastAct = lastIn
+		}
+		idleMs := now - lastAct
+		if idleMs < 0 {
+			idleMs = 0
+		}
+		alt := false
+		curLine := ""
+		var cur uint64
+		if s.buf != nil {
+			alt = s.buf.AltScreen()
+			curLine = s.buf.CurrentLine()
+			if len(curLine) > 512 {
+				curLine = curLine[:512]
+			}
+			cur = s.buf.Cursor()
+		}
+		out = append(out, SessionSnapshot{
+			Info:         s.info,
+			State:        "connected",
+			Cols:         int(s.cols.Load()),
+			Rows:         int(s.rows.Load()),
+			Cursor:       cur,
+			LastOutputAt: lastOut / 1000,
+			LastInputAt:  lastIn / 1000,
+			IdleMs:       idleMs,
+			AltScreen:    alt,
+			CurrentLine:  curLine,
+			PromptHint:   computePromptHint(alt, idleMs, curLine),
+		})
 	}
 	return out
 }

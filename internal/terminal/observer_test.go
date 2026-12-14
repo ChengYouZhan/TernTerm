@@ -147,3 +147,62 @@ func TestReadSinceIncremental(t *testing.T) {
 	res, _ := m.ReadSince(info.ID, &cur, 50, 32768)
 	t.Fatalf("unexpected incremental read: %+v", res)
 }
+
+func TestListDetailedStateAndPromptHint(t *testing.T) {
+	m := NewManager(noopEmit{})
+	be, peer := newPipePair()
+	defer peer.Close()
+	info := m.Attach("ssh", "pi", "pi@pi:22", be)
+	defer m.Close(info.ID)
+
+	if err := m.Resize(info.ID, 120, 36); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.WriteString(peer, "[sudo] password for pi: ")
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		list := m.ListDetailed()
+		if len(list) == 1 && list[0].CurrentLine == "[sudo] password for pi: " {
+			if list[0].State != "connected" || list[0].Cols != 120 || list[0].Rows != 36 {
+				t.Fatalf("unexpected state/dims: %+v", list[0])
+			}
+			if list[0].PromptHint != "password_prompt" {
+				t.Fatalf("expected password_prompt, got %q", list[0].PromptHint)
+			}
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	_, _ = io.WriteString(peer, "\x1b[?1049hless view")
+	deadline = time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		list := m.ListDetailed()
+		if len(list) == 1 && list[0].AltScreen {
+			if list[0].PromptHint != "alt_screen" {
+				t.Fatalf("expected alt_screen, got %q", list[0].PromptHint)
+			}
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for altScreen, got %+v", m.ListDetailed())
+}
+
+func TestComputePromptHint(t *testing.T) {
+	if got := computePromptHint(true, 0, "anything"); got != "alt_screen" {
+		t.Fatalf("got %q", got)
+	}
+	if got := computePromptHint(false, 1000, "Enter passphrase for key:"); got != "password_prompt" {
+		t.Fatalf("got %q", got)
+	}
+	if got := computePromptHint(false, 1000, "--More--"); got != "pager" {
+		t.Fatalf("got %q", got)
+	}
+	if got := computePromptHint(false, 100, "running"); got != "busy" {
+		t.Fatalf("got %q", got)
+	}
+	if got := computePromptHint(false, 1000, "pi@host:~$ "); got != "idle" {
+		t.Fatalf("got %q", got)
+	}
+}
