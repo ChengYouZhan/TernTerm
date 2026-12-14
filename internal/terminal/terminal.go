@@ -73,7 +73,7 @@ func (m *Manager) AddTap(onOutput func(info Info, data []byte), onExit func(sess
 type session struct {
 	info Info
 	be   *onceCloser
-	ring *lineRing
+	buf  *vtBuffer
 }
 
 var ErrNoSession = errors.New("terminal: no such session")
@@ -106,7 +106,7 @@ func (m *Manager) Attach(kind, title, machine string, be Backend) Info {
 	s := &session{
 		info: Info{ID: id, Title: title, Kind: kind, Machine: machine},
 		be:   &onceCloser{Backend: be},
-		ring: newLineRing(2000),
+		buf:  newVTBuffer(defaultVTMaxLines, defaultVTMaxBytes),
 	}
 	m.mu.Lock()
 	m.sessions[id] = s
@@ -156,7 +156,7 @@ func (m *Manager) pump(s *session) {
 	for {
 		n, err := s.be.Read(buf)
 		if n > 0 {
-			s.ring.Write(buf[:n])
+			s.buf.Write(buf[:n])
 			m.emit.Emit("term:data:"+s.info.ID, base64.StdEncoding.EncodeToString(buf[:n]))
 			m.mu.Lock()
 			var extra []func(Info, []byte)
