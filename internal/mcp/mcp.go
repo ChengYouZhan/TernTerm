@@ -1177,13 +1177,15 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 
 	stdout := &cappedBuffer{max: maxB}
 	stderr := &cappedBuffer{max: maxB}
-	var outW io.Writer = stdout
-	var errW io.Writer = stderr
+	outTarget := io.Writer(stdout)
+	errTarget := io.Writer(stderr)
 	if disp != nil {
 		disp.WriteHeader("ssh_exec", targetLabel, command)
-		outW = io.MultiWriter(stdout, disp.StdoutWriter())
-		errW = io.MultiWriter(stderr, disp.StderrWriter())
+		outTarget = io.MultiWriter(stdout, disp.StdoutWriter())
+		errTarget = io.MultiWriter(stderr, disp.StderrWriter())
 	}
+	outW := newUTF8LineWriter(outTarget)
+	errW := newUTF8LineWriter(errTarget)
 	sess.Stdout = outW
 	sess.Stderr = errW
 
@@ -1194,6 +1196,8 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 	defer stop()
 
 	runErr := sess.Run(command)
+	_ = outW.Flush()
+	_ = errW.Flush()
 	durationMs := time.Since(start).Milliseconds()
 	exitCode := 0
 	timedOut := false
@@ -1306,17 +1310,21 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 	}
 	stdout := &cappedBuffer{max: maxB}
 	stderr := &cappedBuffer{max: maxB}
-	var outW io.Writer = stdout
-	var errW io.Writer = stderr
+	outTarget := io.Writer(stdout)
+	errTarget := io.Writer(stderr)
 	if disp != nil {
 		disp.WriteHeader("local_exec", "local", command)
-		outW = io.MultiWriter(stdout, disp.StdoutWriter())
-		errW = io.MultiWriter(stderr, disp.StderrWriter())
+		outTarget = io.MultiWriter(stdout, disp.StdoutWriter())
+		errTarget = io.MultiWriter(stderr, disp.StderrWriter())
 	}
+	outW := newUTF8LineWriter(outTarget)
+	errW := newUTF8LineWriter(errTarget)
 	cmd.Stdout = outW
 	cmd.Stderr = errW
 
 	runErr := cmd.Run()
+	_ = outW.Flush()
+	_ = errW.Flush()
 	durationMs := time.Since(start).Milliseconds()
 	exitCode := 0
 	timedOut := false

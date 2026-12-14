@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/text/encoding/traditionalchinese"
 
 	"ternterm/internal/config"
 	"ternterm/internal/device"
@@ -1000,5 +1001,42 @@ func TestFSUploadAndDownload(t *testing.T) {
 	}
 	if !bytes.Equal(gotLocal, payload) {
 		t.Fatalf("downloaded bytes mismatch: got %x want %x", gotLocal, payload)
+	}
+}
+
+func TestUTF8LineWriterMixedUTF8AndBig5(t *testing.T) {
+	var dst bytes.Buffer
+	w := newUTF8LineWriter(&dst)
+
+	utf8Line := "error: 程序無法存取檔案\r\n"
+	big5LineText := "成功: 嘗試執行排程工作 \"OutlookMCP\"。\r\n"
+	trailingText := "警告: 尚未換行的尾端訊息"
+
+	enc := traditionalchinese.Big5.NewEncoder()
+	big5Line, err := enc.Bytes([]byte(big5LineText))
+	if err != nil {
+		t.Fatalf("encode big5 line: %v", err)
+	}
+	trailingBig5, err := enc.Bytes([]byte(trailingText))
+	if err != nil {
+		t.Fatalf("encode trailing big5: %v", err)
+	}
+
+	if _, err := w.Write([]byte(utf8Line)); err != nil {
+		t.Fatalf("write utf8 line: %v", err)
+	}
+	if _, err := w.Write(big5Line); err != nil {
+		t.Fatalf("write big5 line: %v", err)
+	}
+	if _, err := w.Write(trailingBig5); err != nil {
+		t.Fatalf("write trailing big5: %v", err)
+	}
+	if err := w.Flush(); err != nil {
+		t.Fatalf("flush: %v", err)
+	}
+
+	want := utf8Line + big5LineText + trailingText
+	if got := dst.String(); got != want {
+		t.Fatalf("decoded output mismatch:\n got: %q\nwant: %q", got, want)
 	}
 }
