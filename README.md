@@ -23,9 +23,10 @@ Stack: **Go + [Wails v2](https://wails.io)** (backend), **React + TypeScript + x
 
 ## Screenshots
 
-Connect over SSH, run commands, browse the server in the file panel and open a file in the built-in editor:
+An AI agent (here a local Qwen3.5 35B) works through the built-in [MCP server](docs/mcp-guide.md). It finds and fixes a wrong
+database port on a demo server, and its `rm -rf` waits for approval:
 
-![Demo: creating an SSH session, running commands, opening a folder and a file](docs/images/demo-ssh.gif)
+![Demo: an agent fixes a config file over SSH and waits for approval before deleting a folder](docs/images/demo-mcp.gif)
 
 | SSH terminal + SFTP file panel | Built-in editor (remote file) |
 |---|---|

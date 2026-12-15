@@ -21,9 +21,10 @@
 
 ## 截圖
 
-建立 SSH 連線、執行指令、在檔案面板瀏覽伺服器，並用內建編輯器開啟檔案：
+AI Agent（這裡是本地的 Qwen3.5 35B）透過內建的 [MCP Server](docs/mcp-guide.zh-TW.md) 操作示範伺服器：找出並修正
+錯誤的資料庫連接埠，執行 `rm -rf` 前則會等待核准：
 
-![示範：建立 SSH 連線、執行指令、開啟資料夾與檔案](docs/images/demo-ssh.gif)
+![示範：Agent 透過 SSH 修正設定檔，刪除資料夾前等待核准](docs/images/demo-mcp.gif)
 
 | SSH 終端機 + SFTP 檔案面板 | 內建編輯器（遠端檔案） |
 |---|---|
