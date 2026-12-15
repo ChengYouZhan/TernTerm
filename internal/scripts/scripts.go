@@ -68,6 +68,9 @@ type NotifyEvent struct {
 	Message   string `json:"message"`
 }
 
+// helperName is the Python helper module written to the scripts folder.
+const helperName = "ternterm.py"
+
 // HighlightEvent is emitted on "scripts:highlight".
 type HighlightEvent struct {
 	RunID     string `json:"runId"`
@@ -114,10 +117,15 @@ func (m *Module) Start(ctx context.Context) error {
 	if err := os.MkdirAll(m.dir, 0o755); err != nil {
 		return err
 	}
-	// Always ensure the zero-dependency ternterm.py helper is present.
-	helperPath := filepath.Join(m.dir, "ternterm.py")
-	if _, err := os.Stat(helperPath); errors.Is(err, os.ErrNotExist) {
+	// Keep the ternterm.py helper in step with this version. It sits in the
+	// user's folder, so what it replaces is kept next to it.
+	helperPath := filepath.Join(m.dir, helperName)
+	if old, err := os.ReadFile(helperPath); errors.Is(err, os.ErrNotExist) {
 		_ = os.WriteFile(helperPath, []byte(terntermPySource), 0o644)
+	} else if err == nil && string(old) != terntermPySource {
+		if os.WriteFile(helperPath+".bak", old, 0o644) == nil {
+			_ = os.WriteFile(helperPath, []byte(terntermPySource), 0o644)
+		}
 	}
 	m.mu.Lock()
 	m.running = true
@@ -154,7 +162,7 @@ func (m *Module) List() ([]ScriptFile, error) {
 			continue
 		}
 		name := e.Name()
-		if strings.HasPrefix(name, ".") || name == "ternterm.py" {
+		if strings.HasPrefix(name, ".") || name == helperName || name == helperName+".bak" {
 			continue
 		}
 		info, err := e.Info()

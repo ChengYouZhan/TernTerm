@@ -53,7 +53,7 @@ When a script is launched against a terminal session (or attached to a machine),
 - `POST /send_hex` — write raw hex bytes (for Serial binary protocols)
 - `POST /expect` — block until output matches substring/regex or timeout; returns matched text + capture groups
 - `POST /notify` — show a toast notification in Ternterm
-- `POST /highlight` — highlight the current/matched line in the terminal with a CSS color
+- `POST /highlight` — highlight a line in the terminal with a CSS color (`{"color": "#f85149", "line": "text of the line"}`; without `line`, the line the cursor is on). The Python helper fills in the line it last read or matched
 - `POST /reconnect` — request session reconnect (*planned; not implemented as of 1.3.0*)
 - `GET /stream` — NDJSON event stream (`data`, `line`, `disconnected`, `reconnected`, `stopping`)
 

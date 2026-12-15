@@ -56,7 +56,7 @@
 - `POST /send_hex` — 送出原始 Hex 位元組（適用於 Serial 二進位協定）
 - `POST /expect` — 等待輸出符合子字串或正規式（含 timeout），回傳匹配內容與捕獲群組
 - `POST /notify` — 在 Ternterm 顯示 Toast 通知
-- `POST /highlight` — 在終端機高亮標記目前／符合的行
+- `POST /highlight` — 在終端機標示一行（`{"color": "#f85149", "line": "該行文字"}`；沒有 `line` 時標示游標所在行）。Python 輔助庫會自動帶入最近讀到或符合的那一行
 - `POST /reconnect` — 請求重新連線（*規劃中，1.3.0 尚未實作*）
 - `GET /stream` — NDJSON 即時事件串流（`data`、`line`、`disconnected`、`reconnected`、`stopping`）
 

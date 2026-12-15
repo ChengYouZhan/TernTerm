@@ -1,5 +1,5 @@
 import {CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState} from 'react'
-import {Terminal} from '@xterm/xterm'
+import {IMarker, Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import {SearchAddon} from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
@@ -12,6 +12,7 @@ import {Cwd, formatDroppedPaths, parseOsc7, registerShell, shellFlavor} from './
 import {abandonsLine, cleanCommand, InputStart, stripPrompt} from './cmdcapture'
 import {bytesPerRow, parseHex, Part, RxFormatter, RxHistory, RxMode, stamp} from './rxformat'
 import {orderedWriter} from './termwrite'
+import {findLine} from './termfind'
 
 function b64ToBytes(b64: string): Uint8Array {
     const bin = atob(b64)
@@ -397,13 +398,23 @@ export default function TerminalView({
             term.write('\r\n\x1b[90m[session ended' + (reason ? ': ' + reason : '') + ']\x1b[0m\r\n')
             onExit(id, reason)
         })
-        const offHighlight = EventsOn('scripts:highlight', (h: {sessionId: string, color?: string}) => {
+        let highlights: IMarker[] = []
+        const offHighlight = EventsOn('scripts:highlight', (h: {sessionId: string, color?: string, line?: string}) => {
             if (h.sessionId !== id) return
             const color = h.color || '#f0b429'
             term.write('', () => {
-                const marker = term.registerMarker(0)
+                const b = term.buffer.active, cursor = b.baseY + b.cursorY
+                highlights = highlights.filter(m => !m.isDisposed)
+                // The cursor has usually moved on from the line the script means,
+                // so look the line up. Not on screen any more: mark nothing.
+                const at = h.line
+                    ? findLine(b, h.line, cursor, new Set(highlights.map(m => m.line)))
+                    : {row: cursor, rows: 1}
+                if (!at) return
+                const marker = term.registerMarker(at.row - cursor)
                 if (!marker) return
-                term.registerDecoration({marker, x: 0, width: term.cols, layer: 'bottom'})?.onRender(el => {
+                highlights.push(marker)
+                term.registerDecoration({marker, x: 0, width: term.cols, height: at.rows, layer: 'bottom'})?.onRender(el => {
                     el.style.borderLeft = `3px solid ${color}`
                     el.style.backgroundColor = `${color}22`
                 })

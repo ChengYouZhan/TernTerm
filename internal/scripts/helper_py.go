@@ -25,6 +25,10 @@ import urllib.error
 import urllib.request
 
 
+# The line the script last read or matched: what highlight() marks by default.
+_last_line = ""
+
+
 class TerntermError(Exception):
     pass
 
@@ -115,6 +119,8 @@ def expect(pattern: str, timeout: float = 10.0, regex: bool = True) -> Match:
         {"pattern": pattern, "regex": regex, "timeout_ms": int(timeout * 1000)},
         timeout=max(timeout + 5.0, 10.0),
     )
+    global _last_line
+    _last_line = res.get("line", "")
     return Match(res.get("matched", ""), res.get("line", ""), res.get("groups"))
 
 
@@ -130,8 +136,12 @@ def notify(message: str) -> None:
 
 
 def highlight(color: str = "#f0b429", line: str = "") -> None:
-    """Highlight the current line in the bound terminal tab."""
-    _post("/highlight", {"color": color, "line": line})
+    """Highlight a line in the bound terminal tab.
+
+    By default this is the line last returned by lines(), events() or
+    expect(); pass line to mark another one.
+    """
+    _post("/highlight", {"color": color, "line": line or _last_line})
 
 
 def log(message: str) -> None:
@@ -159,6 +169,9 @@ def events():
             if not line:
                 continue
             ev = json.loads(line)
+            if ev.get("type") == "line":
+                global _last_line
+                _last_line = ev.get("text", "")
             yield ev
             if ev.get("type") == "stopping":
                 return
