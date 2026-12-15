@@ -25,6 +25,7 @@ import (
 	"ternterm/internal/sshterm"
 	"ternterm/internal/terminal"
 	"ternterm/internal/testsshd"
+	"ternterm/internal/version"
 )
 
 type noopEmit struct{}
@@ -123,6 +124,23 @@ func TestInitializeAndResources(t *testing.T) {
 	resRead := rpcCall(t, url, token, "resources/read", map[string]any{"uri": "ternterm://instructions"})
 	if resRead.Error != nil {
 		t.Fatalf("resources/read error: %+v", resRead.Error)
+	}
+}
+
+// The reported server version must follow the build, not a hardcoded string.
+func TestInitializeReportsAppVersion(t *testing.T) {
+	old := version.Version
+	version.Version = "9.8.7-test"
+	t.Cleanup(func() { version.Version = old })
+
+	_, _, url, token := startTestMCP(t)
+	resp := rpcCall(t, url, token, "initialize", map[string]any{})
+	if resp.Error != nil {
+		t.Fatalf("initialize error: %+v", resp.Error)
+	}
+	info := resp.Result.(map[string]any)["serverInfo"].(map[string]any)
+	if info["version"] != "9.8.7-test" {
+		t.Fatalf("serverInfo.version = %v, want 9.8.7-test", info["version"])
 	}
 }
 

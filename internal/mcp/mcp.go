@@ -40,6 +40,7 @@ import (
 	"ternterm/internal/sysmon"
 	"ternterm/internal/terminal"
 	"ternterm/internal/textfile"
+	"ternterm/internal/version"
 )
 
 const protocolVersion = "2024-11-05"
@@ -523,7 +524,7 @@ func (m *Module) dispatchRPC(ctx context.Context, r rpcRequest) (rpcResponse, bo
 				},
 				"serverInfo": map[string]any{
 					"name":    "ternterm",
-					"version": "1.2.1",
+					"version": version.Current().Version,
 				},
 				"instructions": AgentInstructions,
 			},
