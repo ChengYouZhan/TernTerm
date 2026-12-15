@@ -24,6 +24,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"golang.org/x/crypto/ssh"
 
@@ -957,12 +958,16 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		}
 		text := strArg(args, "text")
 		hexStr := strArg(args, "hex")
-		if text == "" && hexStr == "" {
-			return nil, errors.New("either text or hex is required")
+		enter := boolArg(args, "enter", false)
+		if text == "" && hexStr == "" && !enter {
+			return nil, errors.New("either text or hex is required (or enter: true to press Enter)")
 		}
 		if hexStr != "" {
 			if text != "" {
 				return nil, errors.New("specify either text or hex, not both")
+			}
+			if enter {
+				return nil, errors.New("enter only works with text; add 0D to hex instead")
 			}
 			cleaned := strings.Map(func(c rune) rune {
 				if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == ':' || c == '-' {
@@ -979,6 +984,11 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			}
 			return map[string]any{"ok": true, "bytes": len(raw)}, nil
 		}
+		note := sendInputNote(text, enter)
+		if enter {
+			// The text may already end in a newline: press Enter only once.
+			text = strings.TrimSuffix(strings.TrimSuffix(text, "\n"), "\r") + "\r"
+		}
 		cursorBefore, err := m.deps.Terms.Cursor(sid)
 		if err != nil {
 			return nil, err
@@ -989,11 +999,17 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			return nil, err
 		}
 		resp := map[string]any{"ok": true, "sessionId": sid, "cursor": cursorBefore}
+		if note != "" {
+			resp["note"] = note
+		}
 		if waitPat := strArg(args, "waitPattern"); waitPat != "" {
 			isRegex := boolArg(args, "regex", true)
 			timeoutMs := intArg(args, "timeoutMs", 10000)
 			res, err := m.deps.Terms.ExpectSince(ctx, sid, &cursorBefore, waitPat, isRegex, time.Duration(timeoutMs)*time.Millisecond)
 			if err != nil {
+				if note != "" && errors.Is(err, terminal.ErrTimeout) {
+					return nil, fmt.Errorf("%w. %s", err, note)
+				}
 				return nil, err
 			}
 			resp["matched"] = res.Matched
@@ -1600,6 +1616,9 @@ func summarizeCommand(tool string, args map[string]any) string {
 		if h := strArg(args, "hex"); h != "" {
 			return "HEX: " + h
 		}
+		if strArg(args, "text") == "" && boolArg(args, "enter", false) {
+			return "(Enter)"
+		}
 		return strings.TrimRight(strArg(args, "text"), "\r\n")
 	case "exec":
 		return strings.TrimRight(strArg(args, "command"), "\r\n")
@@ -1651,6 +1670,19 @@ func summarizeCommand(tool string, args map[string]any) string {
 	default:
 		return ""
 	}
+}
+
+// sendInputNote tells an agent why its text may not have run. Small models
+// often forget Enter, or write the two characters \n instead of a newline.
+// The text is still typed exactly as given.
+func sendInputNote(text string, enter bool) string {
+	if strings.HasSuffix(text, `\n`) || strings.HasSuffix(text, `\r`) {
+		return "The text ends with a literal backslash and letter, which was typed as is. To press Enter, leave it out and set enter: true."
+	}
+	if enter || text == "" || strings.ContainsFunc(text, unicode.IsControl) {
+		return "" // submitted, or a key such as Ctrl+C or an arrow
+	}
+	return "Enter was not pressed, so the text is typed but not submitted. To submit it, call send_input with only enter: true."
 }
 
 func strArg(args map[string]any, key string) string {
@@ -1917,10 +1949,11 @@ func (m *Module) toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "send_input",
-			"description": "Send text (include \\r or \\n for Enter; multi-line is chunked and paced; returns pre-write cursor and optionally waits for waitPattern) or raw hex bytes (e.g. 'AA 55 01') to an open terminal session.",
+			"description": "Send text (set enter: true to press Enter after it and run the command; multi-line is chunked and paced; returns pre-write cursor and optionally waits for waitPattern) or raw hex bytes (e.g. 'AA 55 01') to an open terminal session.",
 			"inputSchema": obj(map[string]any{
 				"sessionId":         s("Terminal session ID"),
-				"text":              s("Text to send (mutually exclusive with hex)"),
+				"text":              s("Text to type (mutually exclusive with hex)"),
+				"enter":             b("Press Enter after the text, or on its own without text (default false)"),
 				"hex":               s("Raw hex bytes to send (mutually exclusive with text)"),
 				"normalizeNewlines": b("Convert CRLF/LF to CR for text (default true)"),
 				"waitPattern":       s("Optional pattern to wait for after sending text (race-free from pre-write cursor; prefer regex: true with line anchors like ^MARKER$)"),

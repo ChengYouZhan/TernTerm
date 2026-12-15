@@ -68,7 +68,7 @@ Ternterm 提供 **8 個核心工具** 與 **3 個依模組啟用狀態動態顯�
   - `discover`（`scope`：`all` | `sessions` | `profiles` | `devices`）— 探索已連線裝置、已儲存 SSH 設定檔（不回傳密碼）與開啟中的終端機 Session（含 `state`、`cols`/`rows`、`cursor`、`idleMs`、`altScreen`、`currentLine` 與 `promptHint`：`idle` / `busy` / `password_prompt` / `pager` / `alt_screen`）。
   - `open_session`（`kind`：`local` | `ssh` | `serial` | `adb`）與 `close_session` — 開啟與關閉終端機分頁。
   - `exec`（`target`：`"local"`、`"adb:<serial>"` 或 SSH `"<sessionId>"`）— 不經過互動式 PTY，直接回傳分離的 `stdout`、`stderr`、`exitCode`、`timedOut` 與 `durationMs`（同樣受安全審核控管，並即時串流到唯讀 `AI Exec` 分頁與審計紀錄）。
-  - `send_input` — 傳送自動分塊節流與正規化換行的 `text`（寫入前擷取並回傳 `cursor`，可帶入 `waitPattern` 一次完成送出與等待），或傳送原始 `hex` 位元組。
+  - `send_input` — 傳送自動分塊節流與正規化換行的 `text`，加上 `enter: true` 會按下 Enter（寫入前擷取並回傳 `cursor`，可帶入 `waitPattern` 一次完成送出與等待），或傳送原始 `hex` 位元組。
   - `read_output` — 採用有狀態 `vtBuffer` 清理 ANSI/VT 控制碼，支援傳入 `sinceCursor` 增量讀取與 `waitPattern` 樣式等待。
   - `fs_op`（`action`：`list` | `read` | `write` | `remove`）與 `fs_transfer`（`direction`：`upload` | `download`）— 支援 `local`、SFTP 與 ADB 的目錄/文字檔操作與即時進度檔案傳輸。
 - **模組閘控進階工具（3 個）**：

@@ -69,7 +69,7 @@ Ternterm exposes **8 core tools** plus **3 module-gated advanced tools** (dynami
   - `discover` (`scope`: `all` | `sessions` | `profiles` | `devices`) — inspects open sessions (including `state`, `cols`/`rows`, `cursor`, `idleMs`, `altScreen`, `currentLine`, and `promptHint`: `idle` / `busy` / `password_prompt` / `pager` / `alt_screen`), saved SSH profiles (never returns passwords), and connected Serial/ADB devices.
   - `open_session` (`kind`: `local` | `ssh` | `serial` | `adb`) & `close_session` — open and close terminal tabs.
   - `exec` (`target`: `"local"`, `"adb:<serial>"`, or SSH `"<sessionId>"`) — bypasses interactive PTYs and returns separate `stdout`, `stderr`, `exitCode`, `timedOut`, and `durationMs` (still gated by security approval modes and streamed live to an `AI Exec` tab).
-  - `send_input` — sends paced/newline-normalized `text` (returning a pre-write `cursor`, with optional one-call `waitPattern`) or raw `hex` bytes to a session.
+  - `send_input` — sends paced/newline-normalized `text`, with `enter: true` to press Enter (returning a pre-write `cursor`, with optional one-call `waitPattern`) or raw `hex` bytes to a session.
   - `read_output` — stateful VT/ANSI-cleaned output reader supporting `sinceCursor` incremental reads and `waitPattern` matching.
   - `fs_op` (`action`: `list` | `read` | `write` | `remove`) & `fs_transfer` (`direction`: `upload` | `download`) — filesystem operations and live-progress file/folder transfers across `local`, SFTP, and ADB.
 - **Module-gated advanced tools (3)**:

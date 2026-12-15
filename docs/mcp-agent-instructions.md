@@ -25,7 +25,7 @@ Every terminal you open appears live in the user's Ternterm GUI with an `AI` bad
    - Call `close_session(sessionId)` when finished with an interactive session.
 3. **Interact reliably with terminals**:
    - For multi-line scripts, heredocs, or exact exit codes, prefer `exec` (`target`: `"local"`, `"adb:<serial>"`, or SSH `"<sessionId>"`) — no PTY interference.
-   - For interactive PTY sessions (including Serial), use `send_input`: pass `text` (include `\r` or `\n` at the end; multi-line input is automatically chunked and paced) or `hex` (raw binary bytes, e.g. `"AA 55 01"`, for binary serial protocols).
+   - For interactive PTY sessions (including Serial), use `send_input`: pass `text` with `enter: true` to run a command, or `enter: true` alone to press Enter (multi-line input is automatically chunked and paced) or `hex` (raw binary bytes, e.g. `"AA 55 01"`, for binary serial protocols).
    - `send_input` (for `text`) returns a pre-write `cursor`; pass it as `sinceCursor` to `read_output` to avoid race conditions and read only new output (or pass `waitPattern` directly to `send_input` for one-call send + wait, or to `read_output` to wait for matching output).
    - On echoing PTYs, when using `waitPattern`, prefer `regex: true` with line anchors (e.g. `^MARKER$`) to avoid matching the echoed command itself.
    - Check `discover(scope: "sessions")` fields (`altScreen`, `currentLine`, `promptHint`) before typing into an existing session so you do not append onto a half-typed command or pager.
