@@ -1246,7 +1246,7 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 	outTarget := io.Writer(stdout)
 	errTarget := io.Writer(stderr)
 	if disp != nil {
-		disp.WriteHeader("ssh_exec", targetLabel, command)
+		disp.WriteHeader("exec", targetLabel, command)
 		outTarget = io.MultiWriter(stdout, disp.StdoutWriter())
 		errTarget = io.MultiWriter(stderr, disp.StderrWriter())
 	}
@@ -1322,7 +1322,7 @@ func (m *Module) execADB(ctx context.Context, serial, command string, timeoutMs,
 	}
 	var outW, errW io.Writer
 	if disp != nil {
-		disp.WriteHeader("adb_exec", serial, command)
+		disp.WriteHeader("exec", serial, command)
 		outW = disp.StdoutWriter()
 		errW = disp.StderrWriter()
 	}
@@ -1379,7 +1379,7 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 	outTarget := io.Writer(stdout)
 	errTarget := io.Writer(stderr)
 	if disp != nil {
-		disp.WriteHeader("local_exec", "local", command)
+		disp.WriteHeader("exec", "local", command)
 		outTarget = io.MultiWriter(stdout, disp.StdoutWriter())
 		errTarget = io.MultiWriter(stderr, disp.StderrWriter())
 	}
