@@ -15,7 +15,7 @@ For safety, the `mcp` module is **disabled by default**. To turn it on manually:
 ## 2. Connecting Your AI Agent Client
 
 ### Option A: Stdio Mode (Recommended — Zero Token Setup)
-Most MCP clients (Claude Desktop, Cursor, Antigravity, Claude Code) support stdio servers. Click **Copy Stdio Config** in the **Agent** tab and paste it into your client's MCP configuration:
+Most MCP clients (Claude Desktop, Cursor, Antigravity, Claude Code) support stdio servers. Click **Copy MCP Config** in the **Agent** tab and paste it into your client's MCP configuration:
 
 ```json
 {

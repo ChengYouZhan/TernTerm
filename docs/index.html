@@ -106,11 +106,11 @@
     <h1>Ternterm</h1>
     <p class="tag" data-i18n="hero.tag">A fast, lightweight terminal toolbox: SSH &amp; SFTP, serial consoles, ADB and local shells, all in one window.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/ChengYouZhan/TernTerm/releases/download/v1.1.0/Ternterm-1.1.0-windows-amd64.zip" data-i18n="hero.download">Download for Windows</a>
+      <a class="btn primary" href="https://github.com/ChengYouZhan/TernTerm/releases/download/v1.3.0/Ternterm-1.3.0-windows-amd64.zip" data-i18n="hero.download">Download for Windows</a>
       <a class="btn" href="https://github.com/ChengYouZhan/TernTerm/releases" data-i18n="hero.releases">All releases</a>
       <a class="btn" href="https://github.com/ChengYouZhan/TernTerm" data-i18n="hero.source">Source on GitHub</a>
     </div>
-    <p class="note" data-i18n="hero.note">Windows 10/11 build available. Linux and macOS: build from source with the Wails CLI. Free and open source (Apache-2.0).</p>
+    <p class="note" data-i18n="hero.note">Builds for Windows 10/11, Linux (x64) and macOS (untested). Free and open source (Apache-2.0).</p>
     <div class="shot demo"><img src="images/demo-ssh.gif" width="1456" height="829" alt="Demo: creating an SSH session, running commands, browsing files and opening one in the built-in editor" data-i18n-alt="demo.alt"></div>
   </div>
 
@@ -124,7 +124,9 @@
         <div class="feature"><h3 data-i18n="f.edit.t">Edit remote files</h3><p data-i18n="f.edit.d">Open server files in the built-in editor or your own app; changes upload on save, with conflict checks and sudo for root-owned files.</p></div>
         <div class="feature"><h3 data-i18n="f.serial.t">Serial console</h3><p data-i18n="f.serial.d">Ports appear as you plug them in. Auto-reconnect on re-plug, hex view and hex send, timestamps on received lines.</p></div>
         <div class="feature"><h3 data-i18n="f.adb.t">ADB</h3><p data-i18n="f.adb.d">Android devices show up automatically, with a shell and a file panel for pushing and pulling files.</p></div>
-        <div class="feature"><h3 data-i18n="f.fwd.t">Port forwarding &amp; triggers</h3><p data-i18n="f.fwd.d">Local, remote and SOCKS5 tunnels per session, plus output triggers that highlight, notify or auto-reply.</p></div>
+        <div class="feature"><h3 data-i18n="f.fwd.t">Port forwarding</h3><p data-i18n="f.fwd.d">Local, remote and SOCKS5 tunnels per session, reusing the SSH connection you already have.</p></div>
+        <div class="feature"><h3 data-i18n="f.script.t">Scripts</h3><p data-i18n="f.script.d">Automate a terminal in Python, PowerShell, Bash or Node.js: send input, wait for output, highlight lines and show notifications.</p></div>
+        <div class="feature"><h3 data-i18n="f.mcp.t">MCP server for AI agents</h3><p data-i18n="f.mcp.d">Let an AI agent work in your terminals while you watch every command and approve sensitive ones. Off by default.</p></div>
         <div class="feature"><h3 data-i18n="f.hist.t">Command history</h3><p data-i18n="f.hist.d">History per machine with favorites; Ctrl+1…9 types a favorite, and you decide when to press Enter.</p></div>
         <div class="feature"><h3 data-i18n="f.plug.t">Plugins &amp; local LLM</h3><p data-i18n="f.plug.d">Sandboxed JavaScript plugins with explicit permissions, including an assistant that works with your own local model.</p></div>
       </div>
@@ -194,7 +196,7 @@
     'nav.features': '功能', 'nav.screenshots': '截圖', 'nav.start': '快速上手',
     'hero.tag': '輕快的終端工具箱：SSH 與 SFTP、序列埠、ADB、本機 Shell，全都在同一個視窗。',
     'hero.download': '下載 Windows 版', 'hero.releases': '所有版本', 'hero.source': 'GitHub 原始碼',
-    'hero.note': '提供 Windows 10/11 版本。Linux 與 macOS 請用 Wails CLI 從原始碼建置。免費、開源（Apache-2.0）。',
+    'hero.note': '提供 Windows 10/11、Linux（x64）與 macOS（未經測試）版本。免費、開源（Apache-2.0）。',
     'demo.alt': '示範：建立 SSH 連線、執行指令、瀏覽檔案並用內建編輯器開啟',
     'features.title': '常用的工具，都在這裡',
     'features.lead': '微核心 + 模組架構：用不到的功能可以關掉，關掉就完全不會啟動。',
@@ -203,7 +205,9 @@
     'f.edit.t': '編輯遠端檔案', 'f.edit.d': '用內建編輯器或你慣用的程式開啟伺服器上的檔案，存檔自動上傳，會檢查衝突，root 檔案可用 sudo。',
     'f.serial.t': '序列埠', 'f.serial.d': '插上就出現。重新插拔自動重連、Hex 檢視與 Hex 傳送、接收行加上時間戳記。',
     'f.adb.t': 'ADB', 'f.adb.d': 'Android 裝置自動出現，有 Shell，也有檔案面板可以傳檔。',
-    'f.fwd.t': '連接埠轉發與觸發器', 'f.fwd.d': '每個連線都能開本機、遠端、SOCKS5 通道；觸發器可依輸出內容標示、通知或自動回應。',
+    'f.fwd.t': '連接埠轉發', 'f.fwd.d': '每個連線都能開本機、遠端、SOCKS5 通道，直接共用既有的 SSH 連線。',
+    'f.script.t': '腳本', 'f.script.d': '用 Python、PowerShell、Bash 或 Node.js 自動化終端機：送出輸入、等待輸出、標示行、顯示通知。',
+    'f.mcp.t': '給 AI Agent 用的 MCP Server', 'f.mcp.d': '讓 AI Agent 操作你的終端機，你可以看到每個指令，並核准敏感操作。預設關閉。',
     'f.hist.t': '指令歷史', 'f.hist.d': '依機器記錄指令並可加入最愛；Ctrl+1…9 輸入最愛指令，要不要按 Enter 由你決定。',
     'f.plug.t': '外掛與本機 LLM', 'f.plug.d': '沙箱化的 JavaScript 外掛，權限需明確同意；內建可搭配你自己本機模型的助理。',
     'shots.title': '截圖', 'shots.lead': '圖中是深色主題，在設定裡一鍵就能換成淺色。',

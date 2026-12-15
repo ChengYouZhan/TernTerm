@@ -15,7 +15,7 @@ Ternterm 內建標準 **Model Context Protocol (MCP)** 伺服器，讓外部 AI 
 ## 2. 連接你的 AI Agent 工具
 
 ### 方式一：Stdio 模式（推薦，免手動貼 Token）
-大多數 MCP 用戶端（Claude Desktop、Cursor、Antigravity、Claude Code）都支援 Stdio 模式。在 **Agent** 分頁點擊 **複製 Stdio 設定**，貼到你的 MCP 設定檔即可：
+大多數 MCP 用戶端（Claude Desktop、Cursor、Antigravity、Claude Code）都支援 Stdio 模式。在 **Agent** 分頁點擊 **複製 MCP 設定**，貼到你的 MCP 設定檔即可：
 
 ```json
 {

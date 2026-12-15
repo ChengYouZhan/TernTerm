@@ -57,7 +57,7 @@
 - `POST /expect` — 等待輸出符合子字串或正規式（含 timeout），回傳匹配內容與捕獲群組
 - `POST /notify` — 在 Ternterm 顯示 Toast 通知
 - `POST /highlight` — 在終端機高亮標記目前／符合的行
-- `POST /reconnect` — 請求重新連線（視連線類型支援）
+- `POST /reconnect` — 請求重新連線（*規劃中，1.3.0 尚未實作*）
 - `GET /stream` — NDJSON 即時事件串流（`data`、`line`、`disconnected`、`reconnected`、`stopping`）
 
 #### 選配：Stdio 串流轉發模式
@@ -108,7 +108,7 @@ for line in tt.lines():
 - **各連線類型重連配合**：
   - **Serial**：銜接 Ternterm 既有的熱插拔自動重連機制，裝置回來後自動送出 `reconnected`。
   - **ADB**：監聽 `devices:changed`，偵測到同一個 `serial` 回到 `device` 狀態時自動重開 shell 並重綁。
-  - **SSH**：腳本可呼叫 `tt.reconnect()` 或等待使用者重連同主機。
+  - **SSH**：腳本等待使用者重連同主機（`tt.reconnect()` 為規劃中，1.3.0 尚未實作）。
 
 ### 5.3 防殭屍程序清理
 點擊 **Stop**、關閉 Ternterm 或停用 `scripts` 模組時，立即關閉臨時 RPC Server 並終止整個腳本程序樹（Windows 使用 Job Object、Linux 使用 Process Group `SIGTERM` → `SIGKILL`），不殘留背景程序。

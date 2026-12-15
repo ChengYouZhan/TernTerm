@@ -60,12 +60,12 @@ kept). A failed connection still saves the session, so you only fix what was wro
 
 ## Download
 
-**[Download Ternterm 1.1.0 for Windows (x64)](https://github.com/ChengYouZhan/TernTerm/releases/download/v1.1.0/Ternterm-1.1.0-windows-amd64.zip)**
-· [All releases](https://github.com/ChengYouZhan/TernTerm/releases)
+**[Download Ternterm 1.3.0 for Windows (x64)](https://github.com/ChengYouZhan/TernTerm/releases/download/v1.3.0/Ternterm-1.3.0-windows-amd64.zip)**
+· [All releases](https://github.com/ChengYouZhan/TernTerm/releases) · [What's new in 1.3.0](docs/releases/v1.3.0.md)
 
 Unzip and run `ternterm.exe` (Windows 10/11; needs the WebView2 runtime, which Windows 11 already has).
 The exe is not code-signed yet, so SmartScreen may warn on first launch: choose **More info → Run anyway**.
-Linux builds are not published yet; build from source (see below).
+Linux (x64) and untested macOS builds are on the releases page; you can also build from source (see below).
 
 ## Development
 

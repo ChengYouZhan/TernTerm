@@ -54,7 +54,7 @@ When a script is launched against a terminal session (or attached to a machine),
 - `POST /expect` — block until output matches substring/regex or timeout; returns matched text + capture groups
 - `POST /notify` — show a toast notification in Ternterm
 - `POST /highlight` — highlight the current/matched line in the terminal with a CSS color
-- `POST /reconnect` — request session reconnect (where supported)
+- `POST /reconnect` — request session reconnect (*planned; not implemented as of 1.3.0*)
 - `GET /stream` — NDJSON event stream (`data`, `line`, `disconnected`, `reconnected`, `stopping`)
 
 #### Optional Stdio Pipe Mode
@@ -105,7 +105,7 @@ Instead of silently killing the script on disconnect, the event stream emits exp
 - **Per-transport reconnect behavior**:
   - **Serial**: leverages Ternterm's existing hot-plug auto-reconnect; emits `reconnected` when the port returns.
   - **ADB**: watches `devices:changed` for the same serial returning to `device` state and re-attaches.
-  - **SSH**: script can invoke `tt.reconnect()` or wait for the user to reconnect to the same host.
+  - **SSH**: the script waits for the user to reconnect to the same host (`tt.reconnect()` is planned; not implemented as of 1.3.0).
 
 ### 5.3 Process Cleanup (No Zombie Scripts)
 Clicking **Stop**, closing the app, or disabling the `scripts` module closes the RPC server and terminates the entire child process tree (Windows Job Object / Linux process group `SIGTERM` -> `SIGKILL`).

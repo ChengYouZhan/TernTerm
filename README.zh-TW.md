@@ -54,6 +54,15 @@
 SSH 設定填到一半關掉了？設定會存成草稿，下次打開自動帶回來（密碼不會保留）。連線失敗也會先存好設定，
 只要修正錯的地方就好。
 
+## 下載
+
+**[下載 Ternterm 1.3.0 Windows 版（x64）](https://github.com/ChengYouZhan/TernTerm/releases/download/v1.3.0/Ternterm-1.3.0-windows-amd64.zip)**
+· [所有版本](https://github.com/ChengYouZhan/TernTerm/releases) · [1.3.0 更新內容](docs/releases/v1.3.0.zh-TW.md)
+
+解壓縮後執行 `ternterm.exe`（Windows 10/11；需要 WebView2 runtime，Windows 11 已內建）。
+執行檔尚未簽章，第一次啟動時 SmartScreen 可能會警告，請選 **其他資訊 → 仍要執行**。
+Linux（x64）與未經測試的 macOS 版本也在版本頁面，或從原始碼建置（見下方）。
+
 ## 開發
 
 需要 Go 1.22+、Node.js 20+、Wails CLI：
