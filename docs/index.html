@@ -3,8 +3,12 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ternterm: SSH, serial and ADB terminal with MCP for AI agents</title>
-<meta name="description" content="Ternterm: a fast, lightweight terminal toolbox for SSH/SFTP, serial consoles, ADB and local shells, with a built-in MCP server for AI agents.">
+<title data-i18n="head.title">Ternterm: SSH, serial and ADB terminal with MCP for AI agents</title>
+<meta name="description" data-i18n-content="head.desc" content="Ternterm: a fast, lightweight terminal toolbox for SSH/SFTP, serial consoles, ADB and local shells, with a built-in MCP server for AI agents.">
+<link rel="canonical" href="https://chengyouzhan.github.io/TernTerm/">
+<link rel="alternate" hreflang="en" href="https://chengyouzhan.github.io/TernTerm/">
+<link rel="alternate" hreflang="zh-Hant" href="https://chengyouzhan.github.io/TernTerm/zh-TW/">
+<link rel="alternate" hreflang="x-default" href="https://chengyouzhan.github.io/TernTerm/">
 <link rel="icon" href="ternterm.svg" type="image/svg+xml">
 <style>
   /* Colors follow the app's own theme tokens (frontend/src/style.css). */
@@ -37,8 +41,8 @@
   nav.links a { color: var(--muted); text-decoration: none; font-size: .95rem; }
   nav.links a:hover { color: var(--fg); }
   .lang { display: flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-  .lang button { background: none; border: 0; color: var(--muted); font: inherit; font-size: .85rem; padding: 4px 10px; cursor: pointer; }
-  .lang button[aria-pressed="true"] { background: var(--panel); color: var(--fg); }
+  .lang a { color: var(--muted); font-size: .85rem; padding: 4px 10px; text-decoration: none; }
+  .lang a[aria-current] { background: var(--panel); color: var(--fg); }
 
   .hero { text-align: center; padding: 64px 16px 32px; }
   .hero img.logo { width: 96px; height: 96px; }
@@ -113,8 +117,8 @@
       <a href="https://github.com/ChengYouZhan/TernTerm">GitHub</a>
     </nav>
     <div class="lang" role="group" aria-label="Language">
-      <button type="button" data-lang="en" aria-pressed="true">EN</button>
-      <button type="button" data-lang="zh-TW" aria-pressed="false">繁中</button>
+      <a href="./" hreflang="en" aria-current="true">EN</a>
+      <a href="zh-TW/" hreflang="zh-TW">繁中</a>
     </div>
   </div>
 </header>
@@ -264,87 +268,16 @@
 </footer>
 
 <script>
-  // English is in the HTML itself; this only swaps in Traditional Chinese.
-  // The choice is remembered per browser (a convenience; it may be unavailable).
-  const zh = {
-    'nav.mcp': 'AI Agent', 'hero.badge': '<b>1.3.0 新功能</b> · MCP Server、腳本等更新',
-    'mcp.title': '讓 AI Agent 操作你的終端機，由你掌控',
-    'mcp.lead': '內建 MCP Server，讓 Claude Code、Claude Desktop、Cursor 或你自己的本地模型，直接使用你在 Ternterm 設定好的機器。預設關閉，由你決定何時開啟。',
-    'mcp.alt': 'Agent 在伺服器上找到錯誤的資料庫連接埠並修正；刪除資料夾前等待核准',
-    'mcp.cap': '這是本地模型 Qwen3.5 35B 在示範伺服器上的實際執行畫面。我們請它查 API 為什麼回傳 502，它找到設定檔裡錯誤的資料庫連接埠並修好。它要執行的 <code>rm -rf</code> 被攔下等待核准，收到「改成重新命名」的回覆後也照做了。',
-    'mcp.p1.t': '每一步都看得到', 'mcp.p1.d': 'Agent 開啟的分頁會標上 AI 徽章，Agent 面板會記錄每個指令和結果。',
-    'mcp.p2.t': '允許、拒絕，或改用別的做法', 'mcp.p2.d': '符合敏感清單的指令會先等你決定。你可以直接回覆其他做法，也能一鍵暫停 Agent 的所有變更。',
-    'mcp.p3.t': '密碼留在你這邊', 'mcp.p3.d': 'Agent 用名稱開啟已儲存的連線，不會拿到儲存的密碼。伺服器只監聽這台電腦。',
-    'mcp.setup': '連接用戶端：在 <b>Agent</b> 面板啟用伺服器，按 <b>複製 MCP 設定</b>，再貼到用戶端的設定裡：',
-    'mcp.guide': '閱讀 MCP 使用教學',
-    'hl.title': '顧得到伺服器，也顧得到桌上的開發板',
-    'hl.script.t': '用你熟悉的語言寫腳本', 'hl.script.d': '用 Python、PowerShell、Bash 或 Node.js 腳本操作開啟中的終端機：送出輸入、等待輸出、發出通知。開發板重開機再接回來，腳本也能繼續執行。', 'hl.script.alt': 'Python 腳本回報終端機中出現的錯誤',
-    'hl.serial.t': '序列埠，看到每個位元組', 'hl.serial.d': '插上就出現，重新插回會自動重連。隨時切換文字與 Hex 檢視，二進位協定也能直接送出 Hex。',
-    'new.title': '1.3.0 更新內容',
-    'new.1': '<b>MCP Server</b>：給 AI Agent 使用，可即時監看並核准操作。',
-    'new.2': '<b>腳本</b>：自動化終端機，取代觸發器。舊的觸發器規則不會再執行。',
-    'new.3': '<b>從 <code>~/.ssh/config</code> 匯入</b>：已儲存的連線也能分組、加標籤和搜尋。',
-    'new.4': '<b>終端機日誌</b>：把連線過程錄成檔案，或匯出畫面與捲動紀錄。',
-    'new.5': '<b>檔案面板快捷操作</b>：支援滑鼠側鍵與鍵盤；把檔案拖到終端機會輸入路徑。',
-    'new.6': '<b>備份</b>：把連線與設定存成一個 JSON 檔，不含密碼。',
-    'new.more': '完整發佈說明',
-    'nav.features': '功能', 'nav.screenshots': '截圖', 'nav.start': '快速上手',
-    'hero.tag': '輕快的終端工具箱：SSH 與 SFTP、序列埠、ADB、本機 Shell，全都在同一個視窗。',
-    'hero.download': '下載 Windows 版', 'hero.releases': '所有版本', 'hero.source': 'GitHub 原始碼',
-    'hero.note': '提供 Windows 10/11、Linux（x64）與 macOS（未經測試）版本。免費、開源（Apache-2.0）。',
-    'demo.alt': 'SSH 終端機、檔案面板與指令歷史',
-    'features.title': '常用的工具，都在這裡',
-    'features.lead': '微核心 + 模組架構：用不到的功能可以關掉，關掉就完全不會啟動。',
-    'f.ssh.t': 'SSH 與 SFTP', 'f.ssh.d': '密碼或金鑰登入、儲存連線、主機金鑰確認，檔案面板會跟著連線，並行傳輸速度快。',
-    'f.cf.t': 'Cloudflare Access 與 ProxyCommand', 'f.cf.d': '下拉選單選一下就能連到 Cloudflare Tunnel 後面的機器，也能自訂 ProxyCommand，例如跳板機。',
-    'f.edit.t': '編輯遠端檔案', 'f.edit.d': '用內建編輯器或你慣用的程式開啟伺服器上的檔案，存檔自動上傳，會檢查衝突，root 檔案可用 sudo。',
-    'f.serial.t': '序列埠', 'f.serial.d': '插上就出現。重新插拔自動重連、Hex 檢視與 Hex 傳送、接收行加上時間戳記。',
-    'f.adb.t': 'ADB', 'f.adb.d': 'Android 裝置自動出現，有 Shell，也有檔案面板可以傳檔。',
-    'f.fwd.t': '連接埠轉發', 'f.fwd.d': '每個連線都能開本機、遠端、SOCKS5 通道，直接共用既有的 SSH 連線。',
-    'f.hist.t': '指令歷史', 'f.hist.d': '依機器記錄指令並可加入最愛；Ctrl+1…9 輸入最愛指令，要不要按 Enter 由你決定。',
-    'f.plug.t': '外掛與本機 LLM', 'f.plug.d': '沙箱化的 JavaScript 外掛，權限需明確同意；內建可搭配你自己本機模型的助理。',
-    'shots.title': '截圖', 'shots.lead': '更多畫面，圖中是深色主題，在設定裡可以換成淺色。',
-    's2.alt': '內建編輯器開啟遠端設定檔', 's2.cap': '用內建編輯器直接編輯伺服器上的檔案。',
-    's3.alt': '選擇 Cloudflare Access 的新增 SSH 連線視窗', 's3.cap': '透過 Cloudflare Access 建立 SSH 連線。',
-    's4.alt': '以 Hex 檢視的序列埠',
-    'start.title': '快速上手', 'start.lead': '三種最常見的用法。',
-    'q1.t': 'SSH 連到伺服器',
-    'q1.1': '按 <b>+ SSH…</b>，填入主機、埠號和使用者。',
-    'q1.2': '按 <b>Connect</b>；想先存起來就按 <b>Save</b>，會存到側邊欄。',
-    'q1.3': '第一次連線先確認主機金鑰指紋，再按 <b>Trust and connect</b>。',
-    'q1.4': '在左側面板瀏覽、上傳、編輯檔案。',
-    'q2.t': '透過 Cloudflare Access',
-    'q2.1': '安裝 <code>cloudflared</code>。',
-    'q2.2': '把 <b>Proxy / Tunnel</b> 設成 <b>Cloudflare Access (cloudflared)</b>。',
-    'q2.3': '主機填你的 Access 網域，例如 <code>ssh.example.com</code>。',
-    'q2.4': '在跳出的瀏覽器登入一次，就完成了。',
-    'q3.t': '序列埠或 ADB',
-    'q3.1': '插上開發板或手機，它會出現在側邊欄。',
-    'q3.2': '點一下，選好鮑率（序列埠）後連線。',
-    'q3.3': '二進位協定可以切到 <b>Hex</b> 檢視。',
-    'foot.license': 'Ternterm 以 Apache-2.0 授權開源。', 'foot.plugins': '外掛開發指南', 'foot.issues': '回報問題',
-  };
-  const en = {};
-  document.querySelectorAll('[data-i18n]').forEach(el => { en[el.dataset.i18n] = el.innerHTML });
-  document.querySelectorAll('[data-i18n-alt]').forEach(el => { en[el.dataset.i18nAlt] = el.alt });
-
-  function setLang(lang) {
-    const dict = lang === 'zh-TW' ? zh : en;
-    document.documentElement.lang = lang;
-    document.querySelectorAll('[data-i18n]').forEach(el => { const v = dict[el.dataset.i18n]; if (v) el.innerHTML = v });
-    document.querySelectorAll('[data-i18n-alt]').forEach(el => { const v = dict[el.dataset.i18nAlt]; if (v) el.alt = v });
-    document.querySelectorAll('[data-href-zh]').forEach(el => {
-      el.dataset.hrefEn = el.dataset.hrefEn || el.href;
-      el.href = lang === 'zh-TW' ? el.dataset.hrefZh : el.dataset.hrefEn;
-    });
-    document.querySelectorAll('.lang button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
-    try { localStorage.setItem('ternterm-lang', lang) } catch (e) { /* storage unavailable: just don't remember */ }
-  }
-  document.querySelectorAll('.lang button').forEach(b => b.addEventListener('click', () => setLang(b.dataset.lang)));
-
-  let initial = new URLSearchParams(location.search).get('lang');
-  if (!initial) { try { initial = localStorage.getItem('ternterm-lang') } catch (e) { initial = null } }
-  if (initial === 'zh-TW') setLang('zh-TW');
+  // Each language has its own page. Old ?lang=zh-TW links, and visitors who
+  // chose Chinese before, are sent to it; choosing a language is remembered.
+  (() => {
+    const remember = lang => { try { localStorage.setItem('ternterm-lang', lang) } catch (e) { /* storage unavailable */ } }
+    document.querySelectorAll('.lang a').forEach(a => a.addEventListener('click', () => remember(a.hreflang)));
+    if (document.documentElement.lang !== 'en') return;
+    let lang = new URLSearchParams(location.search).get('lang');
+    if (!lang) { try { lang = localStorage.getItem('ternterm-lang') } catch (e) { /* storage unavailable */ } }
+    if (lang === 'zh-TW') location.replace('zh-TW/' + location.hash);
+  })();
 </script>
 </body>
 </html>

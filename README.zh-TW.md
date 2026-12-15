@@ -17,7 +17,7 @@
 
 技術：Go + [Wails v2](https://wails.io)（後端）、React + TypeScript + xterm.js（前端）。
 
-**網站：** <https://chengyouzhan.github.io/TernTerm/>
+**網站：** <https://chengyouzhan.github.io/TernTerm/zh-TW/>
 
 ## 截圖
 
