@@ -17,7 +17,8 @@ import (
 func ParseSSHConfig(r io.Reader) []config.SSHProfile {
 	home, _ := os.UserHomeDir()
 	var out []config.SSHProfile
-	var cur []*config.SSHProfile
+	// Indexes into out, not pointers: append may move out to a new array.
+	var cur []int
 
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
@@ -43,7 +44,7 @@ func ParseSSHConfig(r io.Reader) []config.SSHProfile {
 					Auth: "password",
 				}
 				out = append(out, p)
-				cur = append(cur, &out[len(out)-1])
+				cur = append(cur, len(out)-1)
 			}
 			continue
 		}
@@ -51,7 +52,8 @@ func ParseSSHConfig(r io.Reader) []config.SSHProfile {
 			cur = nil
 			continue
 		}
-		for _, p := range cur {
+		for _, i := range cur {
+			p := &out[i]
 			switch kl {
 			case "hostname":
 				p.Host = val

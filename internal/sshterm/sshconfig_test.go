@@ -41,3 +41,23 @@ Host db-internal
 		t.Errorf("db-internal ProxyCommand = %q", got[2].ProxyCommand)
 	}
 }
+
+// Every alias on one Host line shares the options below it, not just the last.
+func TestParseSSHConfigMultipleAliases(t *testing.T) {
+	const raw = `
+Host a b c
+    HostName 10.0.0.1
+    User root
+    Port 2200
+`
+	got := ParseSSHConfig(strings.NewReader(raw))
+	if len(got) != 3 {
+		t.Fatalf("got %d profiles, want 3: %+v", len(got), got)
+	}
+	for i, name := range []string{"a", "b", "c"} {
+		p := got[i]
+		if p.Name != name || p.Host != "10.0.0.1" || p.User != "root" || p.Port != 2200 {
+			t.Errorf("profile %d = %+v, want %s -> root@10.0.0.1:2200", i, p, name)
+		}
+	}
+}
