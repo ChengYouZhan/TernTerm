@@ -67,8 +67,29 @@ var builtinSensitivePatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(fastboot|flash_erase|nandwrite|fw_setenv|uboot)\b`),
 	regexp.MustCompile(`(?i)\b(kill\s+-9|killall|pkill)\b`),
 	regexp.MustCompile(`(?i)\bsystemctl\s+(stop|disable|restart|mask)\b`),
-	regexp.MustCompile(`(?i)>\s*/dev/`),
 	regexp.MustCompile(`(?i)(curl|wget)\b.*\|\s*(ba)?sh\b`),
+}
+
+// devRedirect captures what a command redirects to below /dev/.
+var devRedirect = regexp.MustCompile(`(?i)>\s*/dev/([^\s;&|<>()]*)`)
+
+// writesToDevice reports whether a command redirects output to a device.
+// /dev/null and the standard streams are harmless; any other target, or one
+// that is not exactly those names, counts as a device.
+func writesToDevice(command string) bool {
+	for _, m := range devRedirect.FindAllStringSubmatch(command, -1) {
+		// Allow the closing quote of e.g. sh -c "ls 2>/dev/null".
+		target := m[1]
+		if n := len(target); n > 0 && strings.IndexByte("\"'`", target[n-1]) >= 0 {
+			target = target[:n-1]
+		}
+		switch target {
+		case "null", "stdout", "stderr":
+		default:
+			return true
+		}
+	}
+	return false
 }
 
 var sensitivePathPrefixes = []string{
@@ -162,6 +183,9 @@ func matchesSensitiveCommand(command string, customPatterns []string) (bool, str
 		if re.MatchString(trimmed) {
 			return true, "Matches sensitive command pattern: " + re.String()
 		}
+	}
+	if writesToDevice(trimmed) {
+		return true, "Writes directly to a device under /dev/"
 	}
 	for _, pat := range customPatterns {
 		pat = strings.TrimSpace(pat)
