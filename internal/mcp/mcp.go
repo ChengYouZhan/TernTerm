@@ -100,6 +100,7 @@ type Module struct {
 	execDisplays    map[string]*execDisplay
 	profileSessions map[string]string
 	profileLocks    map[string]*sync.Mutex
+	jobs            map[string]*execJob
 	nextSeq         atomic.Uint64
 }
 
@@ -116,6 +117,7 @@ func New(deps Deps) *Module {
 		execDisplays:    map[string]*execDisplay{},
 		profileSessions: map[string]string{},
 		profileLocks:    map[string]*sync.Mutex{},
+		jobs:            map[string]*execJob{},
 	}
 }
 
@@ -213,6 +215,7 @@ func (m *Module) Stop() error {
 	}
 	m.mu.Unlock()
 
+	m.stopAllJobs()
 	for _, d := range disps {
 		if d != nil && d.be != nil {
 			_ = d.be.Close()
@@ -954,6 +957,9 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			return nil, errors.New("target is required")
 		}
 		command := strArg(args, "command")
+		if boolArg(args, "background", false) {
+			return m.startBackgroundExec(target, command, strArg(args, "cwd"), intArg(args, "timeoutMs", 0), intArg(args, "maxBytes", 0), agentName, entryID)
+		}
 		timeoutMs := intArg(args, "timeoutMs", 30000)
 		maxBytes := intArg(args, "maxBytes", 65536)
 		switch {
@@ -968,6 +974,9 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			}
 			return m.execSSH(ctx, sid, command, timeoutMs, maxBytes, agentName, entryID)
 		}
+
+	case "exec_job":
+		return m.execJobTool(ctx, args)
 
 	case "send_input":
 		sid := strArg(args, "sessionId")
@@ -1688,6 +1697,11 @@ func summarizeCommand(tool string, args map[string]any) string {
 		return strings.TrimRight(strArg(args, "text"), "\r\n")
 	case "exec":
 		return strings.TrimRight(strArg(args, "command"), "\r\n")
+	case "exec_job":
+		if jid := strArg(args, "jobId"); jid != "" {
+			return fmt.Sprintf("%s %s", strArg(args, "action"), jid)
+		}
+		return strArg(args, "action")
 	case "open_session":
 		switch strArg(args, "kind") {
 		case "local":
@@ -2004,14 +2018,27 @@ func (m *Module) toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "exec",
-			"description": "Execute a non-interactive command (no PTY) on 'local' (PowerShell 5.1 on Windows, sh elsewhere), 'adb:<serial>', an open SSH '<sessionId>', or a saved SSH profile name/ID (auto-connects if not open). Returns exact stdout, stderr, exitCode, and durationMs.",
+			"description": "Execute a non-interactive command (no PTY) on 'local' (PowerShell 5.1 on Windows, sh elsewhere), 'adb:<serial>', an open SSH '<sessionId>', or a saved SSH profile name/ID (auto-connects if not open). Set background: true for long-running commands to return immediately with a jobId and inspect live output via exec_job.",
 			"inputSchema": obj(map[string]any{
-				"target":    s("Execution target: 'local', 'adb:<serial>', open SSH '<sessionId>', or saved SSH profile name/ID"),
-				"command":   s("Shell command to run"),
-				"cwd":       s("Optional working directory (local only)"),
-				"timeoutMs": i("Timeout in ms (default 30000, max 300000)"),
-				"maxBytes":  i("Max stdout/stderr bytes each (default 65536)"),
+				"target":     s("Execution target: 'local', 'adb:<serial>', open SSH '<sessionId>', or saved SSH profile name/ID"),
+				"command":    s("Shell command to run"),
+				"cwd":        s("Optional working directory (local only)"),
+				"background": b("Run in background and return immediately with a jobId (default false; no 5-minute timeout cap)"),
+				"timeoutMs":  i("Timeout in ms (sync: default 30000, max 300000; background: optional, 0 = no timeout)"),
+				"maxBytes":   i("Max stdout/stderr bytes each (default 65536 sync, 1048576 background)"),
 			}, "target", "command"),
+		},
+		{
+			"name":        "exec_job",
+			"description": "Inspect, wait for, list, or kill background jobs started with exec(background: true). Supports incremental byte-offset output reads while the command is still running.",
+			"inputSchema": obj(map[string]any{
+				"action":       e("Job action", "list", "read", "wait", "kill"),
+				"jobId":        s("Background job ID (required for read, wait, kill)"),
+				"stdoutOffset": i("Byte offset to read new stdout from (default 0)"),
+				"stderrOffset": i("Byte offset to read new stderr from (default 0)"),
+				"maxBytes":     i("Max bytes per stream to return (default 65536)"),
+				"timeoutMs":    i("For read: optional wait up to N ms for new output (default 0). For wait: max time to wait for completion (default 30000, max 300000)"),
+			}, "action"),
 		},
 		{
 			"name":        "send_input",

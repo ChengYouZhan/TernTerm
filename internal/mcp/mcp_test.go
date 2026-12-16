@@ -117,8 +117,8 @@ func TestInitializeAndResources(t *testing.T) {
 
 	toolsResp := rpcCall(t, url, token, "tools/list", map[string]any{})
 	tools := toolsResp.Result.(map[string]any)["tools"].([]any)
-	if len(tools) != 11 {
-		t.Fatalf("expected 11 tools when all modules enabled, got %d tools", len(tools))
+	if len(tools) != 12 {
+		t.Fatalf("expected 12 tools when all modules enabled, got %d tools", len(tools))
 	}
 
 	resRead := rpcCall(t, url, token, "resources/read", map[string]any{"uri": "ternterm://instructions"})
@@ -167,7 +167,7 @@ func TestAgentInstructionsToolsExist(t *testing.T) {
 	}
 
 	expectedTools := []string{
-		"discover", "open_session", "close_session", "exec",
+		"discover", "open_session", "close_session", "exec", "exec_job",
 		"send_input", "read_output", "fs_op", "fs_transfer",
 		"ssh_forward", "script", "sysmon_sample",
 	}
@@ -228,8 +228,8 @@ func TestDynamicToolFilteringByModule(t *testing.T) {
 		t.Fatalf("tools/list error: %+v", toolsResp.Error)
 	}
 	tools := toolsResp.Result.(map[string]any)["tools"].([]any)
-	if len(tools) != 8 {
-		t.Fatalf("expected 8 core tools when sshfwd/scripts/sysmon disabled, got %d", len(tools))
+	if len(tools) != 9 {
+		t.Fatalf("expected 9 core tools when sshfwd/scripts/sysmon disabled, got %d", len(tools))
 	}
 	coreSet := make(map[string]bool, len(tools))
 	for _, raw := range tools {
@@ -246,8 +246,8 @@ func TestDynamicToolFilteringByModule(t *testing.T) {
 	enabled["scripts"] = true
 	toolsResp = rpcCall(t, url, st.Token, "tools/list", map[string]any{})
 	tools = toolsResp.Result.(map[string]any)["tools"].([]any)
-	if len(tools) != 10 {
-		t.Fatalf("expected 10 tools after enabling sshfwd and scripts, got %d", len(tools))
+	if len(tools) != 11 {
+		t.Fatalf("expected 11 tools after enabling sshfwd and scripts, got %d", len(tools))
 	}
 }
 

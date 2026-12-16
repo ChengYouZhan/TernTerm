@@ -162,6 +162,9 @@ func isMutatingTool(tool string, args map[string]any) bool {
 		return action != "list" && action != "read"
 	case "ssh_forward", "script":
 		return strArg(args, "action") != "list"
+	case "exec_job":
+		action := strArg(args, "action")
+		return action != "list" && action != "read" && action != "wait"
 	default:
 		return true
 	}
