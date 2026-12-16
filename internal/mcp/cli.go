@@ -1,0 +1,890 @@
+package mcp
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"ternterm/internal/version"
+)
+
+// IsCLISubcommand reports whether arg should dispatch to the CLI client
+// instead of launching the Ternterm GUI.
+func IsCLISubcommand(arg string) bool {
+	switch arg {
+	case "exec", "job", "upload", "download", "ls", "read", "write", "rm",
+		"discover", "open", "close", "send", "output",
+		"help", "-h", "--help", "version", "--version":
+		return true
+	default:
+		return false
+	}
+}
+
+type cliClient struct {
+	endpoint string
+	token    string
+	http     *http.Client
+}
+
+func newCLIClient(configDir, urlOverride, tokenOverride string) (*cliClient, error) {
+	if configDir == "" {
+		configDir = os.Getenv("TERNTERM_CONFIG_DIR")
+	}
+	if configDir == "" {
+		configDir = DefaultConfigDir()
+	}
+	endpoint := strings.TrimSpace(urlOverride)
+	if endpoint == "" {
+		endpoint = strings.TrimSpace(os.Getenv("TERNTERM_MCP_URL"))
+	}
+	token := strings.TrimSpace(tokenOverride)
+	if token == "" {
+		token = strings.TrimSpace(os.Getenv("TERNTERM_MCP_TOKEN"))
+	}
+
+	if endpoint == "" || token == "" {
+		s, err := loadBridgeSettingsReadOnly(filepath.Join(configDir, "mcp.json"))
+		if err != nil && endpoint == "" {
+			return nil, fmt.Errorf("cannot read %s: %w (open Ternterm and enable MCP Server)", filepath.Join(configDir, "mcp.json"), err)
+		}
+		if endpoint == "" {
+			port := s.Port
+			if port <= 0 {
+				port = DefaultPort
+			}
+			endpoint = fmt.Sprintf("http://127.0.0.1:%d", port)
+		}
+		if token == "" {
+			token = s.Token
+		}
+	}
+
+	endpoint = strings.TrimRight(endpoint, "/")
+	endpoint = strings.TrimSuffix(endpoint, "/mcp")
+	endpoint = strings.TrimSuffix(endpoint, "/api/call")
+
+	return &cliClient{
+		endpoint: endpoint + "/api/call",
+		token:    token,
+		http:     &http.Client{Timeout: 0}, // commands may wait for user approval or long exec
+	}, nil
+}
+
+func loadBridgeSettingsReadOnly(path string) (Settings, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return Settings{Port: DefaultPort}, err
+	}
+	var s Settings
+	if err := json.Unmarshal(raw, &s); err != nil {
+		return Settings{Port: DefaultPort}, err
+	}
+	if s.Port <= 0 || s.Port > 65535 {
+		s.Port = DefaultPort
+	}
+	return s, nil
+}
+
+type cliCallResult struct {
+	OK    bool            `json:"ok"`
+	Text  string          `json:"text"`
+	Data  json.RawMessage `json:"data"`
+	Error string          `json:"error"`
+}
+
+func (c *cliClient) call(tool string, args map[string]any) (cliCallResult, error) {
+	rawArgs, err := json.Marshal(args)
+	if err != nil {
+		return cliCallResult{}, err
+	}
+	body := marshalJSONNoEscape(apiCallRequest{
+		Tool:      tool,
+		Arguments: rawArgs,
+		Client:    "ternterm-cli",
+	}, false)
+	req, err := http.NewRequest(http.MethodPost, c.endpoint, bytes.NewReader(body))
+	if err != nil {
+		return cliCallResult{}, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return cliCallResult{}, fmt.Errorf("cannot reach Ternterm MCP server (%s): %w\nOpen Ternterm and enable the MCP Server module.", c.endpoint, err)
+	}
+	defer resp.Body.Close()
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return cliCallResult{}, err
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return cliCallResult{}, errors.New("unauthorized: token mismatch with running Ternterm MCP server")
+	}
+	var out cliCallResult
+	if err := json.Unmarshal(respBytes, &out); err != nil {
+		return cliCallResult{}, fmt.Errorf("server returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+	}
+	if !out.OK {
+		msg := out.Error
+		if msg == "" {
+			msg = "command failed"
+		}
+		return out, errors.New(msg)
+	}
+	return out, nil
+}
+
+// RunCLI executes a ternterm CLI command against the running Ternterm MCP
+// server and returns the process exit code.
+func RunCLI(configDir string, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		printCLIUsage(stdout)
+		return 0
+	}
+
+	// Parse optional global flags before the subcommand.
+	var urlFlag, tokenFlag, cfgFlag string
+	var globalJSON bool
+	for len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		switch {
+		case args[0] == "-h" || args[0] == "--help":
+			printCLIUsage(stdout)
+			return 0
+		case args[0] == "--version":
+			fmt.Fprintf(stdout, "ternterm %s\n", version.Current().Version)
+			return 0
+		case args[0] == "--json":
+			globalJSON = true
+			args = args[1:]
+		case args[0] == "--url" && len(args) >= 2:
+			urlFlag = args[1]
+			args = args[2:]
+		case args[0] == "--token" && len(args) >= 2:
+			tokenFlag = args[1]
+			args = args[2:]
+		case args[0] == "--config-dir" && len(args) >= 2:
+			cfgFlag = args[1]
+			args = args[2:]
+		default:
+			fmt.Fprintf(stderr, "unknown flag: %s\n", args[0])
+			return 2
+		}
+	}
+	if len(args) == 0 {
+		printCLIUsage(stdout)
+		return 0
+	}
+	if cfgFlag != "" {
+		configDir = cfgFlag
+	}
+
+	sub := args[0]
+	rest := args[1:]
+
+	switch sub {
+	case "help":
+		printCLIUsage(stdout)
+		return 0
+	case "version":
+		fmt.Fprintf(stdout, "ternterm %s\n", version.Current().Version)
+		return 0
+	}
+
+	client, err := newCLIClient(configDir, urlFlag, tokenFlag)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+
+	switch sub {
+	case "exec":
+		return cliExec(client, rest, globalJSON, stdout, stderr)
+	case "job":
+		return cliJob(client, rest, globalJSON, stdout, stderr)
+	case "upload":
+		return cliTransfer(client, "upload", rest, globalJSON, stdout, stderr)
+	case "download":
+		return cliTransfer(client, "download", rest, globalJSON, stdout, stderr)
+	case "ls":
+		return cliLS(client, rest, globalJSON, stdout, stderr)
+	case "read":
+		return cliRead(client, rest, globalJSON, stdout, stderr)
+	case "write":
+		return cliWrite(client, rest, globalJSON, stdin, stdout, stderr)
+	case "rm":
+		return cliRM(client, rest, globalJSON, stdout, stderr)
+	case "discover":
+		return cliDiscover(client, rest, globalJSON, stdout, stderr)
+	case "open":
+		return cliOpen(client, rest, globalJSON, stdout, stderr)
+	case "close":
+		return cliClose(client, rest, globalJSON, stdout, stderr)
+	case "send":
+		return cliSend(client, rest, globalJSON, stdout, stderr)
+	case "output":
+		return cliOutput(client, rest, globalJSON, stdout, stderr)
+	default:
+		fmt.Fprintf(stderr, "unknown subcommand %q (run 'ternterm help')\n", sub)
+		return 2
+	}
+}
+
+func printCLIUsage(w io.Writer) {
+	fmt.Fprint(w, `Usage: ternterm [global-flags] <command> [args...]
+
+Commands:
+  exec [-b] [--timeout MS] [--cwd DIR] <target> <command...>
+      Run a command on 'local', 'adb:<serial>', a session ID, or a saved SSH
+      profile name (auto-connects if not open). Writes raw stdout/stderr and
+      exits with the remote exit code. With -b, runs in background and prints
+      the jobId.
+
+  job list
+  job read <jobId> [--stdout-offset N] [--stderr-offset N] [--wait MS]
+  job wait <jobId> [--stdout-offset N] [--stderr-offset N] [--timeout MS]
+  job kill <jobId>
+      Inspect, wait for, or kill background exec jobs.
+
+  upload <target> <localPath> <remotePath>
+  download <target> <remotePath> <localDir>
+      Transfer files or folders with live progress in Ternterm.
+
+  ls <target> [path]
+  read <target> <path>
+  write <target> <path> [--content TEXT]   (reads stdin if --content omitted)
+  rm <target> <path>
+      Filesystem operations on 'local', 'adb:<serial>', or SSH profile/session.
+
+  discover [all|sessions|profiles|devices]
+  open <local|ssh|serial|adb> [target] [--baud N] [--host H] [--port N] [--user U] [--key PATH]
+  close <target>
+  send [--enter] [--hex] [--wait PATTERN] [--timeout MS] <target> [text...]
+  output [--lines N] [--since CURSOR] [--wait PATTERN] [--timeout MS] <target>
+
+Global flags:
+  --json             Output structured JSON
+  --url URL          Override MCP server URL (env: TERNTERM_MCP_URL)
+  --token TOKEN      Override MCP bearer token (env: TERNTERM_MCP_TOKEN)
+  --config-dir DIR   Override config directory (env: TERNTERM_CONFIG_DIR)
+`)
+}
+
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	return fs
+}
+
+// parseFlagsInterspersed parses flags even when they appear after positional
+// arguments (e.g. `ternterm job read job1 --wait 2000`). Do not use for
+// subcommands whose positional arguments may themselves contain flags (`exec`,
+// `send`).
+func parseFlagsInterspersed(fs *flag.FlagSet, args []string) ([]string, error) {
+	var pos []string
+	for len(args) > 0 {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			break
+		}
+		if rest[0] == "--" {
+			pos = append(pos, rest[1:]...)
+			break
+		}
+		pos = append(pos, rest[0])
+		args = rest[1:]
+	}
+	return pos, nil
+}
+
+func printJSON(w io.Writer, raw json.RawMessage) {
+	var buf bytes.Buffer
+	if json.Indent(&buf, raw, "", "  ") == nil {
+		_, _ = w.Write(buf.Bytes())
+		_, _ = w.Write([]byte("\n"))
+		return
+	}
+	_, _ = w.Write(raw)
+	_, _ = w.Write([]byte("\n"))
+}
+
+func cliExec(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("exec", stderr)
+	bg := fs.Bool("b", false, "run in background and print jobId")
+	bgLong := fs.Bool("background", false, "run in background and print jobId")
+	timeoutMs := fs.Int("timeout", 0, "timeout in milliseconds")
+	maxBytes := fs.Int("max-bytes", 0, "max output bytes per stream")
+	cwd := fs.String("cwd", "", "working directory (local only)")
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	pos := fs.Args()
+	if len(pos) < 2 {
+		fmt.Fprintln(stderr, "usage: ternterm exec [-b] [--timeout MS] <target> <command...>")
+		return 2
+	}
+	target := pos[0]
+	command := strings.Join(pos[1:], " ")
+	isBg := *bg || *bgLong
+
+	params := map[string]any{
+		"target":  target,
+		"command": command,
+	}
+	if isBg {
+		params["background"] = true
+	}
+	if *timeoutMs > 0 {
+		params["timeoutMs"] = *timeoutMs
+	}
+	if *maxBytes > 0 {
+		params["maxBytes"] = *maxBytes
+	}
+	if *cwd != "" {
+		params["cwd"] = *cwd
+	}
+
+	res, err := c.call("exec", params)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	if isBg {
+		var data struct {
+			JobID string `json:"jobId"`
+		}
+		if json.Unmarshal(res.Data, &data) == nil && data.JobID != "" {
+			fmt.Fprintln(stdout, data.JobID)
+			return 0
+		}
+		fmt.Fprintln(stdout, res.Text)
+		return 0
+	}
+
+	var data struct {
+		ExitCode int    `json:"exitCode"`
+		Stdout   string `json:"stdout"`
+		Stderr   string `json:"stderr"`
+		TimedOut bool   `json:"timedOut"`
+	}
+	if err := json.Unmarshal(res.Data, &data); err != nil {
+		fmt.Fprintln(stdout, res.Text)
+		return 0
+	}
+	if data.Stdout != "" {
+		_, _ = io.WriteString(stdout, data.Stdout)
+	}
+	if data.Stderr != "" {
+		_, _ = io.WriteString(stderr, data.Stderr)
+	}
+	if data.TimedOut {
+		fmt.Fprintln(stderr, "ternterm: command timed out")
+		return 124
+	}
+	return data.ExitCode
+}
+
+func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprintln(stderr, "usage: ternterm job <list|read|wait|kill> ...")
+		return 2
+	}
+	action := args[0]
+	rest := args[1:]
+
+	switch action {
+	case "list":
+		fs := newFlagSet("job list", stderr)
+		asJSON := fs.Bool("json", globalJSON, "output JSON")
+		if err := fs.Parse(rest); err != nil {
+			return 2
+		}
+		res, err := c.call("exec_job", map[string]any{"action": "list"})
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if *asJSON {
+			printJSON(stdout, res.Data)
+			return 0
+		}
+		fmt.Fprintln(stdout, res.Text)
+		return 0
+
+	case "read", "wait":
+		fs := newFlagSet("job "+action, stderr)
+		outOff := fs.Int("stdout-offset", 0, "stdout byte offset")
+		errOff := fs.Int("stderr-offset", 0, "stderr byte offset")
+		maxBytes := fs.Int("max-bytes", 0, "max bytes per stream")
+		waitMs := fs.Int("wait", 0, "wait up to N ms (alias for --timeout)")
+		timeoutMs := fs.Int("timeout", 0, "timeout in ms")
+		asJSON := fs.Bool("json", globalJSON, "output JSON")
+		pos, err := parseFlagsInterspersed(fs, rest)
+		if err != nil {
+			return 2
+		}
+		if len(pos) < 1 {
+			fmt.Fprintf(stderr, "usage: ternterm job %s <jobId> [flags]\n", action)
+			return 2
+		}
+		jobID := pos[0]
+		params := map[string]any{
+			"action": action,
+			"jobId":  jobID,
+		}
+		if *outOff > 0 {
+			params["stdoutOffset"] = *outOff
+		}
+		if *errOff > 0 {
+			params["stderrOffset"] = *errOff
+		}
+		if *maxBytes > 0 {
+			params["maxBytes"] = *maxBytes
+		}
+		t := *timeoutMs
+		if t == 0 {
+			t = *waitMs
+		}
+		if t > 0 {
+			params["timeoutMs"] = t
+		}
+
+		res, err := c.call("exec_job", params)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if *asJSON {
+			printJSON(stdout, res.Data)
+			return 0
+		}
+		if action == "wait" {
+			var data struct {
+				Status   string `json:"status"`
+				Done     bool   `json:"done"`
+				ExitCode int    `json:"exitCode"`
+				Stdout   string `json:"stdout"`
+				Stderr   string `json:"stderr"`
+				Error    string `json:"error"`
+			}
+			if json.Unmarshal(res.Data, &data) == nil {
+				if data.Stdout != "" {
+					_, _ = io.WriteString(stdout, data.Stdout)
+				}
+				if data.Stderr != "" {
+					_, _ = io.WriteString(stderr, data.Stderr)
+				}
+				if !data.Done {
+					fmt.Fprintf(stderr, "ternterm: job %s still running\n", jobID)
+					return 0
+				}
+				if data.Error != "" {
+					fmt.Fprintf(stderr, "ternterm: %s\n", data.Error)
+				}
+				if data.Status == "timed_out" {
+					return 124
+				}
+				if data.Status == "killed" {
+					return 137
+				}
+				return data.ExitCode
+			}
+		}
+		fmt.Fprintln(stdout, res.Text)
+		return 0
+
+	case "kill":
+		fs := newFlagSet("job kill", stderr)
+		asJSON := fs.Bool("json", globalJSON, "output JSON")
+		pos, err := parseFlagsInterspersed(fs, rest)
+		if err != nil {
+			return 2
+		}
+		if len(pos) < 1 {
+			fmt.Fprintln(stderr, "usage: ternterm job kill <jobId>")
+			return 2
+		}
+		res, err := c.call("exec_job", map[string]any{"action": "kill", "jobId": pos[0]})
+		if err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		if *asJSON {
+			printJSON(stdout, res.Data)
+			return 0
+		}
+		fmt.Fprintln(stdout, res.Text)
+		return 0
+
+	default:
+		fmt.Fprintf(stderr, "unknown job action %q (expected list, read, wait, or kill)\n", action)
+		return 2
+	}
+}
+
+func cliTransfer(c *cliClient, direction string, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet(direction, stderr)
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(pos) != 3 {
+		if direction == "upload" {
+			fmt.Fprintln(stderr, "usage: ternterm upload <target> <localPath> <remotePath>")
+		} else {
+			fmt.Fprintln(stderr, "usage: ternterm download <target> <remotePath> <localDir>")
+		}
+		return 2
+	}
+	params := map[string]any{
+		"fsId":      pos[0],
+		"direction": direction,
+	}
+	if direction == "upload" {
+		localPath := pos[1]
+		if abs, err := filepath.Abs(localPath); err == nil {
+			localPath = abs
+		}
+		params["localPath"] = localPath
+		params["remotePath"] = pos[2]
+	} else {
+		localDir := pos[2]
+		if abs, err := filepath.Abs(localDir); err == nil {
+			localDir = abs
+		}
+		params["remotePath"] = pos[1]
+		params["localPath"] = localDir
+	}
+	res, err := c.call("fs_transfer", params)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliLS(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("ls", stderr)
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(stderr, "usage: ternterm ls <target> [path]")
+		return 2
+	}
+	p := "."
+	if len(pos) >= 2 {
+		p = pos[1]
+	}
+	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "list", "path": p})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliRead(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("read", stderr)
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(pos) != 2 {
+		fmt.Fprintln(stderr, "usage: ternterm read <target> <path>")
+		return 2
+	}
+	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "read", "path": pos[1]})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	var tf struct {
+		Content string `json:"content"`
+	}
+	if json.Unmarshal(res.Data, &tf) == nil {
+		_, _ = io.WriteString(stdout, tf.Content)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliWrite(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := newFlagSet("write", stderr)
+	content := fs.String("content", "", "file content (reads stdin if omitted)")
+	hasContent := false
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "content" {
+			hasContent = true
+		}
+	})
+	if len(pos) != 2 {
+		fmt.Fprintln(stderr, "usage: ternterm write <target> <path> [--content TEXT]")
+		return 2
+	}
+	body := *content
+	if !hasContent {
+		raw, err := io.ReadAll(stdin)
+		if err != nil {
+			fmt.Fprintf(stderr, "error reading stdin: %v\n", err)
+			return 1
+		}
+		body = string(raw)
+	}
+	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "write", "path": pos[1], "content": body})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliRM(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("rm", stderr)
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(pos) != 2 {
+		fmt.Fprintln(stderr, "usage: ternterm rm <target> <path>")
+		return 2
+	}
+	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "remove", "path": pos[1]})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliDiscover(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("discover", stderr)
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	scope := "all"
+	if len(pos) >= 1 {
+		scope = pos[0]
+	}
+	res, err := c.call("discover", map[string]any{"scope": scope})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliOpen(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("open", stderr)
+	baud := fs.Int("baud", 0, "serial baud rate")
+	host := fs.String("host", "", "SSH host")
+	port := fs.Int("port", 0, "SSH port")
+	user := fs.String("user", "", "SSH user")
+	key := fs.String("key", "", "SSH private key path")
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(stderr, "usage: ternterm open <local|ssh|serial|adb> [target] [flags]")
+		return 2
+	}
+	params := map[string]any{"kind": pos[0]}
+	if len(pos) >= 2 {
+		params["target"] = pos[1]
+	}
+	if *baud > 0 {
+		params["baud"] = *baud
+	}
+	if *host != "" {
+		params["host"] = *host
+	}
+	if *port > 0 {
+		params["sshPort"] = *port
+	}
+	if *user != "" {
+		params["user"] = *user
+	}
+	if *key != "" {
+		params["keyPath"] = *key
+	}
+	res, err := c.call("open_session", params)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliClose(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("close", stderr)
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(pos) != 1 {
+		fmt.Fprintln(stderr, "usage: ternterm close <target>")
+		return 2
+	}
+	res, err := c.call("close_session", map[string]any{"sessionId": pos[0]})
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliSend(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("send", stderr)
+	enter := fs.Bool("enter", false, "press Enter after text")
+	isHex := fs.Bool("hex", false, "send raw hex bytes")
+	waitPat := fs.String("wait", "", "wait pattern after sending")
+	timeoutMs := fs.Int("timeout", 0, "wait timeout in ms")
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if fs.NArg() < 1 {
+		fmt.Fprintln(stderr, "usage: ternterm send [--enter] [--hex] [--wait PATTERN] <target> [text...]")
+		return 2
+	}
+	params := map[string]any{"sessionId": fs.Arg(0)}
+	payload := strings.Join(fs.Args()[1:], " ")
+	if *isHex {
+		params["hex"] = payload
+	} else if payload != "" {
+		params["text"] = payload
+	}
+	if *enter {
+		params["enter"] = true
+	}
+	if *waitPat != "" {
+		params["waitPattern"] = *waitPat
+	}
+	if *timeoutMs > 0 {
+		params["timeoutMs"] = *timeoutMs
+	}
+	res, err := c.call("send_input", params)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}
+
+func cliOutput(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+	fs := newFlagSet("output", stderr)
+	lines := fs.Int("lines", 50, "max lines")
+	since := fs.Int64("since", -1, "since cursor")
+	waitPat := fs.String("wait", "", "wait pattern")
+	timeoutMs := fs.Int("timeout", 0, "wait timeout in ms")
+	asJSON := fs.Bool("json", globalJSON, "output JSON")
+	pos, err := parseFlagsInterspersed(fs, args)
+	if err != nil {
+		return 2
+	}
+	if len(pos) != 1 {
+		fmt.Fprintln(stderr, "usage: ternterm output [--lines N] [--since CURSOR] [--wait PATTERN] <target>")
+		return 2
+	}
+	params := map[string]any{
+		"sessionId": pos[0],
+		"lines":     *lines,
+	}
+	if *since >= 0 {
+		params["sinceCursor"] = *since
+	}
+	if *waitPat != "" {
+		params["waitPattern"] = *waitPat
+	}
+	if *timeoutMs > 0 {
+		params["timeoutMs"] = *timeoutMs
+	}
+	res, err := c.call("read_output", params)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 1
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		return 0
+	}
+	fmt.Fprintln(stdout, res.Text)
+	return 0
+}

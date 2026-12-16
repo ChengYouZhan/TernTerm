@@ -385,6 +385,7 @@ func (m *Module) routes() http.Handler {
 	mux.HandleFunc("/mcp", m.handleMCPHTTP)
 	mux.HandleFunc("/sse", m.handleSSE)
 	mux.HandleFunc("/message", m.handleSSEMessage)
+	mux.HandleFunc("/api/call", m.handleAPICall)
 	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		m.mu.Lock()
 		tok := m.settings.Token
@@ -504,6 +505,44 @@ func writeRPC(w http.ResponseWriter, resp rpcResponse) {
 	enc := json.NewEncoder(w)
 	enc.SetEscapeHTML(false)
 	_ = enc.Encode(resp)
+}
+
+type apiCallRequest struct {
+	Tool      string          `json:"tool"`
+	Arguments json.RawMessage `json:"arguments,omitempty"`
+	Client    string          `json:"client,omitempty"`
+}
+
+type apiCallResponse struct {
+	OK    bool   `json:"ok"`
+	Text  string `json:"text,omitempty"`
+	Data  any    `json:"data,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+func (m *Module) handleAPICall(w http.ResponseWriter, req *http.Request) {
+	if req.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var r apiCallRequest
+	if err := json.NewDecoder(req.Body).Decode(&r); err != nil {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write(marshalJSONNoEscape(apiCallResponse{OK: false, Error: "invalid request: " + err.Error()}, false))
+		return
+	}
+	clientName := strings.TrimSpace(r.Client)
+	if clientName == "" {
+		clientName = "ternterm-cli"
+	}
+	data, text, isErr := m.runTool(req.Context(), r.Tool, r.Arguments, clientName)
+	w.Header().Set("Content-Type", "application/json")
+	if isErr {
+		_, _ = w.Write(marshalJSONNoEscape(apiCallResponse{OK: false, Error: text}, false))
+		return
+	}
+	_, _ = w.Write(marshalJSONNoEscape(apiCallResponse{OK: true, Text: text, Data: data}, false))
 }
 
 // --- JSON-RPC Method Dispatch ---
@@ -640,16 +679,24 @@ func (m *Module) dispatchRPC(ctx context.Context, r rpcRequest) (rpcResponse, bo
 // --- Security Gate + Activity Logging + Tool Execution ---
 
 func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMessage) (string, bool) {
+	_, text, isErr := m.runTool(ctx, tool, rawArgs, "")
+	return text, isErr
+}
+
+func (m *Module) runTool(ctx context.Context, tool string, rawArgs json.RawMessage, agentOverride string) (any, string, bool) {
 	if len(rawArgs) == 0 {
 		rawArgs = json.RawMessage("{}")
 	}
 	var args map[string]any
 	if err := json.Unmarshal(rawArgs, &args); err != nil {
-		return "invalid arguments: " + err.Error(), true
+		return nil, "invalid arguments: " + err.Error(), true
 	}
 
 	m.mu.Lock()
-	agentName := m.agentName
+	agentName := agentOverride
+	if agentName == "" {
+		agentName = m.agentName
+	}
 	if agentName == "" {
 		agentName = "MCP Agent"
 	}
@@ -683,7 +730,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 		msg := "Agent control is currently paused by the user in Ternterm."
 		m.activity.updateEntry(entryID, "denied", msg, "")
 		m.emitActivity()
-		return msg, true
+		return nil, msg, true
 	}
 
 	// Evaluate security policy:
@@ -710,7 +757,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 		if err != nil {
 			m.activity.updateEntry(entryID, "denied", err.Error(), "")
 			m.emitActivity()
-			return "Approval cancelled: " + err.Error(), true
+			return nil, "Approval cancelled: " + err.Error(), true
 		}
 		switch dec.Decision {
 		case DecisionApprove:
@@ -723,7 +770,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 			msg := "User declined this action and provided alternative instructions: " + note
 			m.activity.updateEntry(entryID, "custom", msg, note)
 			m.emitActivity()
-			return msg, false
+			return nil, msg, false
 		default:
 			msg := "Action denied by user."
 			if dec.Note != "" {
@@ -731,7 +778,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 			}
 			m.activity.updateEntry(entryID, "denied", msg, dec.Note)
 			m.emitActivity()
-			return msg, true
+			return nil, msg, true
 		}
 	}
 
@@ -739,7 +786,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 	if err != nil {
 		m.activity.updateEntry(entryID, "error", err.Error(), "")
 		m.emitActivity()
-		return err.Error(), true
+		return nil, err.Error(), true
 	}
 
 	// Track session activity for send/connect operations.
@@ -762,7 +809,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 	m.emitActivity()
 	m.emitStatus()
 
-	return formatToolResult(tool, args, res), false
+	return res, formatToolResult(tool, args, res), false
 }
 
 func (m *Module) requestApproval(ctx context.Context, req ApprovalRequest) (ApprovalDecision, error) {

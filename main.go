@@ -34,6 +34,12 @@ func pluginsFS() fs.FS {
 }
 
 func main() {
+	// CLI mode: `ternterm exec vmware "..."`, `ternterm upload ...`, etc.
+	if len(os.Args) > 1 && mcp.IsCLISubcommand(os.Args[1]) {
+		mcp.AttachParentConsole()
+		os.Exit(mcp.RunCLI(mcp.DefaultConfigDir(), os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
+
 	// Stdio MCP bridge mode: `ternterm --mcp-stdio` forwards stdin/stdout
 	// JSON-RPC to the running Ternterm GUI's local MCP HTTP server.
 	for _, arg := range os.Args[1:] {
