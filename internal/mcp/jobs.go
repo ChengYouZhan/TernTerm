@@ -109,6 +109,12 @@ func (b *jobBuffer) totalBytes() int64 {
 	return b.total
 }
 
+func (b *jobBuffer) readAll() (string, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return string(b.data), b.base > 0
+}
+
 type execJob struct {
 	id        string
 	target    string
@@ -305,8 +311,16 @@ func (m *Module) stopAllJobs() {
 }
 
 func (m *Module) startBackgroundExec(target, command, cwd string, timeoutMs, maxBytes int, agentName, entryID string) (any, error) {
+	_, meta, err := m.startBackgroundExecJob(target, command, cwd, timeoutMs, maxBytes, true, agentName, entryID)
+	if err != nil {
+		return nil, err
+	}
+	return meta, nil
+}
+
+func (m *Module) startBackgroundExecJob(target, command, cwd string, timeoutMs, maxBytes int, isBackground bool, agentName, entryID string) (*execJob, map[string]any, error) {
 	if command == "" {
-		return nil, errors.New("command is required")
+		return nil, nil, errors.New("command is required")
 	}
 	bufMax := maxBytes
 	if bufMax <= 0 {
@@ -334,6 +348,11 @@ func (m *Module) startBackgroundExec(target, command, cwd string, timeoutMs, max
 		status:    "running",
 	}
 
+	headerTool := "exec"
+	if isBackground {
+		headerTool = "exec(bg:" + job.id + ")"
+	}
+
 	switch {
 	case target == "local":
 		disp, dispID := m.ensureExecDisplay("local", "AI Exec · local", "local", agentName)
@@ -341,8 +360,8 @@ func (m *Module) startBackgroundExec(target, command, cwd string, timeoutMs, max
 			m.activity.setEntrySessionID(entryID, dispID)
 		}
 		m.registerJob(job)
-		go m.runLocalBackground(jobCtx, job, cwd, disp)
-		return map[string]any{
+		go m.runLocalBackground(jobCtx, job, cwd, headerTool, disp)
+		return job, map[string]any{
 			"jobId":      job.id,
 			"target":     "local",
 			"command":    command,
@@ -353,20 +372,20 @@ func (m *Module) startBackgroundExec(target, command, cwd string, timeoutMs, max
 	case strings.HasPrefix(target, "adb:"):
 		if m.deps.ADB == nil {
 			cancel()
-			return nil, errors.New("ADB module unavailable")
+			return nil, nil, errors.New("ADB module unavailable")
 		}
 		serial := strings.TrimPrefix(target, "adb:")
 		if serial == "" {
 			cancel()
-			return nil, errors.New("serial is required")
+			return nil, nil, errors.New("serial is required")
 		}
 		disp, dispID := m.ensureExecDisplay("adb:"+serial, "AI Exec · adb "+serial, "adb:"+serial, agentName)
 		if dispID != "" {
 			m.activity.setEntrySessionID(entryID, dispID)
 		}
 		m.registerJob(job)
-		go m.runADBBackground(jobCtx, job, serial, disp)
-		return map[string]any{
+		go m.runADBBackground(jobCtx, job, serial, headerTool, disp)
+		return job, map[string]any{
 			"jobId":      job.id,
 			"target":     target,
 			"command":    command,
@@ -377,18 +396,14 @@ func (m *Module) startBackgroundExec(target, command, cwd string, timeoutMs, max
 	default:
 		if m.deps.SSH == nil {
 			cancel()
-			return nil, errors.New("SSH module unavailable")
+			return nil, nil, errors.New("SSH module unavailable")
 		}
-		sid, err := m.resolveSessionTarget(target, agentName, true)
+		sid, client, sess, err := m.openSSHExecSession(target, agentName)
 		if err != nil {
 			cancel()
-			return nil, err
+			return nil, nil, err
 		}
-		client, err := m.deps.SSH.Client(sid)
-		if err != nil {
-			cancel()
-			return nil, err
-		}
+		_ = client
 		targetLabel := sid
 		machine := sid
 		if m.deps.Terms != nil {
@@ -407,8 +422,8 @@ func (m *Module) startBackgroundExec(target, command, cwd string, timeoutMs, max
 			m.activity.setEntrySessionID(entryID, dispID)
 		}
 		m.registerJob(job)
-		go m.runSSHBackground(jobCtx, job, client, targetLabel, disp)
-		return map[string]any{
+		go m.runSSHBackgroundSession(jobCtx, job, sess, targetLabel, headerTool, disp)
+		return job, map[string]any{
 			"jobId":      job.id,
 			"target":     targetLabel,
 			"sessionId":  sid,
@@ -419,7 +434,158 @@ func (m *Module) startBackgroundExec(target, command, cwd string, timeoutMs, max
 	}
 }
 
-func (m *Module) runLocalBackground(ctx context.Context, job *execJob, cwd string, disp *execDisplay) {
+// openSSHExecSession resolves target (sessionId or saved SSH profile name/ID),
+// opens a new ssh.Session, and if the target is a saved SSH profile whose
+// existing connection went stale, automatically reconnects once and retries.
+func (m *Module) openSSHExecSession(target, agentName string) (string, *ssh.Client, *ssh.Session, error) {
+	sid, err := m.resolveSessionTarget(target, agentName, true)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	client, err := m.deps.SSH.Client(sid)
+	if err == nil {
+		sess, sessErr := client.NewSession()
+		if sessErr == nil {
+			return sid, client, sess, nil
+		}
+		err = sessErr
+	}
+	// If target refers to a saved SSH profile, forget the stale session and reconnect once.
+	p, isProfile, pErr := m.findSSHProfile(target)
+	if pErr != nil || !isProfile {
+		return "", nil, nil, err
+	}
+	m.forgetSessionProfile(sid)
+	if m.deps.Terms != nil {
+		_ = m.deps.Terms.Close(sid)
+	}
+	newSID, recErr := m.autoConnectProfile(p, agentName)
+	if recErr != nil {
+		return "", nil, nil, fmt.Errorf("SSH session stale (%v); reconnect failed: %w", err, recErr)
+	}
+	client, err = m.deps.SSH.Client(newSID)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	sess, err := client.NewSession()
+	if err != nil {
+		return "", nil, nil, err
+	}
+	return newSID, client, sess, nil
+}
+
+// execSyncOrDetach runs command synchronously up to timeoutMs. If it finishes
+// in time, it returns the normal exitCode/stdout/stderr result (with ANSI
+// stripped unless rawAnsi is true and head+tail truncation applied). If it is
+// still running when timeoutMs elapses and killOnTimeout is false (default),
+// it leaves the job running in the background and returns the partial output
+// along with detached=true and jobId so the caller can inspect/wait/kill it
+// via exec_job.
+func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd string, timeoutMs, maxBytes int, rawAnsi, killOnTimeout bool, agentName, entryID string) (any, error) {
+	timeout, maxB := clampExecLimits(timeoutMs, maxBytes)
+	bufCap := defaultJobBufferBytes
+	if maxB > bufCap {
+		bufCap = maxB
+	}
+	jobTimeoutMs := 0
+	if killOnTimeout {
+		jobTimeoutMs = int(timeout.Milliseconds())
+	}
+	job, meta, err := m.startBackgroundExecJob(target, command, cwd, jobTimeoutMs, bufCap, false, agentName, entryID)
+	if err != nil {
+		return nil, err
+	}
+	resTarget := job.target
+	if sid, ok := meta["sessionId"].(string); ok && sid != "" {
+		resTarget = sid
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case <-job.doneCh:
+		job.mu.Lock()
+		status := job.status
+		exitCode := job.exitCode
+		errMsg := job.errMsg
+		dur := job.durationMsLocked()
+		job.mu.Unlock()
+		if status == "failed" && errMsg != "" {
+			return nil, errors.New(errMsg)
+		}
+		rawOut, bufOutTrunc := job.stdout.readAll()
+		rawErr, bufErrTrunc := job.stderr.readAll()
+		outStr, outTrunc := cleanAndTruncateHeadTail(rawOut, maxB, rawAnsi)
+		errStr, errTrunc := cleanAndTruncateHeadTail(rawErr, maxB, rawAnsi)
+		res := map[string]any{
+			"target":          resTarget,
+			"exitCode":        exitCode,
+			"stdout":          outStr,
+			"stderr":          errStr,
+			"stdoutTruncated": bufOutTrunc || outTrunc,
+			"stderrTruncated": bufErrTrunc || errTrunc,
+			"timedOut":        status == "timed_out",
+			"durationMs":      dur,
+		}
+		if sid, ok := meta["sessionId"]; ok {
+			res["sessionId"] = sid
+		}
+		return res, nil
+
+	case <-timer.C:
+		if killOnTimeout {
+			job.kill()
+			waitKill := time.NewTimer(2 * time.Second)
+			select {
+			case <-job.doneCh:
+			case <-waitKill.C:
+			}
+			waitKill.Stop()
+			rawOut, bufOutTrunc := job.stdout.readAll()
+			rawErr, bufErrTrunc := job.stderr.readAll()
+			outStr, outTrunc := cleanAndTruncateHeadTail(rawOut, maxB, rawAnsi)
+			errStr, errTrunc := cleanAndTruncateHeadTail(rawErr, maxB, rawAnsi)
+			res := map[string]any{
+				"target":          resTarget,
+				"exitCode":        -1,
+				"stdout":          outStr,
+				"stderr":          errStr,
+				"stdoutTruncated": bufOutTrunc || outTrunc,
+				"stderrTruncated": bufErrTrunc || errTrunc,
+				"timedOut":        true,
+				"durationMs":      job.durationMs(),
+			}
+			if sid, ok := meta["sessionId"]; ok {
+				res["sessionId"] = sid
+			}
+			return res, nil
+		}
+		// Auto-detach: keep the job running in the background and return partial output + jobId.
+		snap := job.snapshot(0, 0, maxB)
+		snap["stdout"] = stripANSIIfNeeded(strVal(snap["stdout"]), rawAnsi)
+		snap["stderr"] = stripANSIIfNeeded(strVal(snap["stderr"]), rawAnsi)
+		snap["timedOut"] = true
+		snap["detached"] = true
+		if sid, ok := meta["sessionId"]; ok {
+			snap["sessionId"] = sid
+		}
+		return snap, nil
+
+	case <-ctx.Done():
+		job.kill()
+		return nil, ctx.Err()
+	}
+}
+
+func (j *execJob) durationMsLocked() int64 {
+	if !j.finishedAt.IsZero() {
+		return j.finishedAt.Sub(j.startedAt).Milliseconds()
+	}
+	return time.Since(j.startedAt).Milliseconds()
+}
+
+func (m *Module) runLocalBackground(ctx context.Context, job *execJob, cwd, headerTool string, disp *execDisplay) {
 	defer job.cancel()
 	var cmd *exec.Cmd
 	if runtime.GOOS == "windows" {
@@ -434,7 +600,7 @@ func (m *Module) runLocalBackground(ctx context.Context, job *execJob, cwd strin
 	outTarget := io.Writer(job.stdout)
 	errTarget := io.Writer(job.stderr)
 	if disp != nil {
-		disp.WriteHeader("exec(bg:"+job.id+")", "local", job.command)
+		disp.WriteHeader(headerTool, "local", job.command)
 		outTarget = io.MultiWriter(job.stdout, disp.StdoutWriter())
 		errTarget = io.MultiWriter(job.stderr, disp.StderrWriter())
 	}
@@ -469,19 +635,14 @@ func (m *Module) runLocalBackground(ctx context.Context, job *execJob, cwd strin
 	}
 }
 
-func (m *Module) runSSHBackground(ctx context.Context, job *execJob, client *ssh.Client, targetLabel string, disp *execDisplay) {
+func (m *Module) runSSHBackgroundSession(ctx context.Context, job *execJob, sess *ssh.Session, targetLabel, headerTool string, disp *execDisplay) {
 	defer job.cancel()
-	sess, err := client.NewSession()
-	if err != nil {
-		job.finish(-1, false, err)
-		return
-	}
 	defer sess.Close()
 
 	outTarget := io.Writer(job.stdout)
 	errTarget := io.Writer(job.stderr)
 	if disp != nil {
-		disp.WriteHeader("exec(bg:"+job.id+")", targetLabel, job.command)
+		disp.WriteHeader(headerTool, targetLabel, job.command)
 		outTarget = io.MultiWriter(job.stdout, disp.StdoutWriter())
 		errTarget = io.MultiWriter(job.stderr, disp.StderrWriter())
 	}
@@ -522,12 +683,12 @@ func (m *Module) runSSHBackground(ctx context.Context, job *execJob, client *ssh
 	}
 }
 
-func (m *Module) runADBBackground(ctx context.Context, job *execJob, serial string, disp *execDisplay) {
+func (m *Module) runADBBackground(ctx context.Context, job *execJob, serial, headerTool string, disp *execDisplay) {
 	defer job.cancel()
 	outTarget := io.Writer(job.stdout)
 	errTarget := io.Writer(job.stderr)
 	if disp != nil {
-		disp.WriteHeader("exec(bg:"+job.id+")", serial, job.command)
+		disp.WriteHeader(headerTool, serial, job.command)
 		outTarget = io.MultiWriter(job.stdout, disp.StdoutWriter())
 		errTarget = io.MultiWriter(job.stderr, disp.StderrWriter())
 	}
@@ -599,7 +760,11 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 				timer.Stop()
 			}
 		}
-		return job.snapshot(outOff, errOff, maxBytes), nil
+		rawAnsi := boolArg(args, "rawAnsi", false)
+		snap := job.snapshot(outOff, errOff, maxBytes)
+		snap["stdout"] = stripANSIIfNeeded(strVal(snap["stdout"]), rawAnsi)
+		snap["stderr"] = stripANSIIfNeeded(strVal(snap["stderr"]), rawAnsi)
+		return snap, nil
 
 	case "wait":
 		job, err := m.getJob(strArg(args, "jobId"))
@@ -631,7 +796,11 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 			return nil, ctx.Err()
 		}
 		timer.Stop()
-		return job.snapshot(outOff, errOff, maxBytes), nil
+		rawAnsi := boolArg(args, "rawAnsi", false)
+		snap := job.snapshot(outOff, errOff, maxBytes)
+		snap["stdout"] = stripANSIIfNeeded(strVal(snap["stdout"]), rawAnsi)
+		snap["stderr"] = stripANSIIfNeeded(strVal(snap["stderr"]), rawAnsi)
+		return snap, nil
 
 	case "kill":
 		job, err := m.getJob(strArg(args, "jobId"))

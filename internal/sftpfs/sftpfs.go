@@ -304,7 +304,7 @@ func (m *Module) Download(sessionID string, remotePaths []string, localDir strin
 		rp := rp
 		t := xfer.Transfer{SessionID: sessionID, Direction: xfer.Download, Name: path.Base(rp), Src: rp, Dst: localDir, Engine: engineSFTP}
 		ids = append(ids, m.xfers.Start(m.appCtx(), t, func(ctx context.Context, p *xfer.Progress) error {
-			return m.download(ctx, p, c, rp, localDir)
+			return m.download(ctx, p, c, rp, localDir, false)
 		}))
 	}
 	return ids, nil
@@ -341,16 +341,21 @@ func (m *Module) UploadPath(ctx context.Context, sessionID, localPath, remotePat
 }
 
 // DownloadPath streams a remote file or folder into localDir and waits until
-// the queued transfer finishes.
-func (m *Module) DownloadPath(ctx context.Context, sessionID, remotePath, localDir string) (Transfer, error) {
+// the queued transfer finishes. When overwrite is true, an existing file or
+// folder at the destination is replaced instead of auto-renamed.
+func (m *Module) DownloadPath(ctx context.Context, sessionID, remotePath, localDir string, overwrite bool) (Transfer, error) {
 	if err := os.MkdirAll(localDir, 0o755); err != nil {
 		return Transfer{}, err
 	}
-	ids, err := m.Download(sessionID, []string{remotePath}, localDir)
+	c, err := m.conn(sessionID)
 	if err != nil {
 		return Transfer{}, err
 	}
-	return m.xfers.Wait(ctx, ids[0])
+	t := xfer.Transfer{SessionID: sessionID, Direction: xfer.Download, Name: path.Base(remotePath), Src: remotePath, Dst: localDir, Engine: engineSFTP}
+	id := m.xfers.Start(m.appCtx(), t, func(tctx context.Context, p *xfer.Progress) error {
+		return m.download(tctx, p, c, remotePath, localDir, overwrite)
+	})
+	return m.xfers.Wait(ctx, id)
 }
 
 func (m *Module) CancelTransfer(id string) { m.xfers.Cancel(id) }

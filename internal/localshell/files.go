@@ -267,12 +267,13 @@ func (m *Module) UploadPath(ctx context.Context, srcPath, dstDir string) (xfer.T
 }
 
 // DownloadPath copies a local file or folder into dstDir and waits until the
-// queued transfer finishes.
-func (m *Module) DownloadPath(ctx context.Context, srcPath, dstDir string) (xfer.Transfer, error) {
+// queued transfer finishes. When overwrite is true, an existing file or folder
+// at the destination is replaced instead of auto-renamed.
+func (m *Module) DownloadPath(ctx context.Context, srcPath, dstDir string, overwrite bool) (xfer.Transfer, error) {
 	if err := os.MkdirAll(dstDir, 0o755); err != nil {
 		return xfer.Transfer{}, err
 	}
-	ids, err := m.CopyOut("local", []string{srcPath}, dstDir)
+	ids, err := m.copyItemsOpts("local", xfer.Download, []string{srcPath}, dstDir, overwrite)
 	if err != nil {
 		return xfer.Transfer{}, err
 	}
@@ -280,6 +281,10 @@ func (m *Module) DownloadPath(ctx context.Context, srcPath, dstDir string) (xfer
 }
 
 func (m *Module) copyItems(sessionID string, dir xfer.Direction, srcPaths []string, dstDir string) ([]string, error) {
+	return m.copyItemsOpts(sessionID, dir, srcPaths, dstDir, false)
+}
+
+func (m *Module) copyItemsOpts(sessionID string, dir xfer.Direction, srcPaths []string, dstDir string, overwrite bool) ([]string, error) {
 	ctx, err := m.live()
 	if err != nil {
 		return nil, err
@@ -290,7 +295,10 @@ func (m *Module) copyItems(sessionID string, dir xfer.Direction, srcPaths []stri
 	var ids []string
 	for _, src := range srcPaths {
 		src := src
-		dst := xfer.UniquePath(filepath.Join(dstDir, xfer.BaseName(src)))
+		dst := filepath.Join(dstDir, xfer.BaseName(src))
+		if !overwrite {
+			dst = xfer.UniquePath(dst)
+		}
 		t := xfer.Transfer{
 			SessionID: sessionID,
 			Direction: dir,
@@ -300,6 +308,11 @@ func (m *Module) copyItems(sessionID string, dir xfer.Direction, srcPaths []stri
 			Engine:    engineLocal,
 		}
 		ids = append(ids, m.xfers.Start(ctx, t, func(ctx context.Context, p *xfer.Progress) error {
+			if overwrite {
+				if fi, err := os.Lstat(dst); err == nil && fi.IsDir() {
+					_ = os.RemoveAll(dst)
+				}
+			}
 			return copyPath(ctx, p, src, dst)
 		}))
 	}

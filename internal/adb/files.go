@@ -288,7 +288,7 @@ func (m *Module) Download(serial string, remotePaths []string, localDir string) 
 		rp := rp
 		t := xfer.Transfer{SessionID: SessionID(serial), Direction: xfer.Download, Name: path.Base(rp), Src: rp, Dst: localDir, Engine: engineSync}
 		ids = append(ids, m.xfers.Start(ctx, t, func(ctx context.Context, p *xfer.Progress) error {
-			return m.download(ctx, p, serial, rp, localDir)
+			return m.download(ctx, p, serial, rp, localDir, false)
 		}))
 	}
 	return ids, nil
@@ -305,16 +305,21 @@ func (m *Module) UploadPath(ctx context.Context, serial, localPath, remoteDir st
 }
 
 // DownloadPath streams a device file or folder into localDir and waits until
-// the queued transfer finishes.
-func (m *Module) DownloadPath(ctx context.Context, serial, remotePath, localDir string) (xfer.Transfer, error) {
+// the queued transfer finishes. When overwrite is true, an existing file or
+// folder at the destination is replaced instead of auto-renamed.
+func (m *Module) DownloadPath(ctx context.Context, serial, remotePath, localDir string, overwrite bool) (xfer.Transfer, error) {
 	if err := os.MkdirAll(localDir, 0o755); err != nil {
 		return xfer.Transfer{}, err
 	}
-	ids, err := m.Download(serial, []string{remotePath}, localDir)
+	liveCtx, err := m.live()
 	if err != nil {
 		return xfer.Transfer{}, err
 	}
-	return m.xfers.Wait(ctx, ids[0])
+	t := xfer.Transfer{SessionID: SessionID(serial), Direction: xfer.Download, Name: path.Base(remotePath), Src: remotePath, Dst: localDir, Engine: engineSync}
+	id := m.xfers.Start(liveCtx, t, func(tctx context.Context, p *xfer.Progress) error {
+		return m.download(tctx, p, serial, remotePath, localDir, overwrite)
+	})
+	return m.xfers.Wait(ctx, id)
 }
 
 func (m *Module) Transfers() []xfer.Transfer { return m.xfers.List() }
@@ -397,7 +402,7 @@ func sendLocal(s *syncConn, p *xfer.Progress, local, remote string, fi fs.FileIn
 	return s.sendFile(remote, localPerm(fi), uint32(fi.ModTime().Unix()), p.Reader(f))
 }
 
-func (m *Module) download(ctx context.Context, p *xfer.Progress, serial, remote, localDir string) error {
+func (m *Module) download(ctx context.Context, p *xfer.Progress, serial, remote, localDir string, overwrite bool) error {
 	s, err := openSync(ctx, m.addr, serial)
 	if err != nil {
 		return err
@@ -409,7 +414,10 @@ func (m *Module) download(ctx context.Context, p *xfer.Progress, serial, remote,
 	}
 	isDir := st.isDir() || (st.isLink() && s.linksToDir(remote))
 	name := path.Base(remote)
-	dst := xfer.UniquePath(filepath.Join(localDir, name))
+	dst := filepath.Join(localDir, name)
+	if !overwrite {
+		dst = xfer.UniquePath(dst)
+	}
 	p.SetDst(dst)
 	if !isDir {
 		p.SetTotal(int64(st.Size))
@@ -427,6 +435,9 @@ func (m *Module) download(ctx context.Context, p *xfer.Progress, serial, remote,
 			}
 		}
 		return m.downloadTar(ctx, p, serial, remote, localDir, dst)
+	}
+	if overwrite {
+		_ = os.RemoveAll(dst)
 	}
 	return downloadWalk(ctx, p, s, remote, dst)
 }
@@ -450,7 +461,7 @@ func (m *Module) downloadTar(ctx context.Context, p *xfer.Progress, serial, remo
 	go func() {
 		skipped, xerr = xfer.ExtractTar(ctx, p.Reader(pr), staging)
 		if xerr == nil {
-			io.Copy(io.Discard, pr) // tar pads its output past the end marker
+			io.Copy(io.Discard, p.Reader(pr)) // tar pads its output past the end marker
 		}
 		pr.CloseWithError(xerr)
 		close(extracted)

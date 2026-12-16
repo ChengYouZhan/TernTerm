@@ -227,8 +227,9 @@ type Progress struct {
 }
 
 func (p *Progress) Ctx() context.Context { return p.ctx }
-func (p *Progress) SetTotal(n int64)     { p.q.update(p.j, func(t *Transfer) { t.Total = n }) }
-func (p *Progress) SetDst(s string)      { p.q.update(p.j, func(t *Transfer) { t.Dst = s }) }
+func (p *Progress) SetTotal(n int64)   { p.q.update(p.j, func(t *Transfer) { t.Total = n }) }
+func (p *Progress) SyncTotal()         { p.q.update(p.j, func(t *Transfer) { t.Total = p.j.bytes.Load() }) }
+func (p *Progress) SetDst(s string)    { p.q.update(p.j, func(t *Transfer) { t.Dst = s }) }
 func (p *Progress) SetEngine(s string)   { p.q.update(p.j, func(t *Transfer) { t.Engine = s }) }
 func (p *Progress) SetNote(s string)     { p.q.update(p.j, func(t *Transfer) { t.Note = s }) }
 

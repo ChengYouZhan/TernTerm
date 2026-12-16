@@ -165,14 +165,34 @@ func WriteTar(w io.Writer, root string, p *Progress) error {
 }
 
 // FinishTarDownload moves the extracted top folder out of the staging dir to
-// dst and turns skipped entries into a note for the UI.
+// dst (safely replacing an existing dst when overwrite was requested), syncs
+// Total to the actual tar bytes transferred, and turns skipped entries into a
+// note for the UI.
 func FinishTarDownload(p *Progress, staging, name, dst string, skipped []string) error {
-	if err := os.Rename(filepath.Join(staging, name), dst); err != nil {
+	src := filepath.Join(staging, name)
+	var backup string
+	if _, err := os.Lstat(dst); err == nil {
+		backup = dst + ".ternterm-old"
+		_ = os.RemoveAll(backup)
+		if err := os.Rename(dst, backup); err != nil {
+			return err
+		}
+	}
+	if err := os.Rename(src, dst); err != nil {
+		if backup != "" {
+			_ = os.Rename(backup, dst)
+		}
 		return err
 	}
+	if backup != "" {
+		_ = os.RemoveAll(backup)
+	}
 	os.RemoveAll(staging)
-	if len(skipped) > 0 {
-		p.SetNote(fmt.Sprintf("skipped %d item(s) that cannot be stored here (symlinks, devices or invalid names), e.g. %s", len(skipped), skipped[0]))
+	if p != nil {
+		p.SyncTotal()
+		if len(skipped) > 0 {
+			p.SetNote(fmt.Sprintf("skipped %d item(s) that cannot be stored here (symlinks, devices or invalid names), e.g. %s", len(skipped), skipped[0]))
+		}
 	}
 	return nil
 }

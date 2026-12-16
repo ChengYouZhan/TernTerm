@@ -183,6 +183,9 @@ func (m *Module) resolveSessionTarget(ref, agentName string, autoConnect bool) (
 		return "", err
 	}
 	if !ok {
+		if hint := m.availableTargetsHint(); hint != "" {
+			return "", fmt.Errorf("unknown target %q not found (%s)", ref, hint)
+		}
 		return ref, nil
 	}
 	if sid, alive := m.findOpenProfileSession(p); alive {
@@ -238,4 +241,37 @@ func (m *Module) autoConnectProfile(p config.SSHProfile, agentName string) (stri
 	m.recordProfileSession(p.ID, res.Session.ID)
 	m.announceOpened(*res.Session, res.Session.ID, "", agentName)
 	return res.Session.ID, nil
+}
+
+func (m *Module) availableTargetsHint() string {
+	var parts []string
+	if m.deps.Store != nil {
+		profiles := m.deps.Store.SSHProfiles()
+		if len(profiles) > 0 {
+			names := make([]string, 0, len(profiles))
+			for _, p := range profiles {
+				n := p.Name
+				if n == "" {
+					n = p.Host
+				}
+				if n != "" {
+					names = append(names, n)
+				}
+			}
+			if len(names) > 0 {
+				parts = append(parts, "available profiles: "+strings.Join(names, ", "))
+			}
+		}
+	}
+	if m.deps.Terms != nil {
+		sessions := m.deps.Terms.ListDetailed()
+		if len(sessions) > 0 {
+			ids := make([]string, 0, len(sessions))
+			for _, s := range sessions {
+				ids = append(ids, s.ID)
+			}
+			parts = append(parts, "open sessions: "+strings.Join(ids, ", "))
+		}
+	}
+	return strings.Join(parts, "; ")
 }

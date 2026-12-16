@@ -208,7 +208,7 @@ func RunCLI(configDir string, args []string, stdin io.Reader, stdout, stderr io.
 
 	switch sub {
 	case "exec":
-		return cliExec(client, rest, globalJSON, stdout, stderr)
+		return cliExec(client, rest, globalJSON, stdin, stdout, stderr)
 	case "job":
 		return cliJob(client, rest, globalJSON, stdout, stderr)
 	case "upload":
@@ -243,21 +243,24 @@ func printCLIUsage(w io.Writer) {
 	fmt.Fprint(w, `Usage: ternterm [global-flags] <command> [args...]
 
 Commands:
-  exec [-b] [--timeout MS] [--cwd DIR] <target> <command...>
+  exec [-b] [--timeout MS] [--cwd DIR] [-f FILE | --stdin] [--raw-ansi] [--kill-on-timeout] <target> [command... | -]
       Run a command on 'local', 'adb:<serial>', a session ID, or a saved SSH
       profile name (auto-connects if not open). Writes raw stdout/stderr and
-      exits with the remote exit code. With -b, runs in background and prints
-      the jobId.
+      exits with the remote exit code. Use -f FILE, --stdin, or '-' to pass a
+      multi-line script without shell-quoting issues. If a sync command exceeds
+      --timeout, it auto-detaches into a background job (exit 124) unless
+      --kill-on-timeout is set. With -b, runs in background and prints jobId.
 
   job list
-  job read <jobId> [--stdout-offset N] [--stderr-offset N] [--wait MS]
-  job wait <jobId> [--stdout-offset N] [--stderr-offset N] [--timeout MS]
+  job read <jobId> [--stdout-offset N] [--stderr-offset N] [--wait MS] [--raw-ansi]
+  job wait <jobId> [--stdout-offset N] [--stderr-offset N] [--timeout MS] [--raw-ansi]
   job kill <jobId>
       Inspect, wait for, or kill background exec jobs.
 
   upload <target> <localPath> <remotePath>
-  download <target> <remotePath> <localDir>
-      Transfer files or folders with live progress in Ternterm.
+  download [--overwrite] <target> <remotePath> <localDir>
+      Transfer files or folders with live progress in Ternterm. Use --overwrite
+      on download to replace an existing file/folder instead of auto-renaming.
 
   ls <target> [path]
   read <target> <path>
@@ -268,8 +271,8 @@ Commands:
   discover [all|sessions|profiles|devices]
   open <local|ssh|serial|adb> [target] [--baud N] [--host H] [--port N] [--user U] [--key PATH]
   close <target>
-  send [--enter] [--hex] [--wait PATTERN] [--timeout MS] <target> [text...]
-  output [--lines N] [--since CURSOR] [--wait PATTERN] [--timeout MS] <target>
+  send [--enter] [--hex] [--wait PATTERN] [--idle MS] [--timeout MS] <target> [text...]
+  output [--lines N] [--since CURSOR] [--wait PATTERN] [--idle MS] [--timeout MS] <target>
 
 Global flags:
   --json             Output structured JSON
@@ -320,24 +323,73 @@ func printJSON(w io.Writer, raw json.RawMessage) {
 	_, _ = w.Write([]byte("\n"))
 }
 
-func cliExec(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
+func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := newFlagSet("exec", stderr)
 	bg := fs.Bool("b", false, "run in background and print jobId")
 	bgLong := fs.Bool("background", false, "run in background and print jobId")
 	timeoutMs := fs.Int("timeout", 0, "timeout in milliseconds")
 	maxBytes := fs.Int("max-bytes", 0, "max output bytes per stream")
 	cwd := fs.String("cwd", "", "working directory (local only)")
+	scriptFile := fs.String("f", "", "read command/script from local file")
+	scriptFileLong := fs.String("file", "", "read command/script from local file")
+	fromStdin := fs.Bool("stdin", false, "read command/script from stdin")
+	rawAnsi := fs.Bool("raw-ansi", false, "preserve raw ANSI escape sequences")
+	killOnTimeout := fs.Bool("kill-on-timeout", false, "kill command on timeout instead of detaching")
 	asJSON := fs.Bool("json", globalJSON, "output JSON")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	pos := fs.Args()
-	if len(pos) < 2 {
-		fmt.Fprintln(stderr, "usage: ternterm exec [-b] [--timeout MS] <target> <command...>")
+	filePath := *scriptFile
+	if filePath == "" {
+		filePath = *scriptFileLong
+	}
+	if len(pos) < 1 {
+		fmt.Fprintln(stderr, "usage: ternterm exec [-b] [--timeout MS] [-f FILE | --stdin] <target> [command... | -]")
 		return 2
 	}
 	target := pos[0]
-	command := strings.Join(pos[1:], " ")
+	restCmd := pos[1:]
+	readStdin := *fromStdin || (len(restCmd) == 1 && restCmd[0] == "-")
+
+	var command string
+	switch {
+	case filePath != "" && readStdin:
+		fmt.Fprintln(stderr, "error: specify either -f/--file or --stdin/'-', not both")
+		return 2
+	case filePath != "":
+		if len(restCmd) > 0 {
+			fmt.Fprintln(stderr, "error: cannot pass both -f/--file and inline command arguments")
+			return 2
+		}
+		b, err := os.ReadFile(filePath)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: read script file: %v\n", err)
+			return 1
+		}
+		command = string(b)
+	case readStdin:
+		if *fromStdin && len(restCmd) > 0 && !(len(restCmd) == 1 && restCmd[0] == "-") {
+			fmt.Fprintln(stderr, "error: cannot pass both --stdin and inline command arguments")
+			return 2
+		}
+		b, err := io.ReadAll(stdin)
+		if err != nil {
+			fmt.Fprintf(stderr, "error: read stdin: %v\n", err)
+			return 1
+		}
+		command = string(b)
+	default:
+		if len(restCmd) < 1 {
+			fmt.Fprintln(stderr, "usage: ternterm exec [-b] [--timeout MS] [-f FILE | --stdin] <target> [command... | -]")
+			return 2
+		}
+		command = strings.Join(restCmd, " ")
+	}
+	if strings.TrimSpace(command) == "" {
+		fmt.Fprintln(stderr, "error: command is empty")
+		return 2
+	}
 	isBg := *bg || *bgLong
 
 	params := map[string]any{
@@ -355,6 +407,12 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 	}
 	if *cwd != "" {
 		params["cwd"] = *cwd
+	}
+	if *rawAnsi {
+		params["rawAnsi"] = true
+	}
+	if *killOnTimeout {
+		params["killOnTimeout"] = true
 	}
 
 	res, err := c.call("exec", params)
@@ -383,6 +441,8 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 		Stdout   string `json:"stdout"`
 		Stderr   string `json:"stderr"`
 		TimedOut bool   `json:"timedOut"`
+		Detached bool   `json:"detached"`
+		JobID    string `json:"jobId"`
 	}
 	if err := json.Unmarshal(res.Data, &data); err != nil {
 		fmt.Fprintln(stdout, res.Text)
@@ -393,6 +453,10 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 	}
 	if data.Stderr != "" {
 		_, _ = io.WriteString(stderr, data.Stderr)
+	}
+	if data.Detached && data.JobID != "" {
+		fmt.Fprintf(stderr, "ternterm: command timed out; still running in background as jobId: %s (use 'job read/wait/kill %s')\n", data.JobID, data.JobID)
+		return 124
 	}
 	if data.TimedOut {
 		fmt.Fprintln(stderr, "ternterm: command timed out")
@@ -435,6 +499,7 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 		maxBytes := fs.Int("max-bytes", 0, "max bytes per stream")
 		waitMs := fs.Int("wait", 0, "wait up to N ms (alias for --timeout)")
 		timeoutMs := fs.Int("timeout", 0, "timeout in ms")
+		rawAnsi := fs.Bool("raw-ansi", false, "preserve raw ANSI escape sequences")
 		asJSON := fs.Bool("json", globalJSON, "output JSON")
 		pos, err := parseFlagsInterspersed(fs, rest)
 		if err != nil {
@@ -448,6 +513,9 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 		params := map[string]any{
 			"action": action,
 			"jobId":  jobID,
+		}
+		if *rawAnsi {
+			params["rawAnsi"] = true
 		}
 		if *outOff > 0 {
 			params["stdoutOffset"] = *outOff
@@ -539,8 +607,44 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 	}
 }
 
+// checkMSYSPathMangling detects remote POSIX paths that Git Bash / MSYS2 on
+// Windows silently rewrote into Windows paths (e.g. "/Users/rd" ->
+// "C:/Program Files/Git/Users/rd") and returns an actionable error instructing
+// the caller to set MSYS_NO_PATHCONV=1.
+func checkMSYSPathMangling(target, remotePath string) error {
+	if target == "local" || strings.HasPrefix(target, "local:") {
+		return nil
+	}
+	if len(remotePath) < 3 || remotePath[1] != ':' || (remotePath[2] != '/' && remotePath[2] != '\\') {
+		return nil
+	}
+	drive := remotePath[0]
+	if !((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z')) {
+		return nil
+	}
+	norm := strings.ToLower(strings.ReplaceAll(remotePath, "\\", "/"))
+	looksMSYS := os.Getenv("MSYSTEM") != "" ||
+		strings.Contains(norm, "/program files/git/") ||
+		strings.Contains(norm, "/program files (x86)/git/") ||
+		strings.Contains(norm, "/git/usr/") ||
+		strings.Contains(norm, "/git/tmp/") ||
+		strings.Contains(norm, "/git/users/") ||
+		strings.Contains(norm, "/git/home/") ||
+		strings.Contains(norm, "/git/etc/") ||
+		strings.Contains(norm, "/git/var/") ||
+		strings.Contains(norm, "/msys64/") ||
+		strings.Contains(norm, "/msys32/") ||
+		strings.Contains(norm, "/mingw64/") ||
+		strings.Contains(norm, "/mingw32/")
+	if !looksMSYS {
+		return nil
+	}
+	return fmt.Errorf("remote path %q looks rewritten by Git Bash/MSYS2 path conversion; prefix the command with MSYS_NO_PATHCONV=1 (or export MSYS_NO_PATHCONV=1)", remotePath)
+}
+
 func cliTransfer(c *cliClient, direction string, args []string, globalJSON bool, stdout, stderr io.Writer) int {
 	fs := newFlagSet(direction, stderr)
+	overwrite := fs.Bool("overwrite", false, "overwrite existing destination file/folder on download")
 	asJSON := fs.Bool("json", globalJSON, "output JSON")
 	pos, err := parseFlagsInterspersed(fs, args)
 	if err != nil {
@@ -550,7 +654,7 @@ func cliTransfer(c *cliClient, direction string, args []string, globalJSON bool,
 		if direction == "upload" {
 			fmt.Fprintln(stderr, "usage: ternterm upload <target> <localPath> <remotePath>")
 		} else {
-			fmt.Fprintln(stderr, "usage: ternterm download <target> <remotePath> <localDir>")
+			fmt.Fprintln(stderr, "usage: ternterm download [--overwrite] <target> <remotePath> <localDir>")
 		}
 		return 2
 	}
@@ -559,6 +663,10 @@ func cliTransfer(c *cliClient, direction string, args []string, globalJSON bool,
 		"direction": direction,
 	}
 	if direction == "upload" {
+		if err := checkMSYSPathMangling(pos[0], pos[2]); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 2
+		}
 		localPath := pos[1]
 		if abs, err := filepath.Abs(localPath); err == nil {
 			localPath = abs
@@ -566,12 +674,19 @@ func cliTransfer(c *cliClient, direction string, args []string, globalJSON bool,
 		params["localPath"] = localPath
 		params["remotePath"] = pos[2]
 	} else {
+		if err := checkMSYSPathMangling(pos[0], pos[1]); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 2
+		}
 		localDir := pos[2]
 		if abs, err := filepath.Abs(localDir); err == nil {
 			localDir = abs
 		}
 		params["remotePath"] = pos[1]
 		params["localPath"] = localDir
+		if *overwrite {
+			params["overwrite"] = true
+		}
 	}
 	res, err := c.call("fs_transfer", params)
 	if err != nil {
@@ -601,6 +716,10 @@ func cliLS(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Write
 	if len(pos) >= 2 {
 		p = pos[1]
 	}
+	if err := checkMSYSPathMangling(pos[0], p); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 2
+	}
 	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "list", "path": p})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
@@ -623,6 +742,10 @@ func cliRead(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 	}
 	if len(pos) != 2 {
 		fmt.Fprintln(stderr, "usage: ternterm read <target> <path>")
+		return 2
+	}
+	if err := checkMSYSPathMangling(pos[0], pos[1]); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
 	}
 	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "read", "path": pos[1]})
@@ -663,6 +786,10 @@ func cliWrite(c *cliClient, args []string, globalJSON bool, stdin io.Reader, std
 		fmt.Fprintln(stderr, "usage: ternterm write <target> <path> [--content TEXT]")
 		return 2
 	}
+	if err := checkMSYSPathMangling(pos[0], pos[1]); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
+		return 2
+	}
 	body := *content
 	if !hasContent {
 		raw, err := io.ReadAll(stdin)
@@ -694,6 +821,10 @@ func cliRM(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Write
 	}
 	if len(pos) != 2 {
 		fmt.Fprintln(stderr, "usage: ternterm rm <target> <path>")
+		return 2
+	}
+	if err := checkMSYSPathMangling(pos[0], pos[1]); err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
 	}
 	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "remove", "path": pos[1]})
@@ -810,13 +941,14 @@ func cliSend(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 	enter := fs.Bool("enter", false, "press Enter after text")
 	isHex := fs.Bool("hex", false, "send raw hex bytes")
 	waitPat := fs.String("wait", "", "wait pattern after sending")
+	idleMs := fs.Int("idle", 0, "wait until output stays idle for N ms")
 	timeoutMs := fs.Int("timeout", 0, "wait timeout in ms")
 	asJSON := fs.Bool("json", globalJSON, "output JSON")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	if fs.NArg() < 1 {
-		fmt.Fprintln(stderr, "usage: ternterm send [--enter] [--hex] [--wait PATTERN] <target> [text...]")
+		fmt.Fprintln(stderr, "usage: ternterm send [--enter] [--hex] [--wait PATTERN] [--idle MS] <target> [text...]")
 		return 2
 	}
 	params := map[string]any{"sessionId": fs.Arg(0)}
@@ -831,6 +963,9 @@ func cliSend(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 	}
 	if *waitPat != "" {
 		params["waitPattern"] = *waitPat
+	}
+	if *idleMs > 0 {
+		params["idleMs"] = *idleMs
 	}
 	if *timeoutMs > 0 {
 		params["timeoutMs"] = *timeoutMs
@@ -853,6 +988,7 @@ func cliOutput(c *cliClient, args []string, globalJSON bool, stdout, stderr io.W
 	lines := fs.Int("lines", 50, "max lines")
 	since := fs.Int64("since", -1, "since cursor")
 	waitPat := fs.String("wait", "", "wait pattern")
+	idleMs := fs.Int("idle", 0, "wait until output stays idle for N ms")
 	timeoutMs := fs.Int("timeout", 0, "wait timeout in ms")
 	asJSON := fs.Bool("json", globalJSON, "output JSON")
 	pos, err := parseFlagsInterspersed(fs, args)
@@ -860,7 +996,7 @@ func cliOutput(c *cliClient, args []string, globalJSON bool, stdout, stderr io.W
 		return 2
 	}
 	if len(pos) != 1 {
-		fmt.Fprintln(stderr, "usage: ternterm output [--lines N] [--since CURSOR] [--wait PATTERN] <target>")
+		fmt.Fprintln(stderr, "usage: ternterm output [--lines N] [--since CURSOR] [--wait PATTERN] [--idle MS] <target>")
 		return 2
 	}
 	params := map[string]any{
@@ -872,6 +1008,9 @@ func cliOutput(c *cliClient, args []string, globalJSON bool, stdout, stderr io.W
 	}
 	if *waitPat != "" {
 		params["waitPattern"] = *waitPat
+	}
+	if *idleMs > 0 {
+		params["idleMs"] = *idleMs
 	}
 	if *timeoutMs > 0 {
 		params["timeoutMs"] = *timeoutMs

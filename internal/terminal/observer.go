@@ -210,3 +210,87 @@ func extractLineAt(text string, pos int) string {
 	}
 	return text[start : pos+end]
 }
+
+// WaitIdleSince waits until output arrives after startCursor and then remains
+// idle (no new output) for `idle` duration, or until `timeout` elapses. It
+// returns the cleaned output accumulated since startCursor and whether the
+// idle period was reached before timeout.
+func (m *Manager) WaitIdleSince(ctx context.Context, sessionID string, sinceCursor *uint64, idle, timeout time.Duration, lines, maxBytes int) (ReadResult, bool, error) {
+	if idle <= 0 {
+		idle = 500 * time.Millisecond
+	}
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	s, err := m.get(sessionID)
+	if err != nil {
+		return ReadResult{}, false, ErrDisconnected
+	}
+
+	startCursor := s.buf.Cursor()
+	if sinceCursor != nil {
+		startCursor = *sinceCursor
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	var idleTimer *time.Timer
+	var idleCh <-chan time.Time
+	resetIdle := func() {
+		if idleTimer == nil {
+			idleTimer = time.NewTimer(idle)
+			idleCh = idleTimer.C
+			return
+		}
+		if !idleTimer.Stop() {
+			select {
+			case <-idleTimer.C:
+			default:
+			}
+		}
+		idleTimer.Reset(idle)
+		idleCh = idleTimer.C
+	}
+	defer func() {
+		if idleTimer != nil {
+			idleTimer.Stop()
+		}
+	}()
+
+	lastCur := startCursor
+	if cur := s.buf.Cursor(); cur > lastCur {
+		lastCur = cur
+		resetIdle()
+	}
+
+	for {
+		ch := s.buf.Changed()
+		if cur := s.buf.Cursor(); cur > lastCur {
+			lastCur = cur
+			resetIdle()
+		}
+		select {
+		case <-ch:
+			if cur := s.buf.Cursor(); cur > lastCur {
+				lastCur = cur
+				resetIdle()
+			}
+		case <-idleCh:
+			res, rerr := m.ReadSince(sessionID, &startCursor, lines, maxBytes)
+			return res, true, rerr
+		case <-s.closedCh:
+			res, rerr := m.ReadSince(sessionID, &startCursor, lines, maxBytes)
+			if rerr != nil {
+				return ReadResult{}, false, ErrDisconnected
+			}
+			return res, false, nil
+		case <-ctx.Done():
+			res, rerr := m.ReadSince(sessionID, &startCursor, lines, maxBytes)
+			if rerr != nil {
+				return ReadResult{}, false, ctx.Err()
+			}
+			return res, false, nil
+		}
+	}
+}

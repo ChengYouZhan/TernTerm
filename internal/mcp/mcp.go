@@ -576,7 +576,7 @@ func (m *Module) dispatchRPC(ctx context.Context, r rpcRequest) (rpcResponse, bo
 					"name":    "ternterm",
 					"version": version.Current().Version,
 				},
-				"instructions": AgentInstructions,
+				"instructions": agentInstructions(),
 			},
 		}, false
 
@@ -625,7 +625,7 @@ func (m *Module) dispatchRPC(ctx context.Context, r rpcRequest) (rpcResponse, bo
 					"contents": []map[string]any{{
 						"uri":      p.URI,
 						"mimeType": "text/markdown",
-						"text":     AgentInstructions,
+						"text":     agentInstructions(),
 					}},
 				},
 			}, false
@@ -856,11 +856,15 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		}
 		switch scope {
 		case "all":
-			return map[string]any{
+			out := map[string]any{
 				"sessions": m.safeSessions(),
 				"profiles": profiles(),
 				"devices":  m.safeDevices(),
-			}, nil
+			}
+			if cliPath := detectCLIPath(); cliPath != "" {
+				out["cliPath"] = cliPath
+			}
+			return out, nil
 		case "sessions":
 			return map[string]any{"sessions": m.safeSessions()}, nil
 		case "profiles":
@@ -1010,18 +1014,9 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		}
 		timeoutMs := intArg(args, "timeoutMs", 30000)
 		maxBytes := intArg(args, "maxBytes", 65536)
-		switch {
-		case target == "local":
-			return m.execLocal(ctx, command, strArg(args, "cwd"), timeoutMs, maxBytes, agentName, entryID)
-		case strings.HasPrefix(target, "adb:"):
-			return m.execADB(ctx, strings.TrimPrefix(target, "adb:"), command, timeoutMs, maxBytes, agentName, entryID)
-		default:
-			sid, err := m.resolveSessionTarget(target, agentName, true)
-			if err != nil {
-				return nil, err
-			}
-			return m.execSSH(ctx, sid, command, timeoutMs, maxBytes, agentName, entryID)
-		}
+		rawAnsi := boolArg(args, "rawAnsi", false)
+		killOnTimeout := boolArg(args, "killOnTimeout", false)
+		return m.execSyncOrDetach(ctx, target, command, strArg(args, "cwd"), timeoutMs, maxBytes, rawAnsi, killOnTimeout, agentName, entryID)
 
 	case "exec_job":
 		return m.execJobTool(ctx, args)
@@ -1099,6 +1094,22 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			}
 			resp["nextCursor"] = res.Cursor
 			resp["output"] = res.Output
+		} else if idleMs := intArg(args, "idleMs", 0); idleMs > 0 {
+			timeoutMs := intArg(args, "timeoutMs", 10000)
+			res, idleReached, err := m.deps.Terms.WaitIdleSince(ctx, sid, &cursorBefore, time.Duration(idleMs)*time.Millisecond, time.Duration(timeoutMs)*time.Millisecond, 500, 32768)
+			if err != nil {
+				return nil, err
+			}
+			resp["nextCursor"] = res.NextCursor
+			resp["idleReached"] = idleReached
+			out := strings.Join(res.Lines, "\n")
+			if res.CurrentLine != "" {
+				if out != "" {
+					out += "\n"
+				}
+				out += res.CurrentLine
+			}
+			resp["output"] = out
 		}
 		return resp, nil
 
@@ -1121,6 +1132,22 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		}
 		lines := intArg(args, "lines", 50)
 		maxBytes := intArg(args, "maxBytes", 32768)
+		if idleMs := intArg(args, "idleMs", 0); idleMs > 0 {
+			timeoutMs := intArg(args, "timeoutMs", 10000)
+			res, idleReached, err := m.deps.Terms.WaitIdleSince(ctx, sid, since, time.Duration(idleMs)*time.Millisecond, time.Duration(timeoutMs)*time.Millisecond, lines, maxBytes)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{
+				"sessionId":   sid,
+				"lines":       res.Lines,
+				"cursor":      res.Cursor,
+				"nextCursor":  res.NextCursor,
+				"truncated":   res.Truncated,
+				"currentLine": res.CurrentLine,
+				"idleReached": idleReached,
+			}, nil
+		}
 		res, err := m.deps.Terms.ReadSince(sid, since, lines, maxBytes)
 		if err != nil {
 			return nil, err
@@ -1174,7 +1201,7 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 		case "upload":
 			return m.execFSUpload(ctx, fsID, localPath, remotePath)
 		case "download":
-			return m.execFSDownload(ctx, fsID, remotePath, localPath)
+			return m.execFSDownload(ctx, fsID, remotePath, localPath, boolArg(args, "overwrite", false))
 		default:
 			return nil, fmt.Errorf("invalid fs_transfer direction %q (expected upload or download)", dir)
 		}
@@ -1667,7 +1694,7 @@ func (m *Module) execFSUpload(ctx context.Context, fsID, localPath, remotePath s
 	}
 }
 
-func (m *Module) execFSDownload(ctx context.Context, fsID, remotePath, localDir string) (any, error) {
+func (m *Module) execFSDownload(ctx context.Context, fsID, remotePath, localDir string, overwrite bool) (any, error) {
 	if strings.TrimSpace(fsID) == "" {
 		return nil, errors.New("fsId is required")
 	}
@@ -1682,17 +1709,17 @@ func (m *Module) execFSDownload(ctx context.Context, fsID, remotePath, localDir 
 		if m.deps.Local == nil {
 			return nil, errors.New("local module unavailable")
 		}
-		return m.deps.Local.DownloadPath(ctx, remotePath, localDir)
+		return m.deps.Local.DownloadPath(ctx, remotePath, localDir, overwrite)
 	case strings.HasPrefix(fsID, "adb:"):
 		if m.deps.ADB == nil {
 			return nil, errors.New("ADB module unavailable")
 		}
-		return m.deps.ADB.DownloadPath(ctx, strings.TrimPrefix(fsID, "adb:"), remotePath, localDir)
+		return m.deps.ADB.DownloadPath(ctx, strings.TrimPrefix(fsID, "adb:"), remotePath, localDir, overwrite)
 	default:
 		if m.deps.SFTP == nil {
 			return nil, errors.New("SFTP module unavailable")
 		}
-		return m.deps.SFTP.DownloadPath(ctx, fsID, remotePath, localDir)
+		return m.deps.SFTP.DownloadPath(ctx, fsID, remotePath, localDir, overwrite)
 	}
 }
 
@@ -2066,19 +2093,21 @@ func (m *Module) toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "exec",
-			"description": "Execute a non-interactive command (no PTY) on 'local' (PowerShell 5.1 on Windows, sh elsewhere), 'adb:<serial>', an open SSH '<sessionId>', or a saved SSH profile name/ID (auto-connects if not open). Set background: true for long-running commands to return immediately with a jobId and inspect live output via exec_job.",
+			"description": "Execute a non-interactive command (no PTY) on 'local' (PowerShell 5.1 on Windows, sh elsewhere), 'adb:<serial>', an open SSH '<sessionId>', or a saved SSH profile name/ID (auto-connects if not open). If a sync command exceeds timeoutMs, it automatically detaches into a background job (returning partial output and jobId) unless killOnTimeout is true. Set background: true to return immediately with a jobId. ANSI codes are stripped by default and long outputs keep head+tail.",
 			"inputSchema": obj(map[string]any{
-				"target":     s("Execution target: 'local', 'adb:<serial>', open SSH '<sessionId>', or saved SSH profile name/ID"),
-				"command":    s("Shell command to run"),
-				"cwd":        s("Optional working directory (local only)"),
-				"background": b("Run in background and return immediately with a jobId (default false; no 5-minute timeout cap)"),
-				"timeoutMs":  i("Timeout in ms (sync: default 30000, max 300000; background: optional, 0 = no timeout)"),
-				"maxBytes":   i("Max stdout/stderr bytes each (default 65536 sync, 1048576 background)"),
+				"target":        s("Execution target: 'local', 'adb:<serial>', open SSH '<sessionId>', or saved SSH profile name/ID"),
+				"command":       s("Shell command to run"),
+				"cwd":           s("Optional working directory (local only)"),
+				"background":    b("Run in background and return immediately with a jobId (default false; no 5-minute timeout cap)"),
+				"timeoutMs":     i("Timeout in ms (sync: default 30000, max 300000, auto-detaches into background job on expiry; background: optional, 0 = no timeout)"),
+				"maxBytes":      i("Max stdout/stderr bytes each (default 65536 sync with head+tail truncation, 1048576 background)"),
+				"rawAnsi":       b("Preserve raw ANSI escape sequences instead of stripping them (default false)"),
+				"killOnTimeout": b("Kill sync command on timeoutMs instead of auto-detaching to background (default false)"),
 			}, "target", "command"),
 		},
 		{
 			"name":        "exec_job",
-			"description": "Inspect, wait for, list, or kill background jobs started with exec(background: true). Supports incremental byte-offset output reads while the command is still running.",
+			"description": "Inspect, wait for, list, or kill background jobs started with exec(background: true) or auto-detached on sync timeout. Supports incremental byte-offset output reads while the command is still running.",
 			"inputSchema": obj(map[string]any{
 				"action":       e("Job action", "list", "read", "wait", "kill"),
 				"jobId":        s("Background job ID (required for read, wait, kill)"),
@@ -2086,11 +2115,12 @@ func (m *Module) toolDefinitions() []map[string]any {
 				"stderrOffset": i("Byte offset to read new stderr from (default 0)"),
 				"maxBytes":     i("Max bytes per stream to return (default 65536)"),
 				"timeoutMs":    i("For read: optional wait up to N ms for new output (default 0). For wait: max time to wait for completion (default 30000, max 300000)"),
+				"rawAnsi":      b("Preserve raw ANSI escape sequences instead of stripping them (default false)"),
 			}, "action"),
 		},
 		{
 			"name":        "send_input",
-			"description": "Send text (set enter: true to press Enter after it and run the command; multi-line is chunked and paced; returns pre-write cursor and optionally waits for waitPattern) or raw hex bytes (e.g. 'AA 55 01') to an open terminal session or saved SSH profile (auto-connects if not open).",
+			"description": "Send text (set enter: true to press Enter after it and run the command; multi-line is chunked and paced; returns pre-write cursor and optionally waits for waitPattern or idleMs) or raw hex bytes (e.g. 'AA 55 01') to an open terminal session or saved SSH profile (auto-connects if not open).",
 			"inputSchema": obj(map[string]any{
 				"sessionId":         s("Terminal session ID or saved SSH profile name/ID"),
 				"text":              s("Text to type (mutually exclusive with hex)"),
@@ -2098,17 +2128,19 @@ func (m *Module) toolDefinitions() []map[string]any {
 				"hex":               s("Raw hex bytes to send (mutually exclusive with text)"),
 				"normalizeNewlines": b("Convert CRLF/LF to CR for text (default true)"),
 				"waitPattern":       s("Optional pattern to wait for after sending text (race-free from pre-write cursor; prefer regex: true with line anchors like ^MARKER$)"),
+				"idleMs":            i("Optional wait until output arrives and stays idle for N ms (useful for Serial/interactive consoles without a fixed prompt)"),
 				"regex":             b("Treat waitPattern as regex (default true)"),
 				"timeoutMs":         i("Wait timeout in ms (default 10000)"),
 			}, "sessionId"),
 		},
 		{
 			"name":        "read_output",
-			"description": "Read cleaned output lines from a terminal session (or saved SSH profile), or wait until output matches waitPattern (pass sinceCursor from send_input for race-free incremental reads/waits).",
+			"description": "Read cleaned output lines from a terminal session (or saved SSH profile), wait until output matches waitPattern, or wait until output settles via idleMs (pass sinceCursor from send_input for race-free incremental reads/waits).",
 			"inputSchema": obj(map[string]any{
 				"sessionId":   s("Terminal session ID or saved SSH profile name/ID"),
 				"sinceCursor": i("Optional cursor offset to read/scan only new output after"),
 				"waitPattern": s("Optional substring or regex pattern to wait for (prefer regex: true with line anchors like ^MARKER$)"),
+				"idleMs":      i("Optional wait until output arrives and stays idle for N ms (useful for Serial/interactive consoles without a fixed prompt)"),
 				"regex":       b("Treat waitPattern as regex (default true)"),
 				"timeoutMs":   i("Wait timeout in ms (default 10000)"),
 				"lines":       i("Max number of lines when reading without waitPattern (default 50, max 500)"),
@@ -2133,6 +2165,7 @@ func (m *Module) toolDefinitions() []map[string]any {
 				"direction":  e("Transfer direction", "upload", "download"),
 				"localPath":  s("Local source file/folder (upload) or local destination directory (download)"),
 				"remotePath": s("Remote destination path (upload) or remote source file/folder (download)"),
+				"overwrite":  b("Overwrite existing local file/folder on download instead of auto-renaming to 'name (1)' (default false)"),
 			}, "fsId", "direction", "localPath", "remotePath"),
 		},
 	}
@@ -2143,7 +2176,7 @@ func (m *Module) toolDefinitions() []map[string]any {
 			"description": "List, add (-L/-R/-D), or remove SSH port forwards.",
 			"inputSchema": obj(map[string]any{
 				"action":     e("Port forward action", "list", "add", "remove"),
-				"sessionId":  s("SSH session ID (optional filter for list, required for add)"),
+				"sessionId":  s("SSH session ID or saved SSH profile name/ID (optional filter for list, required for add; auto-connects on add)"),
 				"id":         s("Tunnel ID (required for remove)"),
 				"name":       s("Tunnel label (for add)"),
 				"kind":       e("Forward kind (for add)", "local", "remote", "dynamic"),
@@ -2161,7 +2194,7 @@ func (m *Module) toolDefinitions() []map[string]any {
 			"description": "List, run, or stop Ternterm user automation scripts.",
 			"inputSchema": obj(map[string]any{
 				"action":    e("Script action", "list", "run", "stop"),
-				"sessionId": s("Terminal session ID (for run)"),
+				"sessionId": s("Terminal session ID or saved SSH profile name/ID (for run; auto-connects if not open)"),
 				"script":    s("Script filename (for run)"),
 				"mode":      s("Execution mode: rpc or stdio (for run)"),
 				"runId":     s("Script run ID (for stop)"),
@@ -2172,9 +2205,9 @@ func (m *Module) toolDefinitions() []map[string]any {
 	if m.moduleOn("sysmon") {
 		tools = append(tools, map[string]any{
 			"name":        "sysmon_sample",
-			"description": "Sample CPU, memory, disk, and temperature metrics ('local' or an SSH sessionId).",
+			"description": "Sample CPU, memory, disk, and temperature metrics ('local', an SSH sessionId, or a saved SSH profile name/ID; auto-connects if not open).",
 			"inputSchema": obj(map[string]any{
-				"sessionId": s("'local' or SSH session ID"),
+				"sessionId": s("'local', SSH session ID, or saved SSH profile name/ID"),
 			}, "sessionId"),
 		})
 	}

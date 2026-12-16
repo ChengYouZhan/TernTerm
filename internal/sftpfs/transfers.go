@@ -205,13 +205,16 @@ func uploadFile(c *sftp.Client, p *xfer.Progress, local, remote string, mode fs.
 
 // ---------------- download ----------------
 
-func (m *Module) download(ctx context.Context, p *xfer.Progress, c *conn, remote, localDir string) error {
+func (m *Module) download(ctx context.Context, p *xfer.Progress, c *conn, remote, localDir string, overwrite bool) error {
 	st, err := c.sftp.Stat(remote)
 	if err != nil {
 		return err
 	}
 	name := path.Base(remote)
-	dst := xfer.UniquePath(filepath.Join(localDir, name))
+	dst := filepath.Join(localDir, name)
+	if !overwrite {
+		dst = xfer.UniquePath(dst)
+	}
 	p.SetDst(dst)
 	if !st.IsDir() {
 		p.SetTotal(st.Size())
@@ -223,6 +226,9 @@ func (m *Module) download(ctx context.Context, p *xfer.Progress, c *conn, remote
 			p.SetTotal(remoteSize(ctx, c.ssh, remote))
 		}
 		return downloadTar(ctx, p, c.ssh, remote, localDir, dst)
+	}
+	if overwrite {
+		_ = os.RemoveAll(dst)
 	}
 	return downloadWalk(ctx, p, c.sftp, remote, dst)
 }
@@ -263,7 +269,7 @@ func downloadTar(ctx context.Context, p *xfer.Progress, sc *ssh.Client, remote, 
 		s.Close()
 		return err
 	}
-	io.Copy(io.Discard, out) // tar pads its output past the end marker
+	io.Copy(io.Discard, p.Reader(out)) // tar pads its output past the end marker
 	if err := s.Wait(); err != nil {
 		// tar exits non-zero when some files were unreadable but still sends
 		// the rest; keep what arrived and report the problem.

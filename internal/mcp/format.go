@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"ternterm/internal/adb"
 	"ternterm/internal/config"
@@ -81,13 +82,25 @@ func formatExecResult(res any) string {
 	var b strings.Builder
 	target := strVal(m["target"])
 	dur := int64Val(m["durationMs"])
-	if boolVal(m["timedOut"]) {
+	if boolVal(m["detached"]) {
 		fmt.Fprintf(&b, "timed out (%dms)", dur)
+		if target != "" {
+			fmt.Fprintf(&b, "  target=%s", target)
+		}
+		fmt.Fprintf(&b, "  detached=%v (still running; use exec_job read/wait/kill)", m["jobId"])
+		fmt.Fprintf(&b, "\nstdout: %d..%d/%d  stderr: %d..%d/%d",
+			int64Val(m["stdoutOffset"]), int64Val(m["nextStdoutOffset"]), int64Val(m["stdoutTotalBytes"]),
+			int64Val(m["stderrOffset"]), int64Val(m["nextStderrOffset"]), int64Val(m["stderrTotalBytes"]),
+		)
 	} else {
-		fmt.Fprintf(&b, "exit %d (%dms)", intVal(m["exitCode"]), dur)
-	}
-	if target != "" {
-		fmt.Fprintf(&b, "  target=%s", target)
+		if boolVal(m["timedOut"]) {
+			fmt.Fprintf(&b, "timed out (%dms)", dur)
+		} else {
+			fmt.Fprintf(&b, "exit %d (%dms)", intVal(m["exitCode"]), dur)
+		}
+		if target != "" {
+			fmt.Fprintf(&b, "  target=%s", target)
+		}
 	}
 	if boolVal(m["stdoutTruncated"]) {
 		b.WriteString("  [stdout truncated]")
@@ -100,11 +113,11 @@ func formatExecResult(res any) string {
 	stderr := strVal(m["stderr"])
 	if stdout != "" {
 		b.WriteByte('\n')
-		b.WriteString(strings.TrimRight(stdout, "\n"))
+		b.WriteString(strings.TrimRight(stdout, "\r\n"))
 	}
 	if stderr != "" {
 		b.WriteString("\n--- stderr ---\n")
-		b.WriteString(strings.TrimRight(stderr, "\n"))
+		b.WriteString(strings.TrimRight(stderr, "\r\n"))
 	}
 	return b.String()
 }
@@ -157,11 +170,11 @@ func formatExecJobResult(action string, res any) string {
 		}
 		if stdout := strVal(m["stdout"]); stdout != "" {
 			b.WriteByte('\n')
-			b.WriteString(strings.TrimRight(stdout, "\n"))
+			b.WriteString(strings.TrimRight(stdout, "\r\n"))
 		}
 		if stderr := strVal(m["stderr"]); stderr != "" {
 			b.WriteString("\n--- stderr ---\n")
-			b.WriteString(strings.TrimRight(stderr, "\n"))
+			b.WriteString(strings.TrimRight(stderr, "\r\n"))
 		}
 		return b.String()
 	}
@@ -241,6 +254,10 @@ func formatDiscoverResult(res any) string {
 			}
 		}
 		sections = append(sections, b.String())
+	}
+
+	if cliPath := strVal(m["cliPath"]); cliPath != "" {
+		sections = append(sections, "CLI:\n  "+cliPath)
 	}
 
 	return strings.Join(sections, "\n\n")
@@ -523,8 +540,83 @@ func oneLine(s string, max int) string {
 	s = strings.ReplaceAll(s, "\r", "")
 	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.TrimSpace(s)
-	if max > 0 && len(s) > max {
-		return s[:max-1] + "…"
+	if max > 0 {
+		runes := []rune(s)
+		if len(runes) > max {
+			return string(runes[:max-1]) + "…"
+		}
 	}
 	return s
+}
+
+// stripANSIIfNeeded removes terminal ANSI escape sequences unless rawAnsi is true.
+func stripANSIIfNeeded(s string, rawAnsi bool) string {
+	if rawAnsi || s == "" {
+		return s
+	}
+	if !strings.ContainsAny(s, "\x1b\x07\x08") {
+		return s
+	}
+	return terminal.StripANSI(s)
+}
+
+// truncateHeadTail caps s to maxBytes by keeping ~20% head and ~80% tail (since
+// compiler errors and test failures almost always appear at the end of output),
+// aligned to UTF-8 rune boundaries.
+func truncateHeadTail(s string, maxBytes int) (string, bool) {
+	if maxBytes <= 0 || len(s) <= maxBytes {
+		return s, false
+	}
+	const markerReserve = 48
+	if maxBytes <= markerReserve+16 {
+		// Very small cap: keep tail only, snapped to UTF-8 start.
+		start := len(s) - maxBytes
+		for start < len(s) && !utf8.RuneStart(s[start]) {
+			start++
+		}
+		return s[start:], true
+	}
+
+	budget := maxBytes - markerReserve
+	headBudget := budget / 5
+	if headBudget < 32 {
+		headBudget = 32
+	}
+	tailBudget := budget - headBudget
+
+	headEnd := headBudget
+	if headEnd > len(s) {
+		headEnd = len(s)
+	}
+	for headEnd > 0 && !utf8.RuneStart(s[headEnd]) {
+		headEnd--
+	}
+	if nl := strings.LastIndexByte(s[:headEnd], '\n'); nl > headEnd/2 {
+		headEnd = nl + 1
+	}
+
+	tailStart := len(s) - tailBudget
+	if tailStart < headEnd {
+		tailStart = headEnd
+	}
+	for tailStart < len(s) && !utf8.RuneStart(s[tailStart]) {
+		tailStart++
+	}
+	if nl := strings.IndexByte(s[tailStart:], '\n'); nl >= 0 && nl < tailBudget/4 {
+		tailStart += nl + 1
+	}
+
+	omitted := tailStart - headEnd
+	if omitted <= 0 {
+		return s, false
+	}
+	marker := fmt.Sprintf("\n... [omitted %d bytes] ...\n", omitted)
+	head := strings.TrimRight(s[:headEnd], "\n")
+	tail := strings.TrimLeft(s[tailStart:], "\n")
+	return head + marker + tail, true
+}
+
+func cleanAndTruncateHeadTail(s string, maxBytes int, rawAnsi bool) (string, bool) {
+	s = stripANSIIfNeeded(s, rawAnsi)
+	return truncateHeadTail(s, maxBytes)
 }

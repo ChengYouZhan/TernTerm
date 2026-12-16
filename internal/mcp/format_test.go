@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestPlainTextOutputPreservesNewlinesAndAngleBrackets(t *testing.T) {
@@ -59,5 +60,19 @@ func TestPlainTextOutputPreservesNewlinesAndAngleBrackets(t *testing.T) {
 	if !strings.Contains(text, "line1 <tag> & \"q\"\nline2 > end") &&
 		!strings.Contains(text, "line1 <tag> & \"q\"\r\nline2 > end") {
 		t.Fatalf("expected real newlines and raw <, >, & in output, got:\n%s", text)
+	}
+}
+
+func TestOneLineUTF8Truncation(t *testing.T) {
+	s := "Copyright (C) Microsoft Corporation. 著作權所有，並保留所有權利。"
+	got := oneLine(s, 45)
+	if !utf8.ValidString(got) {
+		t.Fatalf("oneLine produced invalid UTF-8: %q", got)
+	}
+	if !strings.HasSuffix(got, "…") {
+		t.Fatalf("expected ellipsis suffix, got %q", got)
+	}
+	if len([]rune(got)) != 45 {
+		t.Fatalf("expected 45 runes, got %d (%q)", len([]rune(got)), got)
 	}
 }
