@@ -7,9 +7,9 @@ const AgentInstructions = "# Ternterm MCP Server — Agent Operating Guide\n\n" 
 	"Ternterm manages Local Shells, SSH/SFTP hosts, Serial Console devices, and ADB Android devices. Every session and command is visible live in the user's Ternterm GUI.\n\n" +
 	"## Workflow\n" +
 	"1. **Discover first**: Call `discover` (scope: all, sessions, profiles, or devices) to inspect connected Serial/ADB devices, saved SSH profiles (never ask for plain-text passwords), and open sessions (including altScreen, currentLine, and promptHint). Reuse existing sessions when appropriate.\n" +
-	"2. **Open & close sessions**: Use `open_session` (kind: local, ssh, serial, or adb; prefer saved profileId/name in target for SSH) and `close_session`.\n" +
+	"2. **Target by profile name or session ID**: Any tool accepting an SSH target / sessionId / fsId (`exec`, `fs_op`, `fs_transfer`, `send_input`, `read_output`, `close_session`, `ssh_forward`, `script`, `sysmon_sample`) accepts a saved SSH profile name or ID (e.g. \"vmware\", \"MAC\") directly and auto-connects if not open (reusing an existing session when already open). Use `open_session` and `close_session` when you need explicit session control.\n" +
 	"3. **Run & inspect**:\n" +
-	"   - For multi-line scripts, heredocs, or exact exit codes (no PTY interference), prefer `exec` (target: local, adb:<serial>, or SSH <sessionId>).\n" +
+	"   - For multi-line scripts, heredocs, or exact exit codes (no PTY interference), prefer `exec` (target: local, adb:<serial>, SSH <sessionId>, or saved SSH profile name).\n" +
 	"   - For interactive PTY sessions (including Serial), use `send_input` with text and enter: true to run a command (supports optional waitPattern for one-call send+wait) or hex for raw binary bytes. Pass the returned cursor as sinceCursor to `read_output` (which reads lines or waits on waitPattern).\n" +
 	"   - On echoing PTYs, when using waitPattern, prefer regex: true with line anchors (e.g. ^MARKER$) to avoid matching the echoed command itself.\n" +
 	"4. **Files & advanced tools** (advanced tools appear when their Ternterm module is enabled):\n" +
