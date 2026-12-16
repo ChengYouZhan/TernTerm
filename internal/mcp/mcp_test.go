@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -440,9 +441,12 @@ func TestCursorRaceFreeWaitAndIncrementalRead(t *testing.T) {
 		"name":      "send_input",
 		"arguments": map[string]any{"sessionId": info.ID, "text": "echo MARK_1\r"},
 	})
-	var sendOut map[string]any
-	_ = json.Unmarshal([]byte(sendResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &sendOut)
-	cursor := int64(sendOut["cursor"].(float64))
+	sendText := sendResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	cm := regexp.MustCompile(`cursor=(\d+)`).FindStringSubmatch(sendText)
+	if len(cm) < 2 {
+		t.Fatalf("missing cursor in send_input response: %q", sendText)
+	}
+	cursor, _ := strconv.ParseInt(cm[1], 10, 64)
 
 	// Output arrives BEFORE wait_for_output is called.
 	_, _ = io.WriteString(peer, "result-a\r\nMARK_1\r\n")
@@ -508,21 +512,11 @@ func TestListSessionsEnhanced(t *testing.T) {
 		t.Fatalf("discover(sessions) failed: %+v", resp.Result)
 	}
 	text := resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
-	var out struct {
-		Sessions []map[string]any `json:"sessions"`
+	if !strings.Contains(text, info.ID) || !strings.Contains(text, "state=connected") || !strings.Contains(text, "size=100x30") {
+		t.Fatalf("unexpected session state/dims: %q", text)
 	}
-	if err := json.Unmarshal([]byte(text), &out); err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Sessions) != 1 {
-		t.Fatalf("expected 1 session, got %d", len(out.Sessions))
-	}
-	s := out.Sessions[0]
-	if s["state"] != "connected" || s["cols"].(float64) != 100 || s["rows"].(float64) != 30 {
-		t.Fatalf("unexpected session state/dims: %+v", s)
-	}
-	if !strings.Contains(s["currentLine"].(string), "cd project/elec_fish_bowl/") {
-		t.Fatalf("expected currentLine to show half-typed command, got %q", s["currentLine"])
+	if !strings.Contains(text, "cd project/elec_fish_bowl/") {
+		t.Fatalf("expected currentLine to show half-typed command, got %q", text)
 	}
 }
 
@@ -541,10 +535,9 @@ func TestLocalExecAndApproval(t *testing.T) {
 	if resp.Result.(map[string]any)["isError"] == true {
 		t.Fatalf("exec(local) failed: %+v", resp.Result)
 	}
-	var out map[string]any
-	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["exitCode"].(float64) != 0 || !strings.Contains(out["stdout"].(string), "hello-local") {
-		t.Fatalf("unexpected exec(local) output: %+v", out)
+	text := resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.HasPrefix(text, "exit 0 (") || !strings.Contains(text, "hello-local") {
+		t.Fatalf("unexpected exec(local) output: %q", text)
 	}
 
 	// 1b. UTF-8 output (Traditional Chinese) intact without mojibake
@@ -559,9 +552,9 @@ func TestLocalExecAndApproval(t *testing.T) {
 	if resp.Result.(map[string]any)["isError"] == true {
 		t.Fatalf("exec(local) utf8 failed: %+v", resp.Result)
 	}
-	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["exitCode"].(float64) != 0 || !strings.Contains(out["stdout"].(string), "測試UTF8") {
-		t.Fatalf("expected UTF-8 output without mojibake, got: %+v", out)
+	text = resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.HasPrefix(text, "exit 0 (") || !strings.Contains(text, "測試UTF8") {
+		t.Fatalf("expected UTF-8 output without mojibake, got: %q", text)
 	}
 
 	// 2. Non-zero exitCode
@@ -570,9 +563,9 @@ func TestLocalExecAndApproval(t *testing.T) {
 		"name":      "exec",
 		"arguments": map[string]any{"target": "local", "command": failCmd},
 	})
-	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["exitCode"].(float64) != 7 {
-		t.Fatalf("expected exitCode 7, got %+v", out)
+	text = resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.HasPrefix(text, "exit 7 (") {
+		t.Fatalf("expected exit 7, got %q", text)
 	}
 
 	// 3. Timeout
@@ -584,9 +577,9 @@ func TestLocalExecAndApproval(t *testing.T) {
 		"name":      "exec",
 		"arguments": map[string]any{"target": "local", "command": sleepCmd, "timeoutMs": 150},
 	})
-	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["timedOut"] != true || out["exitCode"].(float64) != -1 {
-		t.Fatalf("expected timeout, got %+v", out)
+	text = resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.HasPrefix(text, "timed out (") {
+		t.Fatalf("expected timeout, got %q", text)
 	}
 
 	// 4. Sensitive command requires approval in semi-auto mode
@@ -686,10 +679,9 @@ func TestSSHExecWithTestSSHD(t *testing.T) {
 		"name":      "exec",
 		"arguments": map[string]any{"target": res.Session.ID, "command": "uname -a"},
 	})
-	var out map[string]any
-	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["exitCode"].(float64) != 0 || out["stdout"].(string) != "ran:uname -a\n" {
-		t.Fatalf("unexpected exec(ssh) ok result: %+v", out)
+	text := resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.HasPrefix(text, "exit 0 (") || !strings.Contains(text, "\nran:uname -a") {
+		t.Fatalf("unexpected exec(ssh) ok result: %q", text)
 	}
 
 	// 2. Non-zero exitCode + stderr
@@ -697,9 +689,9 @@ func TestSSHExecWithTestSSHD(t *testing.T) {
 		"name":      "exec",
 		"arguments": map[string]any{"target": res.Session.ID, "command": "fail"},
 	})
-	_ = json.Unmarshal([]byte(resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["exitCode"].(float64) != 42 || out["stderr"].(string) != "boom\n" {
-		t.Fatalf("unexpected exec(ssh) fail result: %+v", out)
+	text = resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.HasPrefix(text, "exit 42 (") || !strings.Contains(text, "--- stderr ---\nboom") {
+		t.Fatalf("unexpected exec(ssh) fail result: %q", text)
 	}
 
 	// 3. Check activity log records exit code detail
@@ -873,14 +865,8 @@ func TestExecDisplayStreamAndRecreate(t *testing.T) {
 		"arguments": map[string]any{"scope": "sessions"},
 	})
 	listText := listResp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
-	var listOut struct {
-		Sessions []map[string]any `json:"sessions"`
-	}
-	if err := json.Unmarshal([]byte(listText), &listOut); err != nil {
-		t.Fatal(err)
-	}
-	if len(listOut.Sessions) != 1 || listOut.Sessions[0]["id"] != res.Session.ID {
-		t.Fatalf("expected discover(sessions) to return only SSH session %q (excluding exec tabs), got %+v", res.Session.ID, listOut.Sessions)
+	if !strings.Contains(listText, res.Session.ID) || strings.Contains(listText, "kind=exec") || strings.Contains(listText, localDispID) {
+		t.Fatalf("expected discover(sessions) to return only SSH session %q (excluding exec tabs), got:\n%s", res.Session.ID, listText)
 	}
 
 	// 4. Closing the display tab and calling exec(local) again recreates a fresh display session.

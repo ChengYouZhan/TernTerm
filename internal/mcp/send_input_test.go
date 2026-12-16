@@ -1,7 +1,6 @@
 package mcp
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -27,13 +26,11 @@ func TestSendInputEnter(t *testing.T) {
 			typed <- string(buf[:n])
 		}
 	}()
-	call := func(args map[string]any) (map[string]any, string, bool) {
+	call := func(args map[string]any) (string, bool) {
 		args["sessionId"] = info.ID
 		res := rpcCall(t, url, token, "tools/call", map[string]any{"name": "send_input", "arguments": args}).Result.(map[string]any)
 		text := res["content"].([]any)[0].(map[string]any)["text"].(string)
-		var out map[string]any
-		_ = json.Unmarshal([]byte(text), &out)
-		return out, text, res["isError"] == true
+		return text, res["isError"] == true
 	}
 	sent := func() string {
 		s := ""
@@ -60,7 +57,7 @@ func TestSendInputEnter(t *testing.T) {
 		{map[string]any{"text": `cat app.log\n`}, `cat app.log\n`, true}, // typed as is, but pointed out
 		{map[string]any{"text": "\x03"}, "\x03", false},                  // Ctrl+C needs no Enter
 	} {
-		out, text, isErr := call(c.args)
+		text, isErr := call(c.args)
 		if isErr {
 			t.Errorf("%v: %s", c.args, text)
 			continue
@@ -68,16 +65,16 @@ func TestSendInputEnter(t *testing.T) {
 		if got := sent(); got != c.want {
 			t.Errorf("%v typed %q, want %q", c.args, got, c.want)
 		}
-		if _, has := out["note"]; has != c.note {
-			t.Errorf("%v note = %v, want present=%v", c.args, out["note"], c.note)
+		if has := strings.Contains(text, "\nnote: "); has != c.note {
+			t.Errorf("%v text = %q, want note present=%v", c.args, text, c.note)
 		}
 	}
 
 	// A wait that times out because nothing was submitted says why.
-	if _, text, isErr := call(map[string]any{"text": "ls", "waitPattern": "never", "timeoutMs": 100}); !isErr || !strings.Contains(text, "Enter was not pressed") {
+	if text, isErr := call(map[string]any{"text": "ls", "waitPattern": "never", "timeoutMs": 100}); !isErr || !strings.Contains(text, "Enter was not pressed") {
 		t.Errorf("timeout message = %q", text)
 	}
-	if _, _, isErr := call(map[string]any{"hex": "AA", "enter": true}); !isErr {
+	if _, isErr := call(map[string]any{"hex": "AA", "enter": true}); !isErr {
 		t.Error("hex with enter must be rejected")
 	}
 }

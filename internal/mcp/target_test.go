@@ -2,10 +2,10 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -132,6 +132,7 @@ func TestProfileTargetAutoConnectReuseAndReconnect(t *testing.T) {
 		t.Fatalf("expected 0 open SSH sessions before auto-connect, got %d", got)
 	}
 
+	targetRe := regexp.MustCompile(`target=(\S+)`)
 	// 1. exec by profile name auto-connects.
 	resp := rpcCall(t, url, st.Token, "tools/call", map[string]any{
 		"name":      "exec",
@@ -141,12 +142,15 @@ func TestProfileTargetAutoConnectReuseAndReconnect(t *testing.T) {
 	if resMap["isError"] == true {
 		t.Fatalf("exec(vmware) failed: %+v", resMap)
 	}
-	var out map[string]any
-	_ = json.Unmarshal([]byte(resMap["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["stdout"] != "ok:uname\n" {
-		t.Fatalf("unexpected stdout: %+v", out)
+	text := resMap["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "ok:uname") {
+		t.Fatalf("unexpected stdout: %q", text)
 	}
-	firstSID := out["target"].(string)
+	m := targetRe.FindStringSubmatch(text)
+	if len(m) < 2 {
+		t.Fatalf("missing target in exec output: %q", text)
+	}
+	firstSID := m[1]
 	if got := countSSHSessions(); got != 1 {
 		t.Fatalf("expected 1 open SSH session after auto-connect, got %d", got)
 	}
@@ -160,9 +164,9 @@ func TestProfileTargetAutoConnectReuseAndReconnect(t *testing.T) {
 	if resMap["isError"] == true {
 		t.Fatalf("exec(VMWARE) failed: %+v", resMap)
 	}
-	_ = json.Unmarshal([]byte(resMap["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["target"].(string) != firstSID || out["stdout"] != "ok:id\n" {
-		t.Fatalf("expected reuse of %s, got %+v", firstSID, out)
+	text = resMap["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "target="+firstSID) || !strings.Contains(text, "ok:id") {
+		t.Fatalf("expected reuse of %s, got %q", firstSID, text)
 	}
 	if got := countSSHSessions(); got != 1 {
 		t.Fatalf("expected still 1 SSH session after reuse, got %d", got)
@@ -210,9 +214,9 @@ func TestProfileTargetAutoConnectReuseAndReconnect(t *testing.T) {
 	if resMap["isError"] == true {
 		t.Fatalf("exec after reconnect failed: %+v", resMap)
 	}
-	_ = json.Unmarshal([]byte(resMap["content"].([]any)[0].(map[string]any)["text"].(string)), &out)
-	if out["stdout"] != "ok:reconnected\n" || out["target"].(string) == firstSID {
-		t.Fatalf("expected new session after reconnect, got %+v (first=%s)", out, firstSID)
+	text = resMap["content"].([]any)[0].(map[string]any)["text"].(string)
+	if !strings.Contains(text, "ok:reconnected") || strings.Contains(text, "target="+firstSID) {
+		t.Fatalf("expected new session after reconnect, got %q (first=%s)", text, firstSID)
 	}
 
 	// 7. Ambiguous profile names return a clear error.

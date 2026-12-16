@@ -2,10 +2,11 @@ package mcp
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -117,85 +118,87 @@ func TestBackgroundExecMidRunReadWaitListAndKill(t *testing.T) {
 	st := mod.Status()
 	url := "http://" + st.ListenAddr + "/mcp"
 
-	callJSON := func(name string, args map[string]any) map[string]any {
+	callText := func(name string, args map[string]any) string {
 		t.Helper()
 		resp := rpcCall(t, url, st.Token, "tools/call", map[string]any{"name": name, "arguments": args})
 		resMap := resp.Result.(map[string]any)
 		if resMap["isError"] == true {
 			t.Fatalf("%s(%+v) returned error: %+v", name, args, resMap)
 		}
-		var out map[string]any
-		if err := json.Unmarshal([]byte(resMap["content"].([]any)[0].(map[string]any)["text"].(string)), &out); err != nil {
-			t.Fatalf("unmarshal %s: %v", name, err)
-		}
-		return out
+		return resMap["content"].([]any)[0].(map[string]any)["text"].(string)
 	}
+	jobIDRe := regexp.MustCompile(`jobId:\s*(\S+)`)
+	stdoutOffRe := regexp.MustCompile(`stdout:\s*\d+\.\.(\d+)/`)
 
 	// 1. Start a background job targeting the profile name.
-	started := callJSON("exec", map[string]any{
+	started := callText("exec", map[string]any{
 		"target":     "builder",
 		"command":    "stream",
 		"background": true,
 	})
-	jobID := started["jobId"].(string)
-	if jobID == "" || started["status"] != "running" {
-		t.Fatalf("unexpected start response: %+v", started)
+	m := jobIDRe.FindStringSubmatch(started)
+	if len(m) < 2 || !strings.Contains(started, "status: running") {
+		t.Fatalf("unexpected start response: %q", started)
 	}
+	jobID := m[1]
 
 	// 2. Read output mid-run (with timeoutMs waiting for first chunk).
-	mid := callJSON("exec_job", map[string]any{
+	mid := callText("exec_job", map[string]any{
 		"action":    "read",
 		"jobId":     jobID,
 		"timeoutMs": 2000,
 	})
-	if mid["status"] != "running" || !strings.Contains(mid["stdout"].(string), "step-1") {
-		t.Fatalf("expected mid-run step-1 while running, got: %+v", mid)
+	if !strings.Contains(mid, "status: running") || !strings.Contains(mid, "step-1") {
+		t.Fatalf("expected mid-run step-1 while running, got: %q", mid)
 	}
-	nextOff := int(mid["nextStdoutOffset"].(float64))
+	offMatch := stdoutOffRe.FindStringSubmatch(mid)
+	if len(offMatch) < 2 {
+		t.Fatalf("missing stdout offset in: %q", mid)
+	}
+	nextOff, _ := strconv.Atoi(offMatch[1])
 
 	// 3. List jobs includes the running job.
-	listed := callJSON("exec_job", map[string]any{"action": "list"})
-	jobs := listed["jobs"].([]any)
-	if len(jobs) != 1 {
-		t.Fatalf("expected 1 job in list, got %+v", listed)
+	listed := callText("exec_job", map[string]any{"action": "list"})
+	if !strings.Contains(listed, jobID) || !strings.Contains(listed, "running") {
+		t.Fatalf("expected job in list, got %q", listed)
 	}
 
 	// 4. Release the gate and wait for completion from nextOff.
 	close(gate)
-	done := callJSON("exec_job", map[string]any{
+	done := callText("exec_job", map[string]any{
 		"action":       "wait",
 		"jobId":        jobID,
 		"stdoutOffset": nextOff,
 		"timeoutMs":    3000,
 	})
-	if done["status"] != "done" || done["exitCode"].(float64) != 0 {
-		t.Fatalf("expected done exit 0, got: %+v", done)
+	if !strings.Contains(done, "status: done") || !strings.Contains(done, "exit: 0") {
+		t.Fatalf("expected done exit 0, got: %q", done)
 	}
-	if strings.Contains(done["stdout"].(string), "step-1") || !strings.Contains(done["stdout"].(string), "step-2") {
-		t.Fatalf("expected incremental stdout with only step-2, got: %q", done["stdout"])
+	if strings.Contains(done, "step-1") || !strings.Contains(done, "step-2") {
+		t.Fatalf("expected incremental stdout with only step-2, got: %q", done)
 	}
-	if !strings.Contains(done["stderr"].(string), "warn-1") {
-		t.Fatalf("expected stderr warn-1, got: %q", done["stderr"])
+	if !strings.Contains(done, "--- stderr ---") || !strings.Contains(done, "warn-1") {
+		t.Fatalf("expected stderr warn-1, got: %q", done)
 	}
 
 	// 5. Start a hanging job and kill it.
-	hung := callJSON("exec", map[string]any{
+	hung := callText("exec", map[string]any{
 		"target":     "builder",
 		"command":    "hang",
 		"background": true,
 	})
-	hangID := hung["jobId"].(string)
-	_ = callJSON("exec_job", map[string]any{
+	hangID := jobIDRe.FindStringSubmatch(hung)[1]
+	_ = callText("exec_job", map[string]any{
 		"action":    "read",
 		"jobId":     hangID,
 		"timeoutMs": 2000,
 	})
-	killed := callJSON("exec_job", map[string]any{
+	killed := callText("exec_job", map[string]any{
 		"action": "kill",
 		"jobId":  hangID,
 	})
-	if killed["status"] != "killed" {
-		t.Fatalf("expected killed status, got: %+v", killed)
+	if !strings.Contains(killed, "status: killed") {
+		t.Fatalf("expected killed status, got: %q", killed)
 	}
 	close(hangGate)
 

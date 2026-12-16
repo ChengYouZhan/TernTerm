@@ -484,7 +484,7 @@ func (m *Module) handleSSEMessage(w http.ResponseWriter, req *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 		return
 	}
-	raw, _ := json.Marshal(resp)
+	raw := marshalJSONNoEscape(resp, false)
 	m.mu.Lock()
 	ch := m.sseClients[cid]
 	m.mu.Unlock()
@@ -501,7 +501,9 @@ func (m *Module) handleSSEMessage(w http.ResponseWriter, req *http.Request) {
 
 func writeRPC(w http.ResponseWriter, resp rpcResponse) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(resp)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(resp)
 }
 
 // --- JSON-RPC Method Dispatch ---
@@ -760,8 +762,7 @@ func (m *Module) callTool(ctx context.Context, tool string, rawArgs json.RawMess
 	m.emitActivity()
 	m.emitStatus()
 
-	raw, _ := json.MarshalIndent(res, "", "  ")
-	return string(raw), false
+	return formatToolResult(tool, args, res), false
 }
 
 func (m *Module) requestApproval(ctx context.Context, req ApprovalRequest) (ApprovalDecision, error) {
