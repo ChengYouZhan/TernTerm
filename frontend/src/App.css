@@ -355,6 +355,59 @@
     overflow: hidden;
 }
 
+.term-subwrap {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+.term-subbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+}
+
+.term-subtab {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 10px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    font-size: 0.857rem;
+    cursor: pointer;
+}
+.term-subtab:hover { background: var(--hover); color: var(--fg); }
+.term-subtab.active {
+    background: var(--bg);
+    color: var(--fg);
+    border-color: var(--border);
+}
+
+.term-subtab-ai {
+    font-size: 10px;
+    padding: 0 4px;
+    border-radius: 3px;
+    background: rgba(88,166,255,0.22);
+    color: #58a6ff;
+    font-weight: 600;
+}
+
+.term-subbody {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+}
+
 .term-host {
     position: absolute;
     inset: 0;

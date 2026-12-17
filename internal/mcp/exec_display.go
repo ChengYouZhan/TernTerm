@@ -187,7 +187,7 @@ func (d *execDisplay) StderrWriter() io.Writer {
 	return &execStreamWriter{disp: d, isErr: true}
 }
 
-func (m *Module) ensureExecDisplay(targetKey, title, machine, agentName string) (*execDisplay, string) {
+func (m *Module) ensureExecDisplay(targetKey, title, machine, agentName, parentSessionID, deviceID string) (*execDisplay, string) {
 	if m.deps.Terms == nil {
 		return nil, ""
 	}
@@ -208,7 +208,7 @@ func (m *Module) ensureExecDisplay(targetKey, title, machine, agentName string) 
 	m.execDisplays[targetKey] = d
 	m.mu.Unlock()
 
-	m.announceOpened(info, "", "", agentName)
+	m.announceOpened(info, "", deviceID, parentSessionID, agentName)
 	time.Sleep(50 * time.Millisecond)
 	return d, info.ID
 }

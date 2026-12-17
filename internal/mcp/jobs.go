@@ -355,7 +355,7 @@ func (m *Module) startBackgroundExecJob(target, command, cwd string, timeoutMs, 
 
 	switch {
 	case target == "local":
-		disp, dispID := m.ensureExecDisplay("local", "AI Exec · local", "local", agentName)
+		disp, dispID := m.ensureExecDisplay("local", "AI Exec · local", "local", agentName, "", "")
 		if dispID != "" {
 			m.activity.setEntrySessionID(entryID, dispID)
 		}
@@ -379,7 +379,7 @@ func (m *Module) startBackgroundExecJob(target, command, cwd string, timeoutMs, 
 			cancel()
 			return nil, nil, errors.New("serial is required")
 		}
-		disp, dispID := m.ensureExecDisplay("adb:"+serial, "AI Exec · adb "+serial, "adb:"+serial, agentName)
+		disp, dispID := m.ensureExecDisplay("adb:"+serial, "AI Exec · adb "+serial, "adb:"+serial, agentName, "", serial)
 		if dispID != "" {
 			m.activity.setEntrySessionID(entryID, dispID)
 		}
@@ -417,7 +417,7 @@ func (m *Module) startBackgroundExecJob(target, command, cwd string, timeoutMs, 
 			}
 		}
 		job.target = targetLabel
-		disp, dispID := m.ensureExecDisplay("ssh:"+sid, "AI Exec · "+targetLabel, machine, agentName)
+		disp, dispID := m.ensureExecDisplay("ssh:"+sid, "AI Exec · "+targetLabel, machine, agentName, sid, "")
 		if dispID != "" {
 			m.activity.setEntrySessionID(entryID, dispID)
 		}

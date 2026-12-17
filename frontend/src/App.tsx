@@ -50,6 +50,8 @@ type Tab = {
     sudo?: boolean     // editor: opened with sudo
     dirty?: boolean
     agentName?: string // set when opened by an external MCP Agent
+    execSessionId?: string // attached AI Exec display session ID
+    execView?: 'shell' | 'exec' // active sub-view when execSessionId is attached
 }
 
 type DialogState =
@@ -136,6 +138,8 @@ export default function App() {
     const termActions = useRef(new Map<string, (a: TermAction) => void>())
     const uiRef = useRef({fontSize, dockWidth, sidebarWidth, wheelZoom, language: lang, theme})
     uiRef.current = {fontSize, dockWidth, sidebarWidth, wheelZoom, language: lang, theme}
+    const tabsRef = useRef<Tab[]>(tabs)
+    tabsRef.current = tabs
 
     const registerEditorActions = useCallback((tabId: string, handler: ((a: EditorAction) => void) | null) => {
         if (handler) editorActions.current.set(tabId, handler)
@@ -228,24 +232,41 @@ export default function App() {
                 return s
             })
         })
-        const offTermOpened = EventsOn('term:opened', (ev: {info: {id: string, title: string, kind: string, machine: string}, fsId?: string, deviceId?: string, origin?: string, agentName?: string}) => {
+        const offTermOpened = EventsOn('term:opened', (ev: {info: {id: string, title: string, kind: string, machine: string}, fsId?: string, deviceId?: string, parentSessionId?: string, origin?: string, agentName?: string}) => {
             if (!ev?.info?.id) return
-            setTabs(prev => {
-                if (prev.some(x => x.id === ev.info.id)) return prev
-                const fsId = ev.fsId || (ev.info.kind === 'ssh' ? ev.info.id : ev.info.kind === 'local' ? localFsId(ev.info.id) : undefined)
-                return [...prev, {
-                    id: ev.info.id,
-                    title: ev.info.title,
-                    kind: ev.info.kind,
-                    pane: 0,
-                    exited: false,
-                    localEcho: false,
-                    fsId,
-                    deviceId: ev.deviceId,
-                    machine: ev.info.machine,
-                    agentName: ev.agentName || 'Agent',
-                }]
-            })
+            const cur = tabsRef.current
+            if (cur.some(x => x.id === ev.info.id || x.execSessionId === ev.info.id)) return
+            // Attach AI Exec displays to their owning terminal tab when one is open,
+            // instead of cluttering the top tab bar with extra bookmarks.
+            if (ev.info.kind === 'exec') {
+                const parent =
+                    (ev.parentSessionId ? cur.find(x => x.id === ev.parentSessionId) : undefined) ??
+                    (ev.deviceId ? cur.find(x => x.kind === 'adb' && x.deviceId === ev.deviceId && !x.exited) : undefined) ??
+                    (ev.info.machine === 'local' ? cur.find(x => x.kind === 'local' && !x.exited) : undefined)
+                if (parent) {
+                    const next = cur.map(x => x.id === parent.id ? {...x, execSessionId: ev.info.id, execView: 'exec' as const} : x)
+                    tabsRef.current = next
+                    setTabs(next)
+                    setActivePane(prev => parent.pane === 0 ? [parent.id, prev[1]] : [prev[0], parent.id])
+                    setFocusedPane(parent.pane)
+                    return
+                }
+            }
+            const fsId = ev.fsId || (ev.info.kind === 'ssh' ? ev.info.id : ev.info.kind === 'local' ? localFsId(ev.info.id) : undefined)
+            const next: Tab[] = [...cur, {
+                id: ev.info.id,
+                title: ev.info.title,
+                kind: ev.info.kind,
+                pane: 0,
+                exited: false,
+                localEcho: false,
+                fsId,
+                deviceId: ev.deviceId,
+                machine: ev.info.machine,
+                agentName: ev.agentName || 'Agent',
+            }]
+            tabsRef.current = next
+            setTabs(next)
             setActivePane(prev => [ev.info.id, prev[1]])
             setFocusedPane(0)
         })
@@ -415,6 +436,7 @@ export default function App() {
         if (closing.some(x => x.dirty) && !confirm(t('tab.discardConfirm'))) return
         if (tab.kind !== 'editor' && tab.kind !== 'image') {
             closeSession(id)
+            if (tab.execSessionId) closeSession(tab.execSessionId)
         }
         const rest = tabs.filter(x => !closing.includes(x))
         setTabs(rest)
@@ -442,7 +464,11 @@ export default function App() {
     }, [reconcileActive])
 
     const onExit = useCallback((id: string) => {
-        setTabs(t => t.map(x => x.id === id ? {...x, exited: true} : x))
+        setTabs(t => t.map(x => {
+            if (x.id === id) return {...x, exited: true}
+            if (x.execSessionId === id) return {...x, execSessionId: undefined, execView: 'shell'}
+            return x
+        }))
     }, [])
 
     const toggleModule = async (m: module.Info) => {
@@ -815,7 +841,12 @@ export default function App() {
                         onToggleModule={on => { SetModuleEnabled('mcp', on).then(setModules).catch(e => setError(String(e))) }}
                         onFocusSession={sid => {
                             const target = tabs.find(x => x.id === sid)
-                            if (target) activateTab(target.id, target.pane)
+                            if (target) { activateTab(target.id, target.pane); return }
+                            const owner = tabs.find(x => x.execSessionId === sid)
+                            if (owner) {
+                                setTabs(prev => prev.map(x => x.id === owner.id ? {...x, execView: 'exec'} : x))
+                                activateTab(owner.id, owner.pane)
+                            }
                         }}
                         onNotify={setToast}
                     />
@@ -1018,18 +1049,57 @@ export default function App() {
                             ) : (
                                 (() => {
                                     const activeLog = logSessions.find(l => l.sessionId === t.id)
-                                    return (
+                                    const hasExec = Boolean(t.execSessionId)
+                                    const showExec = hasExec && t.execView === 'exec'
+                                    const innerStyle: CSSProperties = hasExec ? {left: 0, width: '100%'} : style
+                                    const shellView = (
                                         <TerminalView key={t.id} id={t.id} title={t.title} kind={t.kind} machine={t.machine} historyOn={enabled('history')}
                                                       logEnabled={enabled('sessionlog')} logPath={activeLog?.path}
                                                       onStartLog={(strip, ts) => startSessionLog(t, strip, ts)}
                                                       onStopLog={() => stopSessionLog(t.id)}
                                                       onRevealLog={activeLog ? () => { RevealPath(activeLog.path).catch(() => {}) } : undefined}
                                                       onNotify={setToast}
-                                                      visible={visible} focused={focused}
-                                                      fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} timestamps={timestamps} style={style}
+                                                      visible={visible && !showExec} focused={focused && !showExec}
+                                                      fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} timestamps={timestamps} style={innerStyle}
                                                       onFocus={() => setFocusedPane(t.pane)}
                                                       onRegisterActions={registerTermActions}
                                                       localEcho={t.localEcho} onExit={onExit}/>
+                                    )
+                                    if (!hasExec) return shellView
+                                    return (
+                                        <div key={t.id} className="term-subwrap"
+                                             style={{...style, display: visible ? 'flex' : 'none'}}
+                                             onMouseDown={() => setFocusedPane(t.pane)}>
+                                            <div className="term-subbar">
+                                                <button className={'term-subtab' + (!showExec ? ' active' : '')}
+                                                        onClick={() => setTabs(prev => prev.map(x => x.id === t.id ? {...x, execView: 'shell'} : x))}>
+                                                    Shell
+                                                </button>
+                                                <button className={'term-subtab' + (showExec ? ' active' : '')}
+                                                        onClick={() => setTabs(prev => prev.map(x => x.id === t.id ? {...x, execView: 'exec'} : x))}>
+                                                    <span className="term-subtab-ai">AI</span> Exec
+                                                </button>
+                                                <span className="tabs-spacer"/>
+                                                <button className="close" title="Close AI Exec view"
+                                                        onClick={e => {
+                                                            e.stopPropagation()
+                                                            const eid = t.execSessionId
+                                                            if (eid) closeSession(eid)
+                                                            setTabs(prev => prev.map(x => x.id === t.id ? {...x, execSessionId: undefined, execView: 'shell'} : x))
+                                                        }}>×</button>
+                                            </div>
+                                            <div className="term-subbody">
+                                                {shellView}
+                                                <TerminalView key={t.execSessionId} id={t.execSessionId!} title={'AI Exec · ' + t.title} kind="exec" machine={t.machine}
+                                                              historyOn={false} logEnabled={false}
+                                                              onNotify={setToast}
+                                                              visible={visible && showExec} focused={focused && showExec}
+                                                              fontSize={fontSize} theme={theme} copyOnSelect={copyOnSelect} timestamps={timestamps} style={innerStyle}
+                                                              onFocus={() => setFocusedPane(t.pane)}
+                                                              onRegisterActions={registerTermActions}
+                                                              localEcho={false} onExit={onExit}/>
+                                            </div>
+                                        </div>
                                     )
                                 })()
                             )

@@ -239,7 +239,7 @@ func (m *Module) autoConnectProfile(p config.SSHProfile, agentName string) (stri
 		return "", fmt.Errorf("auto-connect SSH profile %q: no session returned", p.Name)
 	}
 	m.recordProfileSession(p.ID, res.Session.ID)
-	m.announceOpened(*res.Session, res.Session.ID, "", agentName)
+	m.announceOpened(*res.Session, res.Session.ID, "", "", agentName)
 	return res.Session.ID, nil
 }
 

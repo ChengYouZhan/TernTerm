@@ -47,13 +47,15 @@ import (
 const protocolVersion = "2024-11-05"
 
 // OpenedEvent is emitted on "term:opened" when an Agent opens a terminal
-// session from the backend so the UI immediately creates a visible tab.
+// session from the backend so the UI immediately creates a visible tab
+// (or attaches an AI Exec display to its parent terminal tab).
 type OpenedEvent struct {
-	Info      terminal.Info `json:"info"`
-	FSID      string        `json:"fsId,omitempty"`
-	DeviceID  string        `json:"deviceId,omitempty"`
-	Origin    string        `json:"origin"` // "agent"
-	AgentName string        `json:"agentName"`
+	Info            terminal.Info `json:"info"`
+	FSID            string        `json:"fsId,omitempty"`
+	DeviceID        string        `json:"deviceId,omitempty"`
+	ParentSessionID string        `json:"parentSessionId,omitempty"`
+	Origin          string        `json:"origin"` // "agent"
+	AgentName       string        `json:"agentName"`
 }
 
 // Deps bundles the Ternterm subsystems that MCP tools operate on.
@@ -888,7 +890,7 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			if err != nil {
 				return nil, err
 			}
-			m.announceOpened(info, "local:"+info.ID, "", agentName)
+			m.announceOpened(info, "local:"+info.ID, "", "", agentName)
 			return info, nil
 
 		case "ssh":
@@ -946,7 +948,7 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 				if opts.ProfileID != "" {
 					m.recordProfileSession(opts.ProfileID, res.Session.ID)
 				}
-				m.announceOpened(*res.Session, res.Session.ID, "", agentName)
+				m.announceOpened(*res.Session, res.Session.ID, "", "", agentName)
 			}
 			return res.Session, nil
 
@@ -966,7 +968,7 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			if err != nil {
 				return nil, err
 			}
-			m.announceOpened(info, "", port, agentName)
+			m.announceOpened(info, "", port, "", agentName)
 			return info, nil
 
 		case "adb":
@@ -981,7 +983,7 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 			if err != nil {
 				return nil, err
 			}
-			m.announceOpened(info, "adb:"+serial, serial, agentName)
+			m.announceOpened(info, "adb:"+serial, serial, "", agentName)
 			return info, nil
 
 		default:
@@ -1291,15 +1293,16 @@ func (m *Module) execTool(ctx context.Context, tool string, args map[string]any,
 	}
 }
 
-func (m *Module) announceOpened(info terminal.Info, fsID, deviceID, agentName string) {
+func (m *Module) announceOpened(info terminal.Info, fsID, deviceID, parentSessionID, agentName string) {
 	m.activity.touchSession(info.ID, info.Kind, info.Title, info.Machine, agentName, true, "")
 	if m.deps.Emit != nil {
 		m.deps.Emit.Emit("term:opened", OpenedEvent{
-			Info:      info,
-			FSID:      fsID,
-			DeviceID:  deviceID,
-			Origin:    "agent",
-			AgentName: agentName,
+			Info:            info,
+			FSID:            fsID,
+			DeviceID:        deviceID,
+			ParentSessionID: parentSessionID,
+			Origin:          "agent",
+			AgentName:       agentName,
 		})
 	}
 }
@@ -1379,7 +1382,7 @@ func (m *Module) execSSH(ctx context.Context, sid, command string, timeoutMs, ma
 			}
 		}
 	}
-	disp, dispID := m.ensureExecDisplay("ssh:"+sid, "AI Exec · "+targetLabel, machine, agentName)
+	disp, dispID := m.ensureExecDisplay("ssh:"+sid, "AI Exec · "+targetLabel, machine, agentName, sid, "")
 	if dispID != "" {
 		m.activity.setEntrySessionID(entryID, dispID)
 	}
@@ -1466,7 +1469,7 @@ func (m *Module) execADB(ctx context.Context, serial, command string, timeoutMs,
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	disp, dispID := m.ensureExecDisplay("adb:"+serial, "AI Exec · adb "+serial, "adb:"+serial, agentName)
+	disp, dispID := m.ensureExecDisplay("adb:"+serial, "AI Exec · adb "+serial, "adb:"+serial, agentName, "", serial)
 	if dispID != "" {
 		m.activity.setEntrySessionID(entryID, dispID)
 	}
@@ -1508,7 +1511,7 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	disp, dispID := m.ensureExecDisplay("local", "AI Exec · local", "local", agentName)
+	disp, dispID := m.ensureExecDisplay("local", "AI Exec · local", "local", agentName, "", "")
 	if dispID != "" {
 		m.activity.setEntrySessionID(entryID, dispID)
 	}
