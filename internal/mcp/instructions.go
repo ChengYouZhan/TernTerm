@@ -23,7 +23,7 @@ const AgentInstructions = "# Ternterm MCP Server — Agent Operating Guide\n\n" 
 	"4. **Files & advanced tools** (advanced tools appear when their Ternterm module is enabled):\n" +
 	"   - Files (fsId: local, <sessionId>, saved SSH profile name/ID, or adb:<serial>): `fs_op` (list, read, write, remove) and `fs_transfer` (upload or download files, binaries, or folders with live progress; prefer `fs_transfer` over inlining large files into `fs_op`).\n" +
 	"   - Metrics, forwarding & scripts: `sysmon_sample`, `ssh_forward` (list, add, remove), `script` (list, run, stop).\n" +
-	"5. **Scripting via CLI**: For multi-step local+remote workflows (e.g. local build → upload → remote exec → download), prefer running the `ternterm-cli` CLI (e.g. `ternterm-cli exec vmware -f run.sh` or `--stdin`, upload/download, job, ls/read/write/rm, discover) in a single shell script instead of many sequential MCP calls.\n\n" +
+	"5. **Prefer local `ternterm-cli` when available**: Check whether `ternterm-cli` exists on the local PATH (or at the Local CLI Path reported below). If it exists, use `ternterm-cli` directly (e.g. `ternterm-cli exec vmware \"...\"`, `-f run.sh` / `--stdin`, upload/download, job, ls/read/write/rm, discover) instead of calling MCP tools one by one—especially for multi-step local+remote workflows.\n\n" +
 	"## Safety & User Feedback\n" +
 	"- If a tool returns \"User declined this action and provided alternative instructions: ...\", stop and follow them instead of retrying.\n" +
 	"- If a tool reports paused or denied, stop and inform the user.\n"
@@ -43,11 +43,6 @@ func detectCLIPath() string {
 	}
 	if p, err := exec.LookPath(cliName); err == nil && p != "" {
 		return p
-	}
-	if runtime.GOOS != "windows" {
-		if p, err := exec.LookPath("ternterm"); err == nil && p != "" {
-			return p
-		}
 	}
 	return ""
 }
