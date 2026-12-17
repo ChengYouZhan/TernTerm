@@ -657,6 +657,14 @@ export default function App() {
                         <HomeIcon/> {t('home.tab')}
                     </div>
                 )}
+                <div className="tabs-list"
+                     onWheel={e => {
+                         const el = e.currentTarget
+                         if (el.scrollHeight > el.clientHeight) {
+                             e.preventDefault()
+                             el.scrollTop += e.deltaY
+                         }
+                     }}>
                 {list.map(tab => (
                     <div key={tab.id}
                          draggable
@@ -702,7 +710,7 @@ export default function App() {
                         <button className="close" onClick={e => { e.stopPropagation(); closeTab(tab.id) }}>×</button>
                     </div>
                 ))}
-                <span className="tabs-spacer"/>
+                </div>
                 {pane === 0 && activeId !== null && (
                     <button className="tab-tool" title={t('tab.splitRight')}
                             onClick={e => { e.stopPropagation(); moveTab(activeId, 1) }}>
