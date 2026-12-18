@@ -121,6 +121,7 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.emit.Bind(ctx)
 	a.modules.StartEnabled(ctx)
+	go updater.CleanupOldBinaries()
 }
 
 func (a *App) shutdown(context.Context) {

@@ -145,7 +145,7 @@ func (u *Updater) Check(ctx context.Context) (CheckResult, error) {
 		PublishedAt:    rel.PublishedAt,
 	}
 
-	if asset, shaURL := matchAsset(rel.Assets, u.goos, u.goarch); asset != nil {
+	if asset, shaURL := matchAsset(rel.Assets, latest, u.goos, u.goarch); asset != nil {
 		res.AssetName = asset.Name
 		res.AssetURL = asset.BrowserDownloadURL
 		res.AssetSize = asset.Size
@@ -317,26 +317,49 @@ func (u *Updater) Apply(ctx context.Context, res CheckResult) error {
 		}
 	}
 
-	// 3. Extract executable
+	// 3. Extract the app and, when the archive has it (1.4.0+), the CLI.
 	u.progress(Progress{Stage: "extracting"})
-	wantBin := "ternterm"
-	if u.goos == "windows" {
-		wantBin = "ternterm.exe"
-	}
-	extractedBin, err := extractBinary(archivePath, tmpDir, wantBin)
+	guiName, cliName := binaryNames(u.goos)
+	extractedGUI, err := extractBinary(archivePath, tmpDir, guiName)
 	if err != nil {
 		u.progress(Progress{Stage: "error", Message: err.Error()})
 		return err
 	}
+	curExe, err := os.Executable()
+	if err != nil {
+		u.progress(Progress{Stage: "error", Message: err.Error()})
+		return fmt.Errorf("locate executable: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(curExe); err == nil {
+		curExe = resolved
+	}
+	swaps := []swap{{src: extractedGUI, dst: curExe}}
+	// The CLI always goes next to the app, even if it was not there before:
+	// that is where the MCP server looks for it and tells agents about it.
+	if extractedCLI, err := extractBinary(archivePath, tmpDir, cliName); err == nil {
+		swaps = append(swaps, swap{src: extractedCLI, dst: filepath.Join(filepath.Dir(curExe), cliName)})
+	}
 
-	// 4. Swap binary & relaunch
+	// 4. Swap binaries & relaunch
 	u.progress(Progress{Stage: "applying"})
-	if err := replaceAndRelaunch(extractedBin); err != nil {
+	if err := installFiles(swaps); err != nil {
 		u.progress(Progress{Stage: "error", Message: err.Error()})
 		return err
 	}
+	if err := relaunch(curExe); err != nil {
+		u.progress(Progress{Stage: "error", Message: err.Error()})
+		return fmt.Errorf("relaunch updated app: %w", err)
+	}
 	u.progress(Progress{Stage: "restarting"})
 	return nil
+}
+
+// binaryNames returns the file names of the app and the console CLI on goos.
+func binaryNames(goos string) (gui, cli string) {
+	if goos == "windows" {
+		return "ternterm.exe", "ternterm-cli.exe"
+	}
+	return "ternterm", "ternterm-cli"
 }
 
 func (u *Updater) progress(p Progress) {
@@ -542,21 +565,17 @@ func extractFromTarGz(tgzPath, dstDir, wantName string) (string, error) {
 	return "", fmt.Errorf("%s not found in %s", wantName, filepath.Base(tgzPath))
 }
 
-func matchAsset(assets []ghAsset, goos, goarch string) (*ghAsset, string) {
-	var suffix string
-	switch goos {
-	case "windows":
-		suffix = fmt.Sprintf("-windows-%s.zip", goarch)
-	case "linux":
-		suffix = fmt.Sprintf("-linux-%s.tar.gz", goarch)
-	case "darwin":
-		suffix = "-macos-universal.zip"
-	default:
+// matchAsset finds the versioned archive for this platform by its exact name,
+// so versionless copies uploaded for "latest" download links (for example
+// Ternterm-windows-amd64-portable.zip) are never picked.
+func matchAsset(assets []ghAsset, ver, goos, goarch string) (*ghAsset, string) {
+	want := expectedAssetName(ver, goos, goarch)
+	if want == "" {
 		return nil, ""
 	}
 	var found *ghAsset
 	for i := range assets {
-		if strings.HasSuffix(strings.ToLower(assets[i].Name), strings.ToLower(suffix)) {
+		if strings.EqualFold(assets[i].Name, want) {
 			found = &assets[i]
 			break
 		}
