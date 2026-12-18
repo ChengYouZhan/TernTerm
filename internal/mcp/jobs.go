@@ -351,6 +351,35 @@ func (j *execJob) snapshot(stdoutOffset, stderrOffset int64, maxBytes int) map[s
 	return res
 }
 
+// waitDeliverable blocks until a read from the given offsets would return
+// something, the job finishes, or the wait expires. It compares against what
+// readFrom would actually hand out, not raw byte totals: a held-back partial
+// UTF-8 rune or ANSI sequence counts as nothing new, so a follower polling
+// with a wait does not spin while such a tail sits in the buffer.
+func (j *execJob) waitDeliverable(ctx context.Context, outOff, errOff int64, maxBytes int, wait time.Duration) error {
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		// Take the wake-up channels before checking, so a write that lands
+		// between the check and the select still wakes us.
+		chunkOut, _, _, _, outCh := j.stdout.readFrom(outOff, maxBytes, false)
+		chunkErr, _, _, _, errCh := j.stderr.readFrom(errOff, maxBytes, false)
+		if chunkOut != "" || chunkErr != "" {
+			return nil
+		}
+		select {
+		case <-outCh:
+		case <-errCh:
+		case <-j.doneCh:
+			return nil
+		case <-timer.C:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+}
+
 func (m *Module) unregisterJob(id string) {
 	m.mu.Lock()
 	delete(m.jobs, id)
@@ -929,20 +958,8 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 			waitMs = 300000
 		}
 		if waitMs > 0 {
-			_, _, totalOut, _, outCh := job.stdout.readFrom(outOff, 1, false)
-			_, _, totalErr, _, errCh := job.stderr.readFrom(errOff, 1, false)
-			if totalOut <= outOff && totalErr <= errOff {
-				timer := time.NewTimer(time.Duration(waitMs) * time.Millisecond)
-				select {
-				case <-outCh:
-				case <-errCh:
-				case <-job.doneCh:
-				case <-timer.C:
-				case <-ctx.Done():
-					timer.Stop()
-					return nil, ctx.Err()
-				}
-				timer.Stop()
+			if err := job.waitDeliverable(ctx, outOff, errOff, maxBytes, time.Duration(waitMs)*time.Millisecond); err != nil {
+				return nil, err
 			}
 		}
 		rawAnsi := boolArg(args, "rawAnsi", false)

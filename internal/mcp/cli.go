@@ -657,37 +657,29 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 			return 1
 		}
 		if action == "wait" {
-			var data struct {
-				Status   string `json:"status"`
-				Done     bool   `json:"done"`
-				ExitCode int    `json:"exitCode"`
-				Stdout   string `json:"stdout"`
-				Stderr   string `json:"stderr"`
-				Error    string `json:"error"`
-			}
+			var data cliJobSnapshot
 			if json.Unmarshal(res.Data, &data) == nil {
 				if *asJSON {
 					printJSON(stdout, res.Data)
 				} else {
-					if data.Stdout != "" {
-						_, _ = io.WriteString(stdout, data.Stdout)
-					}
-					if data.Stderr != "" {
-						_, _ = io.WriteString(stderr, data.Stderr)
-					}
-					if !data.Done {
+					data.write(stdout, stderr)
+					if data.Done {
+						// One response carries at most maxBytes per stream: keep
+						// reading so a finished job's output is never cut short.
+						if err := drainJobOutput(context.Background(), c, jobID, data, *maxBytes, *rawAnsi, stdout, stderr); err != nil {
+							fmt.Fprintf(stderr, "error: %v\n", err)
+							return 1
+						}
+					} else if data.hasMore() {
+						fmt.Fprintf(stderr, "ternterm: job %s still running; more output buffered (run 'job read %s')\n", jobID, jobID)
+					} else {
 						fmt.Fprintf(stderr, "ternterm: job %s still running\n", jobID)
-					} else if data.Error != "" {
+					}
+					if data.Done && data.Error != "" {
 						fmt.Fprintf(stderr, "ternterm: %s\n", data.Error)
 					}
 				}
-				if !data.Done || data.Status == "timed_out" {
-					return 124
-				}
-				if data.Status == "killed" {
-					return 137
-				}
-				return data.ExitCode
+				return data.exitCode()
 			}
 		}
 		if *asJSON {
@@ -712,20 +704,17 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 		jobID := pos[0]
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 		defer stop()
-		first := true
+		// The first read starts at the shared delivered offset (or byte 0 with
+		// --from-start); later reads pass explicit offsets so another reader of
+		// the same job cannot make this stream skip or repeat output.
+		params := map[string]any{"action": "read", "jobId": jobID, "timeoutMs": 2000}
+		if !*fromStart {
+			params["fromLast"] = true
+		}
+		if *rawAnsi {
+			params["rawAnsi"] = true
+		}
 		for {
-			params := map[string]any{
-				"action":    "read",
-				"jobId":     jobID,
-				"timeoutMs": 2000,
-			}
-			if !first || !*fromStart {
-				params["fromLast"] = true
-			}
-			first = false
-			if *rawAnsi {
-				params["rawAnsi"] = true
-			}
 			res, err := c.callContext(ctx, "exec_job", params)
 			if err != nil {
 				if ctx.Err() != nil {
@@ -735,36 +724,25 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 				fmt.Fprintf(stderr, "error: %v\n", err)
 				return 1
 			}
-			var data struct {
-				Status   string `json:"status"`
-				Done     bool   `json:"done"`
-				ExitCode int    `json:"exitCode"`
-				Stdout   string `json:"stdout"`
-				Stderr   string `json:"stderr"`
-				Error    string `json:"error"`
-			}
+			var data cliJobSnapshot
 			if err := json.Unmarshal(res.Data, &data); err != nil {
 				fmt.Fprintf(stderr, "error: invalid response: %v\n", err)
 				return 1
 			}
-			if data.Stdout != "" {
-				_, _ = io.WriteString(stdout, data.Stdout)
-			}
-			if data.Stderr != "" {
-				_, _ = io.WriteString(stderr, data.Stderr)
-			}
+			data.write(stdout, stderr)
 			if data.Done {
+				if err := drainJobOutput(ctx, c, jobID, data, 0, *rawAnsi, stdout, stderr); err != nil {
+					fmt.Fprintf(stderr, "error: %v\n", err)
+					return 1
+				}
 				if data.Error != "" {
 					fmt.Fprintf(stderr, "ternterm: %s\n", data.Error)
 				}
-				if data.Status == "timed_out" {
-					return 124
-				}
-				if data.Status == "killed" {
-					return 137
-				}
-				return data.ExitCode
+				return data.exitCode()
 			}
+			delete(params, "fromLast")
+			params["stdoutOffset"] = data.NextStdoutOffset
+			params["stderrOffset"] = data.NextStderrOffset
 		}
 
 	case "kill":
@@ -794,6 +772,80 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 		fmt.Fprintf(stderr, "unknown job action %q (expected list, read, wait, follow, or kill)\n", action)
 		return 2
 	}
+}
+
+// cliJobSnapshot is the subset of an exec_job read/wait response the CLI needs.
+type cliJobSnapshot struct {
+	Status           string `json:"status"`
+	Done             bool   `json:"done"`
+	ExitCode         int    `json:"exitCode"`
+	Stdout           string `json:"stdout"`
+	Stderr           string `json:"stderr"`
+	Error            string `json:"error"`
+	NextStdoutOffset int64  `json:"nextStdoutOffset"`
+	NextStderrOffset int64  `json:"nextStderrOffset"`
+	StdoutTotalBytes int64  `json:"stdoutTotalBytes"`
+	StderrTotalBytes int64  `json:"stderrTotalBytes"`
+}
+
+func (s cliJobSnapshot) write(stdout, stderr io.Writer) {
+	if s.Stdout != "" {
+		_, _ = io.WriteString(stdout, s.Stdout)
+	}
+	if s.Stderr != "" {
+		_, _ = io.WriteString(stderr, s.Stderr)
+	}
+}
+
+// hasMore reports whether bytes past this response are already buffered.
+func (s cliJobSnapshot) hasMore() bool {
+	return s.NextStdoutOffset < s.StdoutTotalBytes || s.NextStderrOffset < s.StderrTotalBytes
+}
+
+// exitCode maps a job snapshot to the CLI exit-code contract.
+func (s cliJobSnapshot) exitCode() int {
+	switch {
+	case !s.Done || s.Status == "timed_out":
+		return 124
+	case s.Status == "killed":
+		return 137
+	default:
+		return s.ExitCode
+	}
+}
+
+// drainJobOutput prints the rest of a finished job's buffered output, starting
+// right after the snapshot last. It stops when a read makes no progress so a
+// misbehaving server cannot make it spin forever.
+func drainJobOutput(ctx context.Context, c *cliClient, jobID string, last cliJobSnapshot, maxBytes int, rawAnsi bool, stdout, stderr io.Writer) error {
+	for last.hasMore() {
+		params := map[string]any{
+			"action":       "read",
+			"jobId":        jobID,
+			"stdoutOffset": last.NextStdoutOffset,
+			"stderrOffset": last.NextStderrOffset,
+		}
+		if maxBytes > 0 {
+			params["maxBytes"] = maxBytes
+		}
+		if rawAnsi {
+			params["rawAnsi"] = true
+		}
+		res, err := c.callContext(ctx, "exec_job", params)
+		if err != nil {
+			return err
+		}
+		var next cliJobSnapshot
+		if err := json.Unmarshal(res.Data, &next); err != nil {
+			return fmt.Errorf("invalid response: %w", err)
+		}
+		next.write(stdout, stderr)
+		if next.NextStdoutOffset <= last.NextStdoutOffset && next.NextStderrOffset <= last.NextStderrOffset {
+			return nil
+		}
+		last = next
+	}
+	return nil
 }
 
 func isLocalTarget(target string) bool {
