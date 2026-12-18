@@ -474,7 +474,15 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 		params["maxBytes"] = *maxBytes
 	}
 	if *cwd != "" {
-		params["cwd"] = *cwd
+		if !isLocalTarget(target) {
+			fmt.Fprintln(stderr, "error: --cwd is only supported for local target")
+			return 2
+		}
+		params["cwd"] = absLocalPath(target, *cwd, false)
+	} else if isLocalTarget(target) {
+		if wd, err := os.Getwd(); err == nil && wd != "" {
+			params["cwd"] = wd
+		}
 	}
 	if *rawAnsi {
 		params["rawAnsi"] = true
@@ -692,6 +700,24 @@ func isLocalTarget(target string) bool {
 	return target == "local" || strings.HasPrefix(target, "local:")
 }
 
+// absLocalPath resolves relative paths against the caller's working directory
+// when targeting the local filesystem. On Windows, "/" and "\" are preserved
+// for drive-root listing when allowDriveRoot is true.
+func absLocalPath(target, p string, allowDriveRoot bool) string {
+	if !isLocalTarget(target) || p == "" {
+		return p
+	}
+	if allowDriveRoot && runtime.GOOS == "windows" && (p == "/" || p == `\`) {
+		return p
+	}
+	if !filepath.IsAbs(p) {
+		if abs, err := filepath.Abs(p); err == nil {
+			return abs
+		}
+	}
+	return p
+}
+
 // joinCommandTokens joins multiple CLI command tokens while preserving
 // quoting for any token that contains spaces or quotes. A single token is
 // returned verbatim so pre-quoted shell commands pass through unchanged.
@@ -871,6 +897,7 @@ func cliLS(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Write
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
 	}
+	p = absLocalPath(pos[0], p, true)
 	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "list", "path": p})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
@@ -899,7 +926,8 @@ func cliRead(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
 	}
-	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "read", "path": pos[1]})
+	p := absLocalPath(pos[0], pos[1], false)
+	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "read", "path": p})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
@@ -950,7 +978,7 @@ func cliWrite(c *cliClient, args []string, globalJSON bool, stdin io.Reader, std
 		}
 		body = string(raw)
 	}
-	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "write", "path": pos[1], "content": body})
+	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "write", "path": absLocalPath(pos[0], pos[1], false), "content": body})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
@@ -978,7 +1006,7 @@ func cliRM(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Write
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 2
 	}
-	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "remove", "path": pos[1]})
+	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "remove", "path": absLocalPath(pos[0], pos[1], false)})
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1

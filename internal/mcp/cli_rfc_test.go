@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync/atomic"
@@ -209,5 +210,51 @@ func TestCLIQuotingMSYSAndCRLF(t *testing.T) {
 	code, _, errOut = run("echo a\r\n", "exec", "--stdin", "local")
 	if code != 0 || gotCmd != "echo a\r\n" {
 		t.Fatalf("C8 local CRLF: code=%d cmd=%q", code, gotCmd)
+	}
+}
+
+func TestCLILocalRelativePathsAndServerValidation(t *testing.T) {
+	var lastArgs map[string]any
+	srv, _ := newFakeAPIServer(t, func(tool string, args map[string]any) apiCallResponse {
+		lastArgs = args
+		if tool == "exec" {
+			return apiCallResponse{OK: true, Data: map[string]any{"exitCode": 0}}
+		}
+		return apiCallResponse{OK: true, Text: "ok"}
+	})
+
+	workDir := t.TempDir()
+	// Resolve symlinks if any (e.g. macOS /var -> /private/var).
+	if eval, err := filepath.EvalSymlinks(workDir); err == nil {
+		workDir = eval
+	}
+	t.Chdir(workDir)
+
+	run := func(args ...string) (int, string, string) {
+		var outBuf, errBuf bytes.Buffer
+		full := append([]string{"--url", srv.URL, "--token", "t"}, args...)
+		code := RunCLI(t.TempDir(), full, strings.NewReader(""), &outBuf, &errBuf)
+		return code, outBuf.String(), errBuf.String()
+	}
+
+	if code, _, errOut := run("ls", "local", "."); code != 0 || strArg(lastArgs, "path") != workDir {
+		t.Fatalf("ls local .: code=%d path=%q want=%q err=%q", code, strArg(lastArgs, "path"), workDir, errOut)
+	}
+	if code, _, errOut := run("read", "local", "a.txt"); code != 0 || strArg(lastArgs, "path") != filepath.Join(workDir, "a.txt") {
+		t.Fatalf("read local a.txt: code=%d path=%q err=%q", code, strArg(lastArgs, "path"), errOut)
+	}
+	if code, _, errOut := run("exec", "local", "x"); code != 0 || strArg(lastArgs, "cwd") != workDir {
+		t.Fatalf("exec local x: code=%d cwd=%q want=%q err=%q", code, strArg(lastArgs, "cwd"), workDir, errOut)
+	}
+	if code, _, errOut := run("exec", "--cwd", workDir, "vmware", "x"); code != 2 || !strings.Contains(errOut, "--cwd") {
+		t.Fatalf("exec --cwd on non-local: code=%d err=%q", code, errOut)
+	}
+
+	// Server-side MCP fs_op rejects relative local paths.
+	if err := requireAbsLocalPath("relative/path.txt", false); err == nil {
+		t.Fatal("expected requireAbsLocalPath to reject relative path")
+	}
+	if err := requireAbsLocalPath(workDir, false); err != nil {
+		t.Fatalf("expected absolute path to pass: %v", err)
 	}
 }

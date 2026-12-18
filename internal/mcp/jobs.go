@@ -630,6 +630,8 @@ func buildLocalCommand(ctx context.Context, command, cwd string) (*exec.Cmd, fun
 	}
 	if cwd != "" {
 		cmd.Dir = cwd
+	} else if home, err := os.UserHomeDir(); err == nil && home != "" {
+		cmd.Dir = home
 	}
 	return cmd, cleanup, nil
 }

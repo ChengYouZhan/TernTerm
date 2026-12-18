@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1576,11 +1577,24 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 	}, nil
 }
 
+func requireAbsLocalPath(p string, allowDriveRoot bool) error {
+	if allowDriveRoot && runtime.GOOS == "windows" && (p == "/" || p == `\`) {
+		return nil
+	}
+	if !filepath.IsAbs(p) {
+		return fmt.Errorf("local path must be absolute: %q", p)
+	}
+	return nil
+}
+
 func (m *Module) execFSList(fsID, dir string) (any, error) {
 	switch {
 	case fsID == "local" || strings.HasPrefix(fsID, "local:"):
 		if m.deps.Local == nil {
 			return nil, errors.New("local module unavailable")
+		}
+		if err := requireAbsLocalPath(dir, true); err != nil {
+			return nil, err
 		}
 		return m.deps.Local.List(dir)
 	case strings.HasPrefix(fsID, "adb:"):
@@ -1601,6 +1615,9 @@ func (m *Module) execFSReadText(fsID, p string) (any, error) {
 	case fsID == "local" || strings.HasPrefix(fsID, "local:"):
 		if m.deps.Local == nil {
 			return nil, errors.New("local module unavailable")
+		}
+		if err := requireAbsLocalPath(p, false); err != nil {
+			return nil, err
 		}
 		return m.deps.Local.ReadText(p)
 	case strings.HasPrefix(fsID, "adb:"):
@@ -1623,6 +1640,9 @@ func (m *Module) execFSWriteText(fsID, p, content string) (any, error) {
 		if m.deps.Local == nil {
 			return nil, errors.New("local module unavailable")
 		}
+		if err := requireAbsLocalPath(p, false); err != nil {
+			return nil, err
+		}
 		return m.deps.Local.WriteText(tf, true)
 	case strings.HasPrefix(fsID, "adb:"):
 		if m.deps.ADB == nil {
@@ -1643,6 +1663,9 @@ func (m *Module) execFSRemove(fsID, p string) (any, error) {
 	case fsID == "local" || strings.HasPrefix(fsID, "local:"):
 		if m.deps.Local == nil {
 			return nil, errors.New("local module unavailable")
+		}
+		if err := requireAbsLocalPath(p, false); err != nil {
+			return nil, err
 		}
 		err = m.deps.Local.Remove(p)
 	case strings.HasPrefix(fsID, "adb:"):
@@ -1672,10 +1695,16 @@ func (m *Module) execFSUpload(ctx context.Context, fsID, localPath, remotePath s
 	if strings.TrimSpace(remotePath) == "" {
 		return nil, errors.New("remotePath is required")
 	}
+	if err := requireAbsLocalPath(localPath, false); err != nil {
+		return nil, err
+	}
 	switch {
 	case fsID == "local" || strings.HasPrefix(fsID, "local:"):
 		if m.deps.Local == nil {
 			return nil, errors.New("local module unavailable")
+		}
+		if err := requireAbsLocalPath(remotePath, false); err != nil {
+			return nil, err
 		}
 		return m.deps.Local.UploadPath(ctx, localPath, remotePath)
 	case strings.HasPrefix(fsID, "adb:"):
@@ -1701,10 +1730,16 @@ func (m *Module) execFSDownload(ctx context.Context, fsID, remotePath, localDir 
 	if strings.TrimSpace(localDir) == "" {
 		return nil, errors.New("localDir is required")
 	}
+	if err := requireAbsLocalPath(localDir, false); err != nil {
+		return nil, err
+	}
 	switch {
 	case fsID == "local" || strings.HasPrefix(fsID, "local:"):
 		if m.deps.Local == nil {
 			return nil, errors.New("local module unavailable")
+		}
+		if err := requireAbsLocalPath(remotePath, false); err != nil {
+			return nil, err
 		}
 		return m.deps.Local.DownloadPath(ctx, remotePath, localDir, overwrite)
 	case strings.HasPrefix(fsID, "adb:"):
