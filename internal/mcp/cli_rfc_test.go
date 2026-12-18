@@ -258,3 +258,42 @@ func TestCLILocalRelativePathsAndServerValidation(t *testing.T) {
 		t.Fatalf("expected absolute path to pass: %v", err)
 	}
 }
+
+func TestJobListFiltersSyncExec(t *testing.T) {
+	_, _, url, token := startTestMCP(t)
+
+	callText := func(name string, args map[string]any) string {
+		t.Helper()
+		resp := rpcCall(t, url, token, "tools/call", map[string]any{"name": name, "arguments": args})
+		resMap := resp.Result.(map[string]any)
+		if resMap["isError"] == true {
+			t.Fatalf("%s failed: %+v", name, resMap)
+		}
+		return resMap["content"].([]any)[0].(map[string]any)["text"].(string)
+	}
+
+	// 1. Completed sync exec must not appear in exec_job list.
+	okCmd := "echo sync-done"
+	if runtime.GOOS == "windows" {
+		okCmd = "Write-Output sync-done"
+	}
+	_ = callText("exec", map[string]any{"target": "local", "command": okCmd})
+	listed := callText("exec_job", map[string]any{"action": "list"})
+	if !strings.Contains(listed, "No background jobs") {
+		t.Fatalf("expected sync exec to be absent from job list, got: %q", listed)
+	}
+
+	// 2. Sync exec that auto-detaches on timeout MUST appear in exec_job list.
+	sleepCmd := "sleep 2"
+	if runtime.GOOS == "windows" {
+		sleepCmd = "Start-Sleep -Seconds 2"
+	}
+	det := callText("exec", map[string]any{"target": "local", "command": sleepCmd, "timeoutMs": 100})
+	if !strings.Contains(det, "detached=job") {
+		t.Fatalf("expected detached job, got: %q", det)
+	}
+	listed = callText("exec_job", map[string]any{"action": "list"})
+	if strings.Contains(listed, "No background jobs") || !strings.Contains(listed, "job") {
+		t.Fatalf("expected detached job in list, got: %q", listed)
+	}
+}

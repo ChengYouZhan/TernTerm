@@ -127,6 +127,7 @@ type execJob struct {
 	doneCh    chan struct{}
 
 	mu         sync.Mutex
+	kind       string // "background" | "sync" | "detached"
 	status     string // "running" | "done" | "failed" | "killed" | "timed_out"
 	exitCode   int
 	errMsg     string
@@ -255,6 +256,24 @@ func (j *execJob) snapshot(stdoutOffset, stderrOffset int64, maxBytes int) map[s
 	return res
 }
 
+func (m *Module) unregisterJob(id string) {
+	m.mu.Lock()
+	delete(m.jobs, id)
+	m.mu.Unlock()
+}
+
+func (j *execJob) getKind() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.kind
+}
+
+func (j *execJob) setKind(k string) {
+	j.mu.Lock()
+	j.kind = k
+	j.mu.Unlock()
+}
+
 func (m *Module) registerJob(job *execJob) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -336,6 +355,10 @@ func (m *Module) startBackgroundExecJob(target, command, cwd string, timeoutMs, 
 		jobCtx, cancel = context.WithCancel(context.Background())
 	}
 
+	kind := "sync"
+	if isBackground {
+		kind = "background"
+	}
 	jobID := fmt.Sprintf("job%d", m.nextSeq.Add(1))
 	job := &execJob{
 		id:        jobID,
@@ -346,6 +369,7 @@ func (m *Module) startBackgroundExecJob(target, command, cwd string, timeoutMs, 
 		stderr:    newJobBuffer(bufMax),
 		cancel:    cancel,
 		doneCh:    make(chan struct{}),
+		kind:      kind,
 		status:    "running",
 	}
 
@@ -506,6 +530,7 @@ func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd stri
 
 	select {
 	case <-job.doneCh:
+		m.unregisterJob(job.id)
 		job.mu.Lock()
 		status := job.status
 		exitCode := job.exitCode
@@ -543,6 +568,7 @@ func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd stri
 			case <-waitKill.C:
 			}
 			waitKill.Stop()
+			m.unregisterJob(job.id)
 			rawOut, bufOutTrunc := job.stdout.readAll()
 			rawErr, bufErrTrunc := job.stderr.readAll()
 			outStr, outTrunc := cleanAndTruncateHeadTail(rawOut, maxB, rawAnsi)
@@ -563,6 +589,7 @@ func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd stri
 			return res, nil
 		}
 		// Auto-detach: keep the job running in the background and return partial output + jobId.
+		job.setKind("detached")
 		snap := job.snapshot(0, 0, maxB)
 		snap["stdout"] = stripANSIIfNeeded(strVal(snap["stdout"]), rawAnsi)
 		snap["stderr"] = stripANSIIfNeeded(strVal(snap["stderr"]), rawAnsi)
@@ -575,6 +602,7 @@ func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd stri
 
 	case <-ctx.Done():
 		job.kill()
+		m.unregisterJob(job.id)
 		return nil, ctx.Err()
 	}
 }
@@ -757,9 +785,13 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 	action := strArg(args, "action")
 	switch action {
 	case "list":
+		includeAll := boolArg(args, "all", false)
 		m.mu.Lock()
 		jobs := make([]*execJob, 0, len(m.jobs))
 		for _, j := range m.jobs {
+			if !includeAll && j.getKind() == "sync" {
+				continue
+			}
 			jobs = append(jobs, j)
 		}
 		m.mu.Unlock()

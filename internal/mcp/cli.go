@@ -252,7 +252,7 @@ Commands:
       --timeout, it auto-detaches into a background job (exit 124) unless
       --kill-on-timeout is set. With -b, runs in background and prints jobId.
 
-  job list
+  job list [--all]
   job read <jobId> [--stdout-offset N] [--stderr-offset N] [--wait MS] [--raw-ansi]
   job wait <jobId> [--stdout-offset N] [--stderr-offset N] [--timeout MS] [--raw-ansi]
   job kill <jobId>
@@ -563,11 +563,16 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 	switch action {
 	case "list":
 		fs := newFlagSet("job list", stderr)
+		all := fs.Bool("all", false, "include in-flight sync exec jobs")
 		asJSON := fs.Bool("json", globalJSON, "output JSON")
 		if err := fs.Parse(rest); err != nil {
 			return 2
 		}
-		res, err := c.call("exec_job", map[string]any{"action": "list"})
+		params := map[string]any{"action": "list"}
+		if *all {
+			params["all"] = true
+		}
+		res, err := c.call("exec_job", params)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1
