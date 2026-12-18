@@ -74,3 +74,53 @@ func TestCLITrailingFlagsDetection(t *testing.T) {
 		t.Fatalf("expected unquoted grep -b foo to pass, got code=%d cmd=%q err=%q", code, gotCmd, errOut)
 	}
 }
+
+func TestCLIExitCodesConsistent(t *testing.T) {
+	srv, _ := newFakeAPIServer(t, func(tool string, args map[string]any) apiCallResponse {
+		switch tool {
+		case "exec":
+			switch strArg(args, "command") {
+			case "fail3":
+				return apiCallResponse{OK: true, Data: map[string]any{"exitCode": 3, "stderr": "bad\n"}}
+			case "detached":
+				return apiCallResponse{OK: true, Data: map[string]any{"exitCode": -1, "detached": true, "jobId": "job9"}}
+			}
+		case "exec_job":
+			switch strArg(args, "jobId") {
+			case "still-running":
+				return apiCallResponse{OK: true, Data: map[string]any{"jobId": "still-running", "status": "running", "done": false}}
+			case "killed-job":
+				return apiCallResponse{OK: true, Data: map[string]any{"jobId": "killed-job", "status": "killed", "done": true, "exitCode": -1}}
+			case "failed-job":
+				return apiCallResponse{OK: true, Data: map[string]any{"jobId": "failed-job", "status": "done", "done": true, "exitCode": 7}}
+			}
+		}
+		return apiCallResponse{OK: true, Data: map[string]any{"exitCode": 0}}
+	})
+
+	run := func(args ...string) (int, string, string) {
+		var outBuf, errBuf bytes.Buffer
+		full := append([]string{"--url", srv.URL, "--token", "t"}, args...)
+		code := RunCLI(t.TempDir(), full, strings.NewReader(""), &outBuf, &errBuf)
+		return code, outBuf.String(), errBuf.String()
+	}
+
+	if code, out, _ := run("--json", "exec", "local", "fail3"); code != 3 || !strings.Contains(out, `"exitCode": 3`) {
+		t.Fatalf("--json exec fail3: code=%d out=%q", code, out)
+	}
+	if code, _, _ := run("--json", "exec", "local", "detached"); code != 124 {
+		t.Fatalf("--json exec detached: code=%d, want 124", code)
+	}
+	if code, _, errOut := run("job", "wait", "still-running"); code != 124 || !strings.Contains(errOut, "still running") {
+		t.Fatalf("job wait still-running: code=%d err=%q", code, errOut)
+	}
+	if code, out, _ := run("--json", "job", "wait", "still-running"); code != 124 || !strings.Contains(out, `"done": false`) {
+		t.Fatalf("--json job wait still-running: code=%d out=%q", code, out)
+	}
+	if code, _, _ := run("--json", "job", "wait", "killed-job"); code != 137 {
+		t.Fatalf("--json job wait killed-job: code=%d, want 137", code)
+	}
+	if code, _, _ := run("--json", "job", "wait", "failed-job"); code != 7 {
+		t.Fatalf("--json job wait failed-job: code=%d, want 7", code)
+	}
+}

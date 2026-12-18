@@ -281,6 +281,13 @@ Global flags:
   --config-dir DIR   Override config directory (env: TERNTERM_CONFIG_DIR)
 
 Note: for exec and send, ternterm flags must come before <target> (use -- after <target> to pass flags literally).
+
+Exit codes:
+  0..255  Remote command exit code
+  1       CLI or server connection/API error
+  2       Usage or flag error
+  124     Command timed out or still running in background
+  137     Background job killed
 `)
 }
 
@@ -469,11 +476,11 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
-	if *asJSON {
-		printJSON(stdout, res.Data)
-		return 0
-	}
 	if isBg {
+		if *asJSON {
+			printJSON(stdout, res.Data)
+			return 0
+		}
 		var data struct {
 			JobID string `json:"jobId"`
 		}
@@ -494,8 +501,19 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 		JobID    string `json:"jobId"`
 	}
 	if err := json.Unmarshal(res.Data, &data); err != nil {
-		fmt.Fprintln(stdout, res.Text)
+		if *asJSON {
+			printJSON(stdout, res.Data)
+		} else {
+			fmt.Fprintln(stdout, res.Text)
+		}
 		return 0
+	}
+	if *asJSON {
+		printJSON(stdout, res.Data)
+		if data.Detached || data.TimedOut {
+			return 124
+		}
+		return data.ExitCode
 	}
 	if data.Stdout != "" {
 		_, _ = io.WriteString(stdout, data.Stdout)
@@ -588,10 +606,6 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1
 		}
-		if *asJSON {
-			printJSON(stdout, res.Data)
-			return 0
-		}
 		if action == "wait" {
 			var data struct {
 				Status   string `json:"status"`
@@ -602,20 +616,22 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 				Error    string `json:"error"`
 			}
 			if json.Unmarshal(res.Data, &data) == nil {
-				if data.Stdout != "" {
-					_, _ = io.WriteString(stdout, data.Stdout)
+				if *asJSON {
+					printJSON(stdout, res.Data)
+				} else {
+					if data.Stdout != "" {
+						_, _ = io.WriteString(stdout, data.Stdout)
+					}
+					if data.Stderr != "" {
+						_, _ = io.WriteString(stderr, data.Stderr)
+					}
+					if !data.Done {
+						fmt.Fprintf(stderr, "ternterm: job %s still running\n", jobID)
+					} else if data.Error != "" {
+						fmt.Fprintf(stderr, "ternterm: %s\n", data.Error)
+					}
 				}
-				if data.Stderr != "" {
-					_, _ = io.WriteString(stderr, data.Stderr)
-				}
-				if !data.Done {
-					fmt.Fprintf(stderr, "ternterm: job %s still running\n", jobID)
-					return 0
-				}
-				if data.Error != "" {
-					fmt.Fprintf(stderr, "ternterm: %s\n", data.Error)
-				}
-				if data.Status == "timed_out" {
+				if !data.Done || data.Status == "timed_out" {
 					return 124
 				}
 				if data.Status == "killed" {
@@ -623,6 +639,10 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 				}
 				return data.ExitCode
 			}
+		}
+		if *asJSON {
+			printJSON(stdout, res.Data)
+			return 0
 		}
 		fmt.Fprintln(stdout, res.Text)
 		return 0
