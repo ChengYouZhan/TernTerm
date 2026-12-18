@@ -1643,7 +1643,12 @@ button.link:hover { text-decoration: underline; }
     font-size: 0.857rem;
     cursor: pointer;
 }
-.combobox-item:hover { background: var(--hover); }
+.combobox-item:hover, .combobox-item.hi { background: var(--hover); }
+.combobox-item { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 0; }
+.combobox-btn:disabled { cursor: default; opacity: .5; }
+.combobox-btn:disabled:hover { color: var(--muted); background: var(--bg); }
+.input-with-btn { display: flex; flex: 1; min-width: 0; gap: 6px; }
+.input-with-btn > button { flex-shrink: 0; }
 .combobox-item.active { color: var(--accent); font-weight: 600; background: var(--bg); }
 
 /* ---------- History shortcut hint & Sidebar Triggers & Multi-line Paste Editor ---------- */

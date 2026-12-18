@@ -4,6 +4,7 @@ import {
 } from '../../wailsjs/go/main/App'
 import {plugin} from '../../wailsjs/go/models'
 import {Modal, Row} from '../Dialogs'
+import {ComboBox} from '../ComboBox'
 import {useI18n} from '../i18n'
 
 /** Plugins management panel inside Settings: switch plugins on (after consent) and off. */
@@ -143,7 +144,15 @@ export function LLMSettingsPanel({onSaved}: { onSaved?: () => void } = {}) {
     const [busy, setBusy] = useState(false)
 
     useEffect(() => {
-        LLMSettings().then(s => { setBaseUrl(s.baseUrl); setModel(s.model); setThink(s.think || ''); setHasKey(s.hasKey) })
+        let live = true
+        LLMSettings().then(s => {
+            if (!live) return
+            setBaseUrl(s.baseUrl); setModel(s.model); setThink(s.think || ''); setHasKey(s.hasKey)
+            // Fill the model menu from the saved server without making the
+            // user press Test; a server that is down just leaves it empty.
+            if (s.baseUrl) LLMModels().then(l => { if (live) setModels(l ?? []) }).catch(() => {})
+        })
+        return () => { live = false }
     }, [])
 
     // Save the URL first so "Test" talks to what's typed in.
@@ -185,9 +194,8 @@ export function LLMSettingsPanel({onSaved}: { onSaved?: () => void } = {}) {
                        placeholder="http://localhost:11434/v1"/>
             </Row>
             <Row label={t('llm.model')}>
-                <input value={model} onChange={e => setModel(e.target.value)} list="llm-models" spellCheck={false}
-                       placeholder={t('llm.modelPlaceholder')}/>
-                <datalist id="llm-models">{models.map(m => <option key={m} value={m}/>)}</datalist>
+                <ComboBox value={model} onChange={setModel} options={models} buttonLabel={t('llm.model')}
+                          inputProps={{spellCheck: false, placeholder: t('llm.modelPlaceholder')}}/>
             </Row>
             <Row label={t('llm.thinking')}>
                 <select value={think} onChange={e => setThink(e.target.value)}>

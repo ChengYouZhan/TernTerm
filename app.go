@@ -415,6 +415,20 @@ func (a *App) SSHConfigPreview() ([]config.SSHProfile, error) {
 	return sshterm.ReadDefaultSSHConfig()
 }
 
+// SSHKeyFiles lists the private keys found in ~/.ssh, for the key-file picker.
+func (a *App) SSHKeyFiles() []string { return sshterm.FindKeys(sshterm.DefaultSSHDir()) }
+
+// PickSSHKeyFile opens the OS file dialog in ~/.ssh; "" means cancelled.
+func (a *App) PickSSHKeyFile() (string, error) {
+	opts := runtime.OpenDialogOptions{Title: "Choose a private key"}
+	if d := sshterm.DefaultSSHDir(); d != "" {
+		if st, err := os.Stat(d); err == nil && st.IsDir() {
+			opts.DefaultDirectory = d
+		}
+	}
+	return runtime.OpenFileDialog(a.ctx, opts)
+}
+
 func (a *App) SSHConfigImport(profiles []config.SSHProfile, group string, overwrite bool) (int, error) {
 	return a.ssh.ImportProfiles(profiles, group, overwrite)
 }

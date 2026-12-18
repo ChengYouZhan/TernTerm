@@ -1,8 +1,10 @@
 import {ReactNode, useCallback, useEffect, useRef, useState} from 'react'
 import {
-    CheckSerialPort, ClearSSHDraft, OpenADBShell, OpenSerial, SaveSerialPreset, SaveSSHDraft, SaveSSHProfile, SecretsStatus,
-    SerialDefaults, SerialPreset, SSHConfigImport, SSHConfigPreview, SSHConnect, SSHDraft, SSHForwardAdd, UnlockSecrets,
+    CheckSerialPort, ClearSSHDraft, OpenADBShell, OpenSerial, PickSSHKeyFile, SaveSerialPreset, SaveSSHDraft, SaveSSHProfile,
+    SecretsStatus, SerialDefaults, SerialPreset, SSHConfigImport, SSHConfigPreview, SSHConnect, SSHDraft, SSHForwardAdd,
+    SSHKeyFiles, UnlockSecrets,
 } from '../wailsjs/go/main/App'
+import {ComboBox} from './ComboBox'
 import {config, device, serialconsole, sshterm, terminal} from '../wailsjs/go/models'
 import {adbFsId} from './fileApi'
 import {saveThenConnect} from './sshsave'
@@ -38,7 +40,7 @@ export function Row({label, children}: { label: string, children: ReactNode }) {
 
 // ---------------- Serial ----------------
 
-const BAUDS = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000]
+const BAUD_OPTIONS = [300, 1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600, 1500000].map(String)
 
 function isPortBusyError(msg: string): boolean {
     const s = msg.toLowerCase()
@@ -55,8 +57,6 @@ export function SerialDialog({dev, onOpen, onBusy, onClose}: {
     const [busy, setBusy] = useState(false)
     const [portStatus, setPortStatus] = useState<serialconsole.PortStatus | null>(null)
     const [checking, setChecking] = useState(false)
-    const [baudOpen, setBaudOpen] = useState(false)
-    const baudBoxRef = useRef<HTMLDivElement>(null)
 
     const presetKey = dev.props?.serial ? `serial:${dev.props.serial}` : dev.id
 
@@ -93,17 +93,6 @@ export function SerialDialog({dev, onOpen, onBusy, onClose}: {
         runCheck()
         return () => { alive = false }
     }, [dev.id, presetKey, runCheck])
-
-    useEffect(() => {
-        if (!baudOpen) return
-        const onDocClick = (e: MouseEvent) => {
-            if (baudBoxRef.current && !baudBoxRef.current.contains(e.target as Node)) {
-                setBaudOpen(false)
-            }
-        }
-        window.addEventListener('mousedown', onDocClick)
-        return () => window.removeEventListener('mousedown', onDocClick)
-    }, [baudOpen])
 
     if (!o) return null
     const set = (patch: Partial<serialconsole.Options>) => setO({...o, ...patch} as serialconsole.Options)
@@ -154,23 +143,9 @@ export function SerialDialog({dev, onOpen, onBusy, onClose}: {
                             title={t('serial.recheck')}>↻</button>
                 </div>
                 <Row label="Baud rate">
-                    <div className="combobox" ref={baudBoxRef}>
-                        <input type="number" value={o.baud || ''} onChange={e => set({baud: parseInt(e.target.value, 10) || 0})}
-                               min={1} placeholder="115200"/>
-                        <button type="button" className="combobox-btn" aria-label="Show baud rates"
-                                onClick={() => setBaudOpen(v => !v)}>▾</button>
-                        {baudOpen && (
-                            <div className="combobox-menu">
-                                {BAUDS.map(b => (
-                                    <button type="button" key={b}
-                                            className={'combobox-item' + (o.baud === b ? ' active' : '')}
-                                            onClick={() => { set({baud: b}); setBaudOpen(false) }}>
-                                        {b}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                    <ComboBox value={o.baud ? String(o.baud) : ''} onChange={v => set({baud: parseInt(v, 10) || 0})}
+                              options={BAUD_OPTIONS} buttonLabel="Show baud rates"
+                              inputProps={{inputMode: 'numeric', placeholder: '115200'}}/>
                 </Row>
                 <Row label="Data bits">
                     <select value={o.dataBits} onChange={e => set({dataBits: +e.target.value})}>
@@ -266,6 +241,16 @@ export function ADBDialog({dev, onOpen, onClose}: {
 // (WebKit) from capitalising the first letter or autocorrecting them.
 const NO_AUTOTEXT = {autoCapitalize: 'off', autoCorrect: 'off', spellCheck: false} as const
 
+// What a blank Key file field uses: the default-named keys actually present
+// in ~/.ssh (the backend tries id_ed25519, id_ecdsa, id_rsa in that order).
+function keyPlaceholder(found: string[]): string {
+    const names = found.map(p => p.split(/[\\/]/).pop() ?? p)
+        .filter(n => ['id_ed25519', 'id_ecdsa', 'id_rsa'].includes(n))
+    return names.length
+        ? `blank = use ${names.join(', ')} from ~/.ssh`
+        : 'blank = try ~/.ssh/id_ed25519, id_ecdsa, id_rsa'
+}
+
 export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     profile?: config.SSHProfile, onOpen: (o: Opened) => void, onSaved: () => void, onNotify?: (msg: string) => void, onClose: () => void
 }) {
@@ -280,6 +265,8 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
     const [password, setPassword] = useState('')
     const [keyPath, setKeyPath] = useState(profile?.keyPath ?? '')
     const [passphrase, setPassphrase] = useState('')
+    // Private keys found in ~/.ssh, offered in the Key file menu.
+    const [keyFiles, setKeyFiles] = useState<string[]>([])
     const [proxyMode, setProxyMode] = useState<'none' | 'cloudflare' | 'custom'>(initMode)
     const [proxyCmd, setProxyCmd] = useState(initMode === 'custom' ? initProxy : '')
     const [forwards, setForwards] = useState<config.ForwardRule[]>(() => (profile?.forwards ?? []).map(f => ({...f} as config.ForwardRule)))
@@ -323,6 +310,23 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
         name: name.trim(), host: host.trim(), port, user: user.trim(), auth, keyPath: keyPath.trim(),
         proxyCommand: effectiveProxy, group: group.trim(), tags: parsedTags, forwards,
     } as config.SSHProfile)
+
+    // List ~/.ssh keys once key auth is chosen (file names only, no contents).
+    useEffect(() => {
+        if (auth !== 'key') return
+        let live = true
+        SSHKeyFiles().then(k => { if (live) setKeyFiles(k ?? []) }).catch(() => {})
+        return () => { live = false }
+    }, [auth])
+
+    const browseKey = async () => {
+        try {
+            const p = await PickSSHKeyFile()
+            if (p) setKeyPath(p)
+        } catch (e) {
+            setErr(String(e))
+        }
+    }
 
     // New session: bring back the form the user closed last time.
     useEffect(() => {
@@ -558,7 +562,14 @@ export function SSHDialog({profile, onOpen, onSaved, onNotify, onClose}: {
                                placeholder={hasSaved && remember ? 'Saved — leave blank to use it' : ''}/>
                     </Row>
                 ) : (<>
-                    <Row label="Key file"><input {...NO_AUTOTEXT} value={keyPath} onChange={e => setKeyPath(e.target.value)} placeholder="default: ~/.ssh/id_ed25519, id_rsa"/></Row>
+                    <Row label="Key file">
+                        <div className="input-with-btn">
+                            <ComboBox value={keyPath} onChange={setKeyPath} options={keyFiles}
+                                      buttonLabel={keyFiles.length ? 'Keys found in ~/.ssh' : 'No keys found in ~/.ssh'}
+                                      inputProps={{...NO_AUTOTEXT, placeholder: keyPlaceholder(keyFiles)}}/>
+                            <button type="button" onClick={browseKey}>Browse…</button>
+                        </div>
+                    </Row>
                     <Row label="Passphrase"><input type="password" value={passphrase} onChange={e => setPassphrase(e.target.value)} placeholder="if the key has one"/></Row>
                 </>)}
                 <Row label={t('ssh.proxy')}>

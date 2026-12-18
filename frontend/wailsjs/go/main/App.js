@@ -290,6 +290,10 @@ export function OpenSerial(arg1) {
   return window['go']['main']['App']['OpenSerial'](arg1);
 }
 
+export function PickSSHKeyFile() {
+  return window['go']['main']['App']['PickSSHKeyFile']();
+}
+
 export function PluginPermissions() {
   return window['go']['main']['App']['PluginPermissions']();
 }
@@ -420,6 +424,10 @@ export function SSHForwardList(arg1) {
 
 export function SSHForwardRemove(arg1) {
   return window['go']['main']['App']['SSHForwardRemove'](arg1);
+}
+
+export function SSHKeyFiles() {
+  return window['go']['main']['App']['SSHKeyFiles']();
 }
 
 export function SaveSSHDraft(arg1) {

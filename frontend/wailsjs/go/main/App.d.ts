@@ -170,6 +170,8 @@ export function OpenPluginFolder():Promise<void>;
 
 export function OpenSerial(arg1:serialconsole.Options):Promise<terminal.Info>;
 
+export function PickSSHKeyFile():Promise<string>;
+
 export function PluginPermissions():Promise<Record<string, string>>;
 
 export function PluginSaveFile(arg1:string,arg2:string,arg3:string):Promise<string>;
@@ -235,6 +237,8 @@ export function SSHForwardAdd(arg1:string,arg2:config.ForwardRule):Promise<sshfw
 export function SSHForwardList(arg1:string):Promise<Array<sshfwd.TunnelStatus>>;
 
 export function SSHForwardRemove(arg1:string):Promise<void>;
+
+export function SSHKeyFiles():Promise<Array<string>>;
 
 export function SaveSSHDraft(arg1:config.SSHProfile):Promise<void>;
 

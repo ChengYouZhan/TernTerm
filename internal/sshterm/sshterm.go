@@ -382,7 +382,7 @@ func authMethods(o Options) ([]ssh.AuthMethod, error) {
 		if o.KeyPath == "" {
 			home, _ := os.UserHomeDir()
 			paths = nil
-			for _, n := range []string{"id_ed25519", "id_ecdsa", "id_rsa"} {
+			for _, n := range defaultKeyNames {
 				paths = append(paths, filepath.Join(home, ".ssh", n))
 			}
 		}
