@@ -86,7 +86,8 @@ build:windows:
     - LDFLAGS="-X ternterm/internal/version.Version=${VER} -X ternterm/internal/version.Commit=${COMMIT} -X ternterm/internal/version.BuildTime=${BUILD_TIME}"
     - wails build -clean -platform windows/amd64 -ldflags "$LDFLAGS"
     - OUT_ZIP="build/bin/Ternterm-${VER}-windows-amd64.zip"
-    - zip -j "$OUT_ZIP" build/bin/ternterm.exe LICENSE NOTICE
+    - GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "-s -w $LDFLAGS" -o build/bin/ternterm-cli.exe ./cmd/ternterm-cli
+    - zip -j "$OUT_ZIP" build/bin/ternterm.exe build/bin/ternterm-cli.exe LICENSE NOTICE
     - (cd build/bin && sha256sum "$(basename "$OUT_ZIP")" > "$(basename "$OUT_ZIP").sha256")
   artifacts:
     name: "ternterm-windows-$CI_COMMIT_REF_SLUG"

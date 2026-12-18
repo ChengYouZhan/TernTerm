@@ -68,7 +68,10 @@ fi
 
 OUT_TAR="$ROOT/build/bin/Ternterm-${VERSION}-linux-${ARCH}.tar.gz"
 echo "==> Packaging $OUT_TAR"
-tar -czf "$OUT_TAR" -C "$ROOT/build/bin" ternterm -C "$ROOT" LICENSE NOTICE
+# The console CLI ships next to the GUI, where the MCP server looks for it.
+echo "==> Building ternterm-cli..."
+go build -trimpath -ldflags "-s -w $LDFLAGS" -o "$ROOT/build/bin/ternterm-cli" ./cmd/ternterm-cli
+tar -czf "$OUT_TAR" -C "$ROOT/build/bin" ternterm ternterm-cli -C "$ROOT" LICENSE NOTICE
 
 SUM_FILE="${OUT_TAR}.sha256"
 (cd "$(dirname "$OUT_TAR")" && sha256sum "$(basename "$OUT_TAR")") > "$SUM_FILE"

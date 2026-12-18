@@ -99,6 +99,12 @@ jobs:
           BUILD_TIME="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           LDFLAGS="-X ternterm/internal/version.Version=${VER} -X ternterm/internal/version.Commit=${COMMIT} -X ternterm/internal/version.BuildTime=${BUILD_TIME}"
           wails build -clean -platform darwin/universal -ldflags "$LDFLAGS"
+          # ternterm-cli goes next to the app binary, where the MCP server looks for it.
+          # cgo (serial port enumeration) is off by default when GOARCH differs from the runner.
+          for arch in amd64 arm64; do
+            CGO_ENABLED=1 GOOS=darwin GOARCH=$arch go build -trimpath -ldflags "-s -w $LDFLAGS" -o "build/ternterm-cli-$arch" ./cmd/ternterm-cli
+          done
+          lipo -create -output build/bin/ternterm.app/Contents/MacOS/ternterm-cli build/ternterm-cli-amd64 build/ternterm-cli-arm64
           OUT_ZIP="build/bin/Ternterm-${VER}-macos-universal.zip"
           ditto -c -k --sequesterRsrc --keepParent build/bin/ternterm.app "$OUT_ZIP"
           (cd build/bin && shasum -a 256 "$(basename "$OUT_ZIP")" > "$(basename "$OUT_ZIP").sha256")

@@ -68,9 +68,19 @@ if (-not (Test-Path $ExePath)) {
     throw "Expected binary not found: $ExePath"
 }
 
+# The console CLI ships next to the GUI: the MCP server finds it there and
+# tells agents its path (internal/mcp/instructions.go detectCLIPath).
+$CliPath = Join-Path $Root "build\bin\ternterm-cli.exe"
+Write-Host "==> Building ternterm-cli..." -ForegroundColor Cyan
+$env:GOOS = "windows"; $env:GOARCH = "amd64"
+go build -trimpath -ldflags "-s -w $LdFlags" -o $CliPath ./cmd/ternterm-cli
+$buildExit = $LASTEXITCODE
+Remove-Item Env:GOOS, Env:GOARCH
+if ($buildExit -ne 0) { exit $buildExit }
+
 $OutZip = Join-Path $Root "build\bin\Ternterm-$Version-windows-amd64.zip"
 Write-Host "==> Packaging $OutZip" -ForegroundColor Cyan
-Compress-Archive -Force -Path $ExePath, (Join-Path $Root "LICENSE"), (Join-Path $Root "NOTICE") -DestinationPath $OutZip
+Compress-Archive -Force -Path $ExePath, $CliPath, (Join-Path $Root "LICENSE"), (Join-Path $Root "NOTICE") -DestinationPath $OutZip
 
 $Hash = (Get-FileHash -Algorithm SHA256 $OutZip).Hash.ToLower()
 $SumFile = "$OutZip.sha256"
