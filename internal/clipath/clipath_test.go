@@ -167,3 +167,30 @@ func TestPathListHelpersOnWindows(t *testing.T) {
 		t.Fatalf("addEntry empty = %q", got)
 	}
 }
+
+func TestEditPathForInstaller(t *testing.T) {
+	env := &fakeEnv{path: `C:\Windows`, canSet: true}
+	dir := `C:\Users\me\AppData\Local\Programs\Ternterm`
+	for i := 0; i < 2; i++ {
+		if err := editPath(env, true, dir, "windows"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if env.path != `C:\Windows;`+dir || env.sets != 1 {
+		t.Fatalf("after add: %q sets=%d", env.path, env.sets)
+	}
+	if err := editPath(env, false, dir+`\`, "windows"); err != nil {
+		t.Fatal(err)
+	}
+	if env.path != `C:\Windows` {
+		t.Fatalf("after remove: %q", env.path)
+	}
+}
+
+func TestRunInstallerCommandIgnoresOtherArgs(t *testing.T) {
+	for _, args := range [][]string{nil, {"--mcp-stdio"}, {"--path-add"}, {"exec", "local"}} {
+		if handled, _ := RunInstallerCommand(args); handled {
+			t.Fatalf("handled %v", args)
+		}
+	}
+}

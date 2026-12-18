@@ -10,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options"
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 
+	"ternterm/internal/clipath"
 	"ternterm/internal/config"
 	"ternterm/internal/mcp"
 )
@@ -34,6 +35,11 @@ func pluginsFS() fs.FS {
 }
 
 func main() {
+	// Installer hooks: `ternterm --path-add <dir>` / `--path-remove <dir>`
+	// (build/windows/installer/project.nsi).
+	if handled, code := clipath.RunInstallerCommand(os.Args[1:]); handled {
+		os.Exit(code)
+	}
 	// CLI mode: `ternterm exec vmware "..."`, `ternterm upload ...`, etc.
 	if len(os.Args) > 1 && mcp.IsCLISubcommand(os.Args[1]) {
 		mcp.AttachParentConsole()

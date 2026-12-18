@@ -77,6 +77,14 @@ SUM_FILE="${OUT_TAR}.sha256"
 (cd "$(dirname "$OUT_TAR")" && sha256sum "$(basename "$OUT_TAR")") > "$SUM_FILE"
 cat "$SUM_FILE"
 
+# Versionless copy for the permanent .../releases/latest/download/<name> link.
+# Its name must not end in -linux-<arch>.tar.gz, which older updaters match.
+ARCH_LABEL="$ARCH"
+[[ "$ARCH" == "amd64" ]] && ARCH_LABEL="x64"
+LATEST_TAR="$ROOT/build/bin/Ternterm-linux-${ARCH_LABEL}.tar.gz"
+cp "$OUT_TAR" "$LATEST_TAR"
+(cd "$(dirname "$LATEST_TAR")" && sha256sum "$(basename "$LATEST_TAR")") > "${LATEST_TAR}.sha256"
+
 if [[ "$UPLOAD" -eq 1 ]]; then
   if ! command -v gh >/dev/null 2>&1; then
     echo "GitHub CLI (gh) is required for --upload." >&2
@@ -84,13 +92,13 @@ if [[ "$UPLOAD" -eq 1 ]]; then
   fi
   echo "==> Uploading assets to GitHub Release ${TAG}..."
   if gh release view "$TAG" >/dev/null 2>&1; then
-    gh release upload "$TAG" "$OUT_TAR" "$SUM_FILE" --clobber
+    gh release upload "$TAG" "$OUT_TAR" "$SUM_FILE" "$LATEST_TAR" "${LATEST_TAR}.sha256" --clobber
   else
     NOTES_ARGS=()
     if [[ -f "$ROOT/build/bin/RELEASE_NOTES.md" ]]; then
       NOTES_ARGS=(--notes-file "$ROOT/build/bin/RELEASE_NOTES.md")
     fi
-    gh release create "$TAG" "$OUT_TAR" "$SUM_FILE" --title "Ternterm ${TAG}" --draft "${NOTES_ARGS[@]}"
+    gh release create "$TAG" "$OUT_TAR" "$SUM_FILE" "$LATEST_TAR" "${LATEST_TAR}.sha256" --title "Ternterm ${TAG}" --draft "${NOTES_ARGS[@]}"
   fi
   echo "Uploaded to ${TAG}!"
 fi

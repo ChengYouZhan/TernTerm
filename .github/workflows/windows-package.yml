@@ -1,0 +1,66 @@
+name: Windows package check
+
+# Builds the Windows zip and installer when the packaging changes, so a broken
+# installer shows up on main before a release tag is pushed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "build/windows/**"
+      - "scripts/release.ps1"
+      - "main.go"
+      - "internal/clipath/**"
+      - ".github/workflows/windows-package.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+      - name: Make sure NSIS is available (installer)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+          }
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (Test-Path $nsis) { Add-Content $env:GITHUB_PATH $nsis }
+      - name: Build and package Windows
+        shell: pwsh
+        run: .\scripts\release.ps1 -SkipTests
+      - name: Check the installer contents
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem build\bin -Filter "Ternterm-*-windows-amd64-setup.exe" | Select-Object -First 1
+          if (-not $setup) { throw "installer missing" }
+          # Silent per-user install into a temp folder, then check both binaries.
+          $dir = Join-Path $env:RUNNER_TEMP "tt-install"
+          Start-Process $setup.FullName -ArgumentList "/S", "/D=$dir" -Wait
+          foreach ($f in "ternterm.exe", "ternterm-cli.exe", "uninstall.exe") {
+            if (-not (Test-Path (Join-Path $dir $f))) { throw "$f was not installed" }
+          }
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if (($userPath -split ";") -notcontains $dir) { throw "install folder not added to the user PATH: $userPath" }
+          & (Join-Path $dir "ternterm-cli.exe") --version
+          Start-Process (Join-Path $dir "uninstall.exe") -ArgumentList "/S", "_?=$dir" -Wait
+          $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+          if (($userPath -split ";") -contains $dir) { throw "uninstall left the folder on PATH" }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-package
+          path: build/bin/Ternterm-*
+          if-no-files-found: error

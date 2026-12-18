@@ -28,6 +28,14 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@latest
+      - name: Make sure NSIS is available (installer)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+          }
+          $nsis = "${env:ProgramFiles(x86)}\NSIS"
+          if (Test-Path $nsis) { Add-Content $env:GITHUB_PATH $nsis }
       - name: Build and package Windows
         shell: pwsh
         run: |
@@ -44,6 +52,10 @@ jobs:
           path: |
             build/bin/Ternterm-*-windows-amd64.zip
             build/bin/Ternterm-*-windows-amd64.zip.sha256
+            build/bin/Ternterm-*-windows-amd64-setup.exe
+            build/bin/Ternterm-*-windows-amd64-setup.exe.sha256
+            build/bin/Ternterm-windows-x64-*
+          if-no-files-found: error
 
   build-linux:
     runs-on: ubuntu-24.04
@@ -75,6 +87,9 @@ jobs:
           path: |
             build/bin/Ternterm-*-linux-*.tar.gz
             build/bin/Ternterm-*-linux-*.tar.gz.sha256
+            build/bin/Ternterm-linux-*.tar.gz
+            build/bin/Ternterm-linux-*.tar.gz.sha256
+          if-no-files-found: error
 
   build-macos:
     runs-on: macos-latest
@@ -108,12 +123,18 @@ jobs:
           OUT_ZIP="build/bin/Ternterm-${VER}-macos-universal.zip"
           ditto -c -k --sequesterRsrc --keepParent build/bin/ternterm.app "$OUT_ZIP"
           (cd build/bin && shasum -a 256 "$(basename "$OUT_ZIP")" > "$(basename "$OUT_ZIP").sha256")
+          # Versionless copy for the permanent latest/download link.
+          cp "$OUT_ZIP" build/bin/Ternterm-macos.zip
+          (cd build/bin && shasum -a 256 Ternterm-macos.zip > Ternterm-macos.zip.sha256)
       - uses: actions/upload-artifact@v6
         with:
           name: macos-release
           path: |
             build/bin/Ternterm-*-macos-universal.zip
             build/bin/Ternterm-*-macos-universal.zip.sha256
+            build/bin/Ternterm-macos.zip
+            build/bin/Ternterm-macos.zip.sha256
+          if-no-files-found: error
 
   publish-draft:
     needs: [build-windows, build-linux, build-macos]

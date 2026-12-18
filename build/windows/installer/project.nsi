@@ -30,6 +30,17 @@ Unicode true
 ####
 ## !define REQUEST_EXECUTION_LEVEL "admin"            # Default "admin"  see also https://nsis.sourceforge.io/Docs/Chapter4.html
 ####
+## Ternterm installs per user, in %LOCALAPPDATA%\Programs\Ternterm: no admin
+## rights are needed, and the in-app updater can replace its own files
+## (it cannot write to Program Files).
+!define REQUEST_EXECUTION_LEVEL "user"
+!define WAILS_INSTALL_SCOPE "user"
+## ternterm-cli is built before `wails build -clean --nsis` (which empties
+## build\bin), into build\cli; see scripts/release.ps1.
+!ifndef ARG_CLI_BINARY
+    !define ARG_CLI_BINARY "..\..\cli\ternterm-cli.exe"
+!endif
+####
 ## Include the wails tools
 ####
 !include "wails_tools.nsh"
@@ -58,6 +69,7 @@ ManifestDPIAware true
 
 !insertmacro MUI_PAGE_WELCOME # Welcome to the installer page.
 # !insertmacro MUI_PAGE_LICENSE "resources\eula.txt" # Adds a EULA page to the installer
+!insertmacro MUI_PAGE_COMPONENTS # Optional parts: PATH, desktop shortcut.
 !insertmacro MUI_PAGE_DIRECTORY # In which folder install page.
 !insertmacro MUI_PAGE_INSTFILES # Installing page.
 !insertmacro MUI_PAGE_FINISH # Finished installation page.
@@ -71,7 +83,7 @@ ManifestDPIAware true
 #!finalize 'signtool --file "%1"'
 
 Name "${INFO_PRODUCTNAME}"
-OutFile "..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the installer's file.
+OutFile "..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the installer's file (renamed by scripts/release.ps1).
 !ifdef WAILS_INSTALL_SCOPE
   !if "${WAILS_INSTALL_SCOPE}" == "user"
     InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
@@ -87,7 +99,8 @@ Function .onInit
    !insertmacro wails.checkArchitecture
 FunctionEnd
 
-Section
+Section "Ternterm (required)" SecMain
+    SectionIn RO
     !insertmacro wails.setShellContext
 
     !insertmacro wails.webview2runtime
@@ -95,9 +108,9 @@ Section
     SetOutPath $INSTDIR
 
     !insertmacro wails.files
+    File "/oname=ternterm-cli.exe" "${ARG_CLI_BINARY}"
 
     CreateShortcut "$SMPROGRAMS\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
-    CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
 
     !insertmacro wails.associateFiles
     !insertmacro wails.associateCustomProtocols
@@ -105,8 +118,33 @@ Section
     !insertmacro wails.writeUninstaller
 SectionEnd
 
+Section "Add ternterm-cli to PATH" SecPath
+    # ternterm.exe edits the per-user PATH (internal/clipath) and tells
+    # Windows about the change; new terminals then find ternterm-cli.
+    DetailPrint "Adding $INSTDIR to the user PATH"
+    ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --path-add "$INSTDIR"' $0
+    ${If} $0 != 0
+        DetailPrint "Could not add $INSTDIR to PATH (exit code $0)"
+    ${EndIf}
+SectionEnd
+
+Section "Desktop shortcut" SecDesktop
+    !insertmacro wails.setShellContext
+    CreateShortCut "$DESKTOP\${INFO_PRODUCTNAME}.lnk" "$INSTDIR\${PRODUCT_EXECUTABLE}"
+SectionEnd
+
+!insertmacro MUI_FUNCTION_DESCRIPTION_BEGIN
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecMain} "The Ternterm app and the ternterm-cli command-line tool."
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecPath} "Lets terminals and AI agents run ternterm-cli by name."
+    !insertmacro MUI_DESCRIPTION_TEXT ${SecDesktop} "Adds a Ternterm shortcut to the desktop."
+!insertmacro MUI_FUNCTION_DESCRIPTION_END
+
 Section "uninstall"
     !insertmacro wails.setShellContext
+
+    # Remove the install folder from PATH, and the copy made by Settings >
+    # "Add ternterm-cli to PATH" if the user used that too.
+    ExecWait '"$INSTDIR\${PRODUCT_EXECUTABLE}" --path-remove "$INSTDIR"'
 
     RMDir /r "$AppData\${PRODUCT_EXECUTABLE}" # Remove the WebView2 DataPath
 
