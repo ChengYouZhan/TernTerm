@@ -375,3 +375,45 @@ func TestJobFromLastResume(t *testing.T) {
 		t.Fatalf("--from-start wait: code=%d out=%q", code, outAll)
 	}
 }
+
+func TestCLIJobFollowAndTimeoutClampNotice(t *testing.T) {
+	step := 0
+	srv, _ := newFakeAPIServer(t, func(tool string, args map[string]any) apiCallResponse {
+		switch tool {
+		case "exec_job":
+			step++
+			if step == 1 {
+				return apiCallResponse{OK: true, Data: map[string]any{
+					"jobId": "j1", "status": "running", "done": false, "stdout": "chunk1\n",
+				}}
+			}
+			return apiCallResponse{OK: true, Data: map[string]any{
+				"jobId": "j1", "status": "done", "done": true, "exitCode": 9, "stdout": "chunk2\n", "stderr": "warn\n",
+			}}
+		case "exec":
+			return apiCallResponse{OK: true, Data: map[string]any{
+				"exitCode": 0, "stdout": "ok\n", "timeoutClampedMs": 300000,
+			}}
+		}
+		return apiCallResponse{OK: true}
+	})
+
+	run := func(args ...string) (int, string, string) {
+		var outBuf, errBuf bytes.Buffer
+		full := append([]string{"--url", srv.URL, "--token", "t"}, args...)
+		code := RunCLI(t.TempDir(), full, strings.NewReader(""), &outBuf, &errBuf)
+		return code, outBuf.String(), errBuf.String()
+	}
+
+	// A3c: job follow streams chunks and returns remote exit code.
+	code, out, errOut := run("job", "follow", "j1")
+	if code != 9 || out != "chunk1\nchunk2\n" || errOut != "warn\n" {
+		t.Fatalf("job follow: code=%d out=%q err=%q", code, out, errOut)
+	}
+
+	// C10: timeout clamped notice printed to stderr.
+	code, out, errOut = run("exec", "--timeout", "999999", "local", "echo hi")
+	if code != 0 || out != "ok\n" || !strings.Contains(errOut, "capped at 300000ms") {
+		t.Fatalf("timeout clamp: code=%d out=%q err=%q", code, out, errOut)
+	}
+}

@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -102,6 +104,10 @@ type cliCallResult struct {
 }
 
 func (c *cliClient) call(tool string, args map[string]any) (cliCallResult, error) {
+	return c.callContext(context.Background(), tool, args)
+}
+
+func (c *cliClient) callContext(ctx context.Context, tool string, args map[string]any) (cliCallResult, error) {
 	rawArgs, err := json.Marshal(args)
 	if err != nil {
 		return cliCallResult{}, err
@@ -111,7 +117,7 @@ func (c *cliClient) call(tool string, args map[string]any) (cliCallResult, error
 		Arguments: rawArgs,
 		Client:    "ternterm-cli",
 	}, false)
-	req, err := http.NewRequest(http.MethodPost, c.endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return cliCallResult{}, err
 	}
@@ -255,6 +261,7 @@ Commands:
   job list [--all]
   job read <jobId> [--from-start] [--stdout-offset N] [--stderr-offset N] [--wait MS] [--raw-ansi]
   job wait <jobId> [--from-start] [--stdout-offset N] [--stderr-offset N] [--timeout MS] [--raw-ansi]
+  job follow <jobId> [--from-start] [--raw-ansi]
   job kill <jobId>
       Inspect, wait for, or kill background exec jobs.
 
@@ -513,12 +520,13 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 	}
 
 	var data struct {
-		ExitCode int    `json:"exitCode"`
-		Stdout   string `json:"stdout"`
-		Stderr   string `json:"stderr"`
-		TimedOut bool   `json:"timedOut"`
-		Detached bool   `json:"detached"`
-		JobID    string `json:"jobId"`
+		ExitCode         int    `json:"exitCode"`
+		Stdout           string `json:"stdout"`
+		Stderr           string `json:"stderr"`
+		TimedOut         bool   `json:"timedOut"`
+		Detached         bool   `json:"detached"`
+		JobID            string `json:"jobId"`
+		TimeoutClampedMs int    `json:"timeoutClampedMs"`
 	}
 	if err := json.Unmarshal(res.Data, &data); err != nil {
 		if *asJSON {
@@ -534,6 +542,9 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 			return 124
 		}
 		return data.ExitCode
+	}
+	if data.TimeoutClampedMs > 0 {
+		fmt.Fprintf(stderr, "ternterm: --timeout capped at %dms; use -b or 'job follow' for longer commands\n", data.TimeoutClampedMs)
 	}
 	if data.Stdout != "" {
 		_, _ = io.WriteString(stdout, data.Stdout)
@@ -554,7 +565,7 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 
 func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "usage: ternterm job <list|read|wait|kill> ...")
+		fmt.Fprintln(stderr, "usage: ternterm job <list|read|wait|follow|kill> ...")
 		return 2
 	}
 	action := args[0]
@@ -686,6 +697,76 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 		fmt.Fprintln(stdout, res.Text)
 		return 0
 
+	case "follow":
+		fs := newFlagSet("job follow", stderr)
+		fromStart := fs.Bool("from-start", false, "stream from byte 0 instead of last delivered offset")
+		rawAnsi := fs.Bool("raw-ansi", false, "preserve raw ANSI escape sequences")
+		pos, err := parseFlagsInterspersed(fs, rest)
+		if err != nil {
+			return 2
+		}
+		if len(pos) < 1 {
+			fmt.Fprintln(stderr, "usage: ternterm job follow <jobId> [--from-start] [--raw-ansi]")
+			return 2
+		}
+		jobID := pos[0]
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		defer stop()
+		first := true
+		for {
+			params := map[string]any{
+				"action":    "read",
+				"jobId":     jobID,
+				"timeoutMs": 2000,
+			}
+			if !first || !*fromStart {
+				params["fromLast"] = true
+			}
+			first = false
+			if *rawAnsi {
+				params["rawAnsi"] = true
+			}
+			res, err := c.callContext(ctx, "exec_job", params)
+			if err != nil {
+				if ctx.Err() != nil {
+					fmt.Fprintf(stderr, "\nternterm: stopped following; still running as %s\n", jobID)
+					return 130
+				}
+				fmt.Fprintf(stderr, "error: %v\n", err)
+				return 1
+			}
+			var data struct {
+				Status   string `json:"status"`
+				Done     bool   `json:"done"`
+				ExitCode int    `json:"exitCode"`
+				Stdout   string `json:"stdout"`
+				Stderr   string `json:"stderr"`
+				Error    string `json:"error"`
+			}
+			if err := json.Unmarshal(res.Data, &data); err != nil {
+				fmt.Fprintf(stderr, "error: invalid response: %v\n", err)
+				return 1
+			}
+			if data.Stdout != "" {
+				_, _ = io.WriteString(stdout, data.Stdout)
+			}
+			if data.Stderr != "" {
+				_, _ = io.WriteString(stderr, data.Stderr)
+			}
+			if data.Done {
+				if data.Error != "" {
+					fmt.Fprintf(stderr, "ternterm: %s\n", data.Error)
+				}
+				if data.Status == "timed_out" {
+					return 124
+				}
+				if data.Status == "killed" {
+					return 137
+				}
+				return data.ExitCode
+			}
+		}
+
 	case "kill":
 		fs := newFlagSet("job kill", stderr)
 		asJSON := fs.Bool("json", globalJSON, "output JSON")
@@ -710,7 +791,7 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 		return 0
 
 	default:
-		fmt.Fprintf(stderr, "unknown job action %q (expected list, read, wait, or kill)\n", action)
+		fmt.Fprintf(stderr, "unknown job action %q (expected list, read, wait, follow, or kill)\n", action)
 		return 2
 	}
 }

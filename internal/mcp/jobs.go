@@ -602,6 +602,7 @@ func (m *Module) openSSHExecSession(target, agentName string) (string, *ssh.Clie
 // along with detached=true and jobId so the caller can inspect/wait/kill it
 // via exec_job.
 func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd string, timeoutMs, maxBytes int, rawAnsi, killOnTimeout bool, agentName, entryID string) (any, error) {
+	timeoutClamped := timeoutMs > 300000
 	timeout, maxB := clampExecLimits(timeoutMs, maxBytes)
 	bufCap := defaultJobBufferBytes
 	if maxB > bufCap {
@@ -652,6 +653,9 @@ func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd stri
 		if sid, ok := meta["sessionId"]; ok {
 			res["sessionId"] = sid
 		}
+		if timeoutClamped {
+			res["timeoutClampedMs"] = 300000
+		}
 		return res, nil
 
 	case <-timer.C:
@@ -693,6 +697,9 @@ func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd stri
 		snap["detached"] = true
 		if sid, ok := meta["sessionId"]; ok {
 			snap["sessionId"] = sid
+		}
+		if timeoutClamped {
+			snap["timeoutClampedMs"] = 300000
 		}
 		return snap, nil
 
