@@ -279,6 +279,8 @@ Global flags:
   --url URL          Override MCP server URL (env: TERNTERM_MCP_URL)
   --token TOKEN      Override MCP bearer token (env: TERNTERM_MCP_TOKEN)
   --config-dir DIR   Override config directory (env: TERNTERM_CONFIG_DIR)
+
+Note: for exec and send, ternterm flags must come before <target> (use -- after <target> to pass flags literally).
 `)
 }
 
@@ -323,6 +325,43 @@ func printJSON(w io.Writer, raw json.RawMessage) {
 	_, _ = w.Write([]byte("\n"))
 }
 
+// detectTrailingCLIFlags catches the common mistake of placing ternterm's own
+// long flags after a quoted command/text (e.g. `exec local "echo hi" --timeout 5000`).
+// A leading "--" after <target> disables the check and is stripped.
+func detectTrailingCLIFlags(subcmd, target string, tokens []string, longFlags []string) ([]string, string) {
+	if len(tokens) > 0 && tokens[0] == "--" {
+		return tokens[1:], ""
+	}
+	if len(tokens) < 2 || !strings.ContainsAny(tokens[0], " \t\r\n") {
+		return tokens, ""
+	}
+	for _, tok := range tokens[1:] {
+		if !strings.HasPrefix(tok, "--") {
+			continue
+		}
+		flagName := strings.TrimPrefix(tok, "--")
+		if eq := strings.IndexByte(flagName, '='); eq >= 0 {
+			flagName = flagName[:eq]
+		}
+		for _, known := range longFlags {
+			if flagName == known {
+				flagExample := tok
+				if !strings.Contains(tok, "=") && len(tokens) > 2 {
+					// Keep the suggestion concise and faithful to what the user typed.
+				}
+				msg := fmt.Sprintf(
+					"error: %q after the command is passed to the remote shell, not to ternterm.\n"+
+						"Put ternterm flags before the target:  ternterm %s %s %s %q\n"+
+						"Or use -- to send it literally:        ternterm %s %s -- %q %s",
+					tok, subcmd, flagExample, target, tokens[0], subcmd, target, tokens[0], tok,
+				)
+				return nil, msg
+			}
+		}
+	}
+	return tokens, ""
+}
+
 func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := newFlagSet("exec", stderr)
 	bg := fs.Bool("b", false, "run in background and print jobId")
@@ -350,6 +389,16 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 	}
 	target := pos[0]
 	restCmd := pos[1:]
+	if len(restCmd) > 0 {
+		var errMsg string
+		restCmd, errMsg = detectTrailingCLIFlags("exec", target, restCmd, []string{
+			"timeout", "cwd", "max-bytes", "background", "raw-ansi", "kill-on-timeout", "stdin", "file", "json", "keep-crlf",
+		})
+		if errMsg != "" {
+			fmt.Fprintln(stderr, errMsg)
+			return 2
+		}
+	}
 	readStdin := *fromStdin || (len(restCmd) == 1 && restCmd[0] == "-")
 
 	var command string
@@ -951,8 +1000,16 @@ func cliSend(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 		fmt.Fprintln(stderr, "usage: ternterm send [--enter] [--hex] [--wait PATTERN] [--idle MS] <target> [text...]")
 		return 2
 	}
-	params := map[string]any{"sessionId": fs.Arg(0)}
-	payload := strings.Join(fs.Args()[1:], " ")
+	target := fs.Arg(0)
+	restText, errMsg := detectTrailingCLIFlags("send", target, fs.Args()[1:], []string{
+		"enter", "hex", "wait", "idle", "timeout", "json",
+	})
+	if errMsg != "" {
+		fmt.Fprintln(stderr, errMsg)
+		return 2
+	}
+	params := map[string]any{"sessionId": target}
+	payload := strings.Join(restText, " ")
 	if *isHex {
 		params["hex"] = payload
 	} else if payload != "" {

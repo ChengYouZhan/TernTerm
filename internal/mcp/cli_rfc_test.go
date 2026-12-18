@@ -1,0 +1,76 @@
+package mcp
+
+import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+)
+
+func newFakeAPIServer(t *testing.T, handler func(tool string, args map[string]any) apiCallResponse) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		var req apiCallRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		var args map[string]any
+		_ = json.Unmarshal(req.Arguments, &args)
+		resp := handler(req.Tool, args)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(marshalJSONNoEscape(resp, false))
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &calls
+}
+
+func TestCLITrailingFlagsDetection(t *testing.T) {
+	var gotCmd string
+	srv, calls := newFakeAPIServer(t, func(tool string, args map[string]any) apiCallResponse {
+		if tool == "exec" {
+			gotCmd = strArg(args, "command")
+			return apiCallResponse{
+				OK:   true,
+				Data: map[string]any{"exitCode": 0, "stdout": "ok\n"},
+			}
+		}
+		return apiCallResponse{OK: true, Text: "ok"}
+	})
+
+	run := func(args ...string) (int, string, string) {
+		var outBuf, errBuf bytes.Buffer
+		full := append([]string{"--url", srv.URL, "--token", "t"}, args...)
+		code := RunCLI(t.TempDir(), full, strings.NewReader(""), &outBuf, &errBuf)
+		return code, outBuf.String(), errBuf.String()
+	}
+
+	// 1. Trailing --timeout after quoted command -> exit 2, server not called.
+	code, _, errOut := run("exec", "local", "Write-Output hi", "--timeout", "5000")
+	if code != 2 || !strings.Contains(errOut, `"--timeout"`) || calls.Load() != 0 {
+		t.Fatalf("expected exit 2 without server call, got code=%d calls=%d err=%q", code, calls.Load(), errOut)
+	}
+
+	// 2. Trailing --enter after quoted send text -> exit 2, server not called.
+	code, _, errOut = run("send", "vmware", "echo hi", "--enter")
+	if code != 2 || !strings.Contains(errOut, `"--enter"`) || calls.Load() != 0 {
+		t.Fatalf("expected send exit 2 without server call, got code=%d calls=%d err=%q", code, calls.Load(), errOut)
+	}
+
+	// 3. Explicit -- escape hatch allows literal flags.
+	code, _, errOut = run("exec", "local", "--", "Write-Output hi", "--timeout", "5000")
+	if code != 0 || errOut != "" || !strings.Contains(gotCmd, "--timeout") {
+		t.Fatalf("expected -- escape hatch to succeed, got code=%d cmd=%q err=%q", code, gotCmd, errOut)
+	}
+
+	// 4. Multi-token unquoted command with remote flags passes through untouched.
+	code, _, errOut = run("exec", "vmware", "grep", "-b", "foo")
+	if code != 0 || errOut != "" || gotCmd != "grep -b foo" {
+		t.Fatalf("expected unquoted grep -b foo to pass, got code=%d cmd=%q err=%q", code, gotCmd, errOut)
+	}
+}
