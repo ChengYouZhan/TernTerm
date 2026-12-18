@@ -336,14 +336,14 @@ func TestJobFromLastResume(t *testing.T) {
 
 	// Register a synthetic running job so we control writes deterministically.
 	job := &execJob{
-		id:        "job-resume",
-		target:    "local",
-		command:   "stream",
-		stdout:    newJobBuffer(1024),
-		stderr:    newJobBuffer(1024),
-		doneCh:    make(chan struct{}),
-		kind:      "background",
-		status:    "running",
+		id:      "job-resume",
+		target:  "local",
+		command: "stream",
+		stdout:  newJobBuffer(1024),
+		stderr:  newJobBuffer(1024),
+		doneCh:  make(chan struct{}),
+		kind:    "background",
+		status:  "running",
 	}
 	mod.registerJob(job)
 	_, _ = job.stdout.Write([]byte("part1\n"))

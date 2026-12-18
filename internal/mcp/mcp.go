@@ -87,17 +87,17 @@ type Module struct {
 	settingsPath string
 	activity     *activityStore
 
-	mu         sync.Mutex
-	settings   Settings
-	running    bool
-	paused     bool
-	listenAddr string
-	ln         net.Listener
-	srv        *http.Server
-	unsubTap   func()
-	agentName  string
-	pending      map[string]*pendingApproval
-	pendOrd      []string
+	mu              sync.Mutex
+	settings        Settings
+	running         bool
+	paused          bool
+	listenAddr      string
+	ln              net.Listener
+	srv             *http.Server
+	unsubTap        func()
+	agentName       string
+	pending         map[string]*pendingApproval
+	pendOrd         []string
 	sseClients      map[string]chan []byte
 	execDisplays    map[string]*execDisplay
 	profileSessions map[string]string
