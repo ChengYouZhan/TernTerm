@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -148,5 +151,124 @@ func TestLooksMSYSMangledPathUsesRealRoots(t *testing.T) {
 		if got := looksMSYSMangledPath(c.in); got != c.want {
 			t.Errorf("looksMSYSMangledPath(%q) = %v, want %v", c.in, got, c.want)
 		}
+	}
+}
+
+// runLocal runs command through buildLocalCommand and returns exit code,
+// stdout and stderr.
+func runLocal(t *testing.T, command string) (int, string, string) {
+	t.Helper()
+	cmd, cleanup, err := buildLocalCommand(context.Background(), command, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	code := 0
+	if err := cmd.Run(); err != nil {
+		ee, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("run %q: %v", command, err)
+		}
+		code = ee.ExitCode()
+	}
+	return code, out.String(), errOut.String()
+}
+
+func TestWindowsLocalExecRunsUserScriptAsOwnFile(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-only PowerShell script test")
+	}
+	tmp := t.TempDir()
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+
+	// "using" must be the first statement of a script; it fails if the user's
+	// text is embedded inside a wrapper.
+	code, out, errOut := runLocal(t, "using namespace System.IO\n[Path]::GetFileName('a/b.txt')")
+	if code != 0 || strings.TrimSpace(out) != "b.txt" {
+		t.Fatalf("using namespace: code=%d out=%q err=%q", code, out, errOut)
+	}
+
+	// Parse errors point at the user's own line (line 2 here), not a shifted one.
+	code, _, errOut = runLocal(t, "Write-Output ok\nif (")
+	if code != 1 || !strings.Contains(errOut, "script.ps1:2 ") {
+		t.Fatalf("parse error line: code=%d err=%q", code, errOut)
+	}
+
+	// exit N returns N; an explicit exit 0 overrides an earlier native failure.
+	if code, _, _ := runLocal(t, "exit 7"); code != 7 {
+		t.Fatalf("exit 7: got %d", code)
+	}
+	if code, _, _ := runLocal(t, "cmd /c exit 3\nexit 0"); code != 0 {
+		t.Fatalf("explicit exit 0: got %d", code)
+	}
+
+	// Every run removes its temp folder.
+	if left, _ := filepath.Glob(filepath.Join(tmp, execTempPrefix+"*")); len(left) != 0 {
+		t.Fatalf("temp scripts left behind: %v", left)
+	}
+}
+
+func TestSweepStaleExecTemp(t *testing.T) {
+	dir := t.TempDir()
+	old := time.Now().Add(-2 * time.Hour)
+	mk := func(name string, isDir bool, mtime time.Time) string {
+		p := filepath.Join(dir, name)
+		if isDir {
+			if err := os.Mkdir(p, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(p, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	staleDir := mk(execTempPrefix+"111", true, old)
+	staleFile := mk(execTempPrefix+"222.ps1", false, old) // left by older builds
+	freshDir := mk(execTempPrefix+"333", true, time.Now())
+	otherFile := mk(execTempPrefix+"444.txt", false, old)
+	unrelated := mk("someone-else", true, old)
+
+	sweepStaleExecTemp(dir, time.Hour)
+
+	for _, p := range []string{staleDir, staleFile} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s should have been swept", filepath.Base(p))
+		}
+	}
+	for _, p := range []string{freshDir, otherFile, unrelated} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s should have been kept: %v", filepath.Base(p), err)
+		}
+	}
+}
+
+func TestStopRemovesTempScriptsOfRunningJobs(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("temp scripts are only used on Windows")
+	}
+	tmp := t.TempDir()
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	mod, _, _, _ := startTestMCP(t)
+
+	// A sync exec that auto-detaches keeps running after the call returns.
+	res, err := mod.execSyncOrDetach(context.Background(), "local", "Start-Sleep -Seconds 30", "", 200, 0, false, false, "test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !boolVal(res.(map[string]any)["detached"]) {
+		t.Fatalf("expected a detached job, got %v", res)
+	}
+	if err := mod.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(tmp, execTempPrefix+"*")); len(left) != 0 {
+		t.Fatalf("Stop left temp scripts behind: %v", left)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
@@ -452,6 +453,17 @@ func (m *Module) stopAllJobs() {
 	for _, j := range jobs {
 		j.kill()
 	}
+	// Give killed jobs a moment to exit and remove their temp files, so a
+	// shutdown does not orphan them. Bounded: a wedged job must not hang Stop.
+	deadline := time.NewTimer(3 * time.Second)
+	defer deadline.Stop()
+	for _, j := range jobs {
+		select {
+		case <-j.doneCh:
+		case <-deadline.C:
+			return
+		}
+	}
 }
 
 func (m *Module) startBackgroundExec(target, command, cwd string, timeoutMs, maxBytes int, agentName, entryID string) (any, error) {
@@ -746,45 +758,52 @@ func (j *execJob) durationMsLocked() int64 {
 	return time.Since(j.startedAt).Milliseconds()
 }
 
-// buildLocalCommand prepares a local shell command. On Windows it writes a
-// UTF-8 (with BOM) temporary .ps1 script and invokes powershell -File so large
-// scripts (>32 KB) work, native exit codes propagate via $LASTEXITCODE, and
-// terminating errors print cleanly without wrapper noise.
+// execTempPrefix names the private temp folders that hold Windows local exec
+// scripts, so stale ones can be found and swept (see sweepStaleExecTemp).
+const execTempPrefix = "ternterm-exec-"
+
+// buildLocalCommand prepares a local shell command. The returned cleanup
+// removes any temp files and is safe to call more than once.
+//
+// On Windows the user's command is written, unchanged, to script.ps1 (UTF-8
+// with BOM, so PowerShell 5.1 reads it as UTF-8) in a private temp folder,
+// and a short -Command prelude runs it. Keeping the user's text in its own
+// file means:
+//   - no 32 KB command-line limit;
+//   - error positions point at the user's own line numbers;
+//   - statements that must come first in a script ("using namespace",
+//     "param", "#requires") work;
+//   - "exit N" in the script returns N.
+//
+// Exit code: a terminating error prints only its message and exits 1;
+// otherwise the script's exit code is $LASTEXITCODE, i.e. the last native
+// program's exit code (or the value given to "exit"). A failing native
+// command early in a script therefore still fails the run even if later
+// cmdlets succeed, unless the script ends with an explicit "exit 0".
 func buildLocalCommand(ctx context.Context, command, cwd string) (*exec.Cmd, func(), error) {
 	noop := func() {}
 	var cmd *exec.Cmd
 	cleanup := noop
 	if runtime.GOOS == "windows" {
-		f, err := os.CreateTemp("", "ternterm-exec-*.ps1")
+		dir, err := os.MkdirTemp("", execTempPrefix+"*")
 		if err != nil {
-			return nil, noop, fmt.Errorf("create temp script: %w", err)
+			return nil, noop, fmt.Errorf("create temp script dir: %w", err)
 		}
-		tmpPath := f.Name()
-		cleanup = func() { _ = os.Remove(tmpPath) }
-		script := "\xef\xbb\xbf" +
-			"[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)\r\n" +
-			"[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\r\n" +
-			"$OutputEncoding = [Console]::OutputEncoding\r\n" +
-			"$global:LASTEXITCODE = 0\r\n" +
-			"try {\r\n" +
-			"    & {\r\n" +
-			command + "\r\n" +
-			"    }\r\n" +
-			"} catch {\r\n" +
-			"    [Console]::Error.WriteLine($_.Exception.Message)\r\n" +
-			"    exit 1\r\n" +
-			"}\r\n" +
-			"if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\r\n"
-		if _, err := f.WriteString(script); err != nil {
-			_ = f.Close()
+		cleanup = func() { _ = os.RemoveAll(dir) }
+		scriptPath := filepath.Join(dir, "script.ps1")
+		if err := os.WriteFile(scriptPath, []byte("\xef\xbb\xbf"+command), 0o600); err != nil {
 			cleanup()
 			return nil, noop, fmt.Errorf("write temp script: %w", err)
 		}
-		if err := f.Close(); err != nil {
-			cleanup()
-			return nil, noop, fmt.Errorf("close temp script: %w", err)
-		}
-		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", tmpPath)
+		// PowerShell single-quoted strings escape ' by doubling it. The path
+		// sits in $s so error positions show "& $s", not the long temp path.
+		prelude := "[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); " +
+			"$OutputEncoding = [Console]::OutputEncoding; " +
+			"$s = '" + strings.ReplaceAll(scriptPath, "'", "''") + "'; " +
+			"$global:LASTEXITCODE = 0; " +
+			"try { & $s } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }; " +
+			"if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }"
+		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", prelude)
 	} else {
 		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
@@ -794,6 +813,32 @@ func buildLocalCommand(ctx context.Context, command, cwd string) (*exec.Cmd, fun
 		cmd.Dir = home
 	}
 	return cmd, cleanup, nil
+}
+
+// sweepStaleExecTemp removes exec temp folders (and the single-file scripts
+// older builds left) under dir that are older than maxAge. They are normally
+// removed when the command ends; this catches ones orphaned when Ternterm
+// exited mid-command.
+func sweepStaleExecTemp(dir string, maxAge time.Duration) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	cutoff := time.Now().Add(-maxAge)
+	for _, e := range entries {
+		name := e.Name()
+		if !strings.HasPrefix(name, execTempPrefix) {
+			continue
+		}
+		if !e.IsDir() && !strings.HasSuffix(name, ".ps1") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || info.ModTime().After(cutoff) {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(dir, name))
+	}
 }
 
 func (m *Module) runLocalBackground(ctx context.Context, job *execJob, cwd, headerTool string, disp *execDisplay) {
@@ -819,6 +864,9 @@ func (m *Module) runLocalBackground(ctx context.Context, job *execJob, cwd, head
 	runErr := cmd.Run()
 	_ = outW.Flush()
 	_ = errW.Flush()
+	// Remove the temp script before finish closes doneCh, so anyone waiting
+	// on doneCh (stopAllJobs on shutdown) knows the folder is gone.
+	cleanup()
 
 	exitCode := 0
 	timedOut := false

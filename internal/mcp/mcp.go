@@ -161,6 +161,9 @@ func (m *Module) Start(ctx context.Context) error {
 		return fmt.Errorf("mcp: listen 127.0.0.1:%d: %w", port, err)
 	}
 
+	// Remove exec temp scripts orphaned by an earlier run that exited mid-command.
+	go sweepStaleExecTemp(os.TempDir(), time.Hour)
+
 	srv := &http.Server{Handler: m.routes()}
 	m.mu.Lock()
 	m.ln = ln
