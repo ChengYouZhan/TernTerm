@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -90,5 +91,62 @@ func TestJobReadWaitIgnoresHeldBackTail(t *testing.T) {
 	}
 	if s := strVal(res.(map[string]any)["stdout"]); s != "red\n" {
 		t.Fatalf("expected %q, got %q", "red\n", s)
+	}
+}
+
+func TestTrailingFlagHintIsRunnable(t *testing.T) {
+	srv, calls := newFakeAPIServer(t, func(tool string, args map[string]any) apiCallResponse {
+		return apiCallResponse{OK: true, Data: map[string]any{"exitCode": 0}}
+	})
+	var outBuf, errBuf bytes.Buffer
+	code := RunCLI(t.TempDir(), []string{"--url", srv.URL, "--token", "t", "exec", "local", "Write-Output hi", "--timeout", "5000"},
+		strings.NewReader(""), &outBuf, &errBuf)
+	if code != 2 || calls.Load() != 0 {
+		t.Fatalf("expected exit 2 without server call, got code=%d calls=%d", code, calls.Load())
+	}
+	hint := errBuf.String()
+	for _, want := range []string{
+		`ternterm exec --timeout 5000 local "Write-Output hi"`,
+		`ternterm exec local -- "Write-Output hi" --timeout 5000`,
+	} {
+		if !strings.Contains(hint, want) {
+			t.Fatalf("hint missing %q:\n%s", want, hint)
+		}
+	}
+
+	// Boolean flags take no value: the next token stays part of the command.
+	errBuf.Reset()
+	code = RunCLI(t.TempDir(), []string{"--url", srv.URL, "--token", "t", "exec", "local", "Write-Output hi", "--raw-ansi", "extra"},
+		strings.NewReader(""), &outBuf, &errBuf)
+	if code != 2 || !strings.Contains(errBuf.String(), `ternterm exec --raw-ansi local "Write-Output hi" extra`) {
+		t.Fatalf("bool flag hint: code=%d\n%s", code, errBuf.String())
+	}
+}
+
+func TestLooksMSYSMangledPathUsesRealRoots(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("MSYS path conversion only happens on Windows")
+	}
+	tmp := t.TempDir()
+	t.Setenv("TMP", tmp)
+	t.Setenv("TEMP", tmp)
+	t.Setenv("EXEPATH", `D:\tools\git\bin`)
+	cases := []struct {
+		in   string
+		want bool
+	}{
+		{tmp, true},                      // bare "/tmp" has no trailing slash
+		{tmp + `\build.log`, true},       // "/tmp/build.log"
+		{tmp + `;` + tmp + `\b`, true},   // "/tmp:/tmp/b" path list
+		{`D:/tools/git/etc/hosts`, true}, // non-default Git install via EXEPATH
+		{`D:/tools/gitlab/x`, false},     // shares a prefix, different folder
+		{tmp + `x\y`, false},             // sibling folder whose name starts with the temp folder's
+		{`C:/Program Files/Git/usr/bin`, true},
+		{`/home/user/file`, false},
+	}
+	for _, c := range cases {
+		if got := looksMSYSMangledPath(c.in); got != c.want {
+			t.Errorf("looksMSYSMangledPath(%q) = %v, want %v", c.in, got, c.want)
+		}
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"ternterm/internal/version"
@@ -343,38 +344,63 @@ func printJSON(w io.Writer, raw json.RawMessage) {
 // detectTrailingCLIFlags catches the common mistake of placing ternterm's own
 // long flags after a quoted command/text (e.g. `exec local "echo hi" --timeout 5000`).
 // A leading "--" after <target> disables the check and is stripped.
-func detectTrailingCLIFlags(subcmd, target string, tokens []string, longFlags []string) ([]string, string) {
+//
+// The known flags come from fs itself (any long flag it defines), so a flag
+// added to the subcommand is covered without updating a second list. The hint
+// moves the flag *and its value* in front of the target, so the suggested
+// command actually runs.
+func detectTrailingCLIFlags(subcmd, target string, tokens []string, fs *flag.FlagSet) ([]string, string) {
 	if len(tokens) > 0 && tokens[0] == "--" {
 		return tokens[1:], ""
 	}
 	if len(tokens) < 2 || !strings.ContainsAny(tokens[0], " \t\r\n") {
 		return tokens, ""
 	}
-	for _, tok := range tokens[1:] {
+	for i := 1; i < len(tokens); i++ {
+		tok := tokens[i]
 		if !strings.HasPrefix(tok, "--") {
 			continue
 		}
-		flagName := strings.TrimPrefix(tok, "--")
-		if eq := strings.IndexByte(flagName, '='); eq >= 0 {
-			flagName = flagName[:eq]
+		name, _, hasValue := strings.Cut(strings.TrimPrefix(tok, "--"), "=")
+		f := fs.Lookup(name)
+		if len(name) < 2 || f == nil {
+			continue
 		}
-		for _, known := range longFlags {
-			if flagName == known {
-				flagExample := tok
-				if !strings.Contains(tok, "=") && len(tokens) > 2 {
-					// Keep the suggestion concise and faithful to what the user typed.
-				}
-				msg := fmt.Sprintf(
-					"error: %q after the command is passed to the remote shell, not to ternterm.\n"+
-						"Put ternterm flags before the target:  ternterm %s %s %s %q\n"+
-						"Or use -- to send it literally:        ternterm %s %s -- %q %s",
-					tok, subcmd, flagExample, target, tokens[0], subcmd, target, tokens[0], tok,
-				)
-				return nil, msg
-			}
+		// A non-boolean flag written as "--timeout 5000" also owns the next token.
+		end := i + 1
+		if bf, ok := f.Value.(interface{ IsBoolFlag() bool }); !hasValue && !(ok && bf.IsBoolFlag()) && end < len(tokens) {
+			end++
 		}
+		flagPart := tokens[i:end]
+		rest := append(append([]string{}, tokens[:i]...), tokens[end:]...)
+		msg := fmt.Sprintf(
+			"error: %q after the command is passed to the remote shell, not to ternterm.\n"+
+				"Put ternterm flags before the target:  ternterm %s %s %s %s\n"+
+				"Or use -- to send it literally:        ternterm %s %s -- %s",
+			tok,
+			subcmd, strings.Join(flagPart, " "), quoteHintArg(target), joinHintArgs(rest),
+			subcmd, quoteHintArg(target), joinHintArgs(tokens),
+		)
+		return nil, msg
 	}
 	return tokens, ""
+}
+
+// quoteHintArg double-quotes an argument for display in a suggested command
+// when it would otherwise split into several shell words.
+func quoteHintArg(s string) string {
+	if s == "" || strings.ContainsAny(s, " \t\r\n\"'") {
+		return strconv.Quote(s)
+	}
+	return s
+}
+
+func joinHintArgs(args []string) string {
+	out := make([]string, len(args))
+	for i, a := range args {
+		out[i] = quoteHintArg(a)
+	}
+	return strings.Join(out, " ")
 }
 
 func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -407,9 +433,7 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 	restCmd := pos[1:]
 	if len(restCmd) > 0 {
 		var errMsg string
-		restCmd, errMsg = detectTrailingCLIFlags("exec", target, restCmd, []string{
-			"timeout", "cwd", "max-bytes", "background", "raw-ansi", "kill-on-timeout", "stdin", "file", "json", "keep-crlf",
-		})
+		restCmd, errMsg = detectTrailingCLIFlags("exec", target, restCmd, fs)
 		if errMsg != "" {
 			fmt.Fprintln(stderr, errMsg)
 			return 2
@@ -893,25 +917,63 @@ func joinCommandTokens(target string, tokens []string) string {
 	return strings.Join(quoted, " ")
 }
 
+// msysPathPatterns are fragments that appear when Git Bash / MSYS2 rewrites a
+// POSIX path into its default install location.
+var msysPathPatterns = []string{
+	"/program files/git/", "/program files (x86)/git/",
+	"/git/usr/", "/git/tmp/", "/git/users/", "/git/home/", "/git/etc/", "/git/var/",
+	"/msys64/", "/msys32/", "/mingw64/", "/mingw32/",
+}
+
+// msysRewriteRoots returns the Windows folders MSYS maps POSIX paths onto on
+// this machine: the Git for Windows root (from EXEPATH, so non-default
+// installs are caught too) and the temp folder that "/tmp" becomes. Paths are
+// lower-case with forward slashes and no trailing slash.
+func msysRewriteRoots() []string {
+	norm := func(p string) string {
+		return strings.TrimRight(strings.ToLower(strings.ReplaceAll(p, "\\", "/")), "/")
+	}
+	var roots []string
+	if exe := os.Getenv("EXEPATH"); exe != "" {
+		// Git Bash sets EXEPATH to <root>\bin; use the root itself.
+		root := exe
+		if strings.EqualFold(filepath.Base(exe), "bin") {
+			root = filepath.Dir(exe)
+		}
+		roots = append(roots, norm(root))
+	}
+	if tmp := os.TempDir(); tmp != "" {
+		roots = append(roots, norm(tmp))
+	}
+	return roots
+}
+
+// looksMSYSMangledPath reports whether s contains a Windows path that MSYS
+// path conversion most likely produced from a POSIX path.
 func looksMSYSMangledPath(s string) bool {
 	norm := strings.ToLower(strings.ReplaceAll(s, "\\", "/"))
-	if strings.Contains(norm, "/program files/git/") ||
-		strings.Contains(norm, "/program files (x86)/git/") ||
-		strings.Contains(norm, "/git/usr/") ||
-		strings.Contains(norm, "/git/tmp/") ||
-		strings.Contains(norm, "/git/users/") ||
-		strings.Contains(norm, "/git/home/") ||
-		strings.Contains(norm, "/git/etc/") ||
-		strings.Contains(norm, "/git/var/") ||
-		strings.Contains(norm, "/msys64/") ||
-		strings.Contains(norm, "/msys32/") ||
-		strings.Contains(norm, "/mingw64/") ||
-		strings.Contains(norm, "/mingw32/") {
-		return true
+	for _, p := range msysPathPatterns {
+		if strings.Contains(norm, p) {
+			return true
+		}
 	}
-	// Detect "/tmp/..." rewritten to "C:\Users\...\AppData\Local\Temp\..."
-	if strings.Contains(norm, "/appdata/local/temp/") && len(norm) >= 3 && norm[1] == ':' {
-		return true
+	// A root counts only as a whole path segment: "/tmp" alone becomes the
+	// bare temp folder with no trailing slash, which the patterns above miss.
+	for _, root := range msysRewriteRoots() {
+		if len(root) < 3 || root[1] != ':' {
+			continue
+		}
+		for i := strings.Index(norm, root); i >= 0; {
+			after := i + len(root)
+			if after == len(norm) || norm[after] == '/' || norm[after] == ';' {
+				return true
+			}
+			next := strings.Index(norm[after:], root)
+			if next < 0 {
+				break
+			}
+			i = after + next
+		}
 	}
 	return false
 }
@@ -951,20 +1013,7 @@ func checkMSYSPathMangling(target, remotePath string) error {
 	if !((drive >= 'A' && drive <= 'Z') || (drive >= 'a' && drive <= 'z')) {
 		return nil
 	}
-	norm := strings.ToLower(strings.ReplaceAll(remotePath, "\\", "/"))
-	looksMSYS := os.Getenv("MSYSTEM") != "" ||
-		strings.Contains(norm, "/program files/git/") ||
-		strings.Contains(norm, "/program files (x86)/git/") ||
-		strings.Contains(norm, "/git/usr/") ||
-		strings.Contains(norm, "/git/tmp/") ||
-		strings.Contains(norm, "/git/users/") ||
-		strings.Contains(norm, "/git/home/") ||
-		strings.Contains(norm, "/git/etc/") ||
-		strings.Contains(norm, "/git/var/") ||
-		strings.Contains(norm, "/msys64/") ||
-		strings.Contains(norm, "/msys32/") ||
-		strings.Contains(norm, "/mingw64/") ||
-		strings.Contains(norm, "/mingw32/")
+	looksMSYS := os.Getenv("MSYSTEM") != "" || looksMSYSMangledPath(remotePath)
 	if !looksMSYS {
 		return nil
 	}
@@ -1288,9 +1337,7 @@ func cliSend(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 		return 2
 	}
 	target := fs.Arg(0)
-	restText, errMsg := detectTrailingCLIFlags("send", target, fs.Args()[1:], []string{
-		"enter", "hex", "wait", "idle", "timeout", "json",
-	})
+	restText, errMsg := detectTrailingCLIFlags("send", target, fs.Args()[1:], fs)
 	if errMsg != "" {
 		fmt.Fprintln(stderr, errMsg)
 		return 2
