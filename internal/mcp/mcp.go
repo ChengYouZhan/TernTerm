@@ -19,7 +19,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1517,16 +1516,11 @@ func (m *Module) execLocal(ctx context.Context, command, cwd string, timeoutMs, 
 	}
 
 	start := time.Now()
-	var cmd *exec.Cmd
-	if runtime.GOOS == "windows" {
-		wrapped := "[Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false); " + command
-		cmd = exec.CommandContext(execCtx, "powershell", "-NoProfile", "-NonInteractive", "-Command", wrapped)
-	} else {
-		cmd = exec.CommandContext(execCtx, "sh", "-c", command)
+	cmd, cleanup, err := buildLocalCommand(execCtx, command, cwd)
+	if err != nil {
+		return nil, err
 	}
-	if cwd != "" {
-		cmd.Dir = cwd
-	}
+	defer cleanup()
 	stdout := &cappedBuffer{max: maxB}
 	stderr := &cappedBuffer{max: maxB}
 	outTarget := io.Writer(stdout)

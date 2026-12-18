@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -122,5 +123,41 @@ func TestCLIExitCodesConsistent(t *testing.T) {
 	}
 	if code, _, _ := run("--json", "job", "wait", "failed-job"); code != 7 {
 		t.Fatalf("--json job wait failed-job: code=%d, want 7", code)
+	}
+}
+
+func TestWindowsLocalExecTempScript(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows-only PowerShell temp script test")
+	}
+	_, _, url, token := startTestMCP(t)
+
+	execLocal := func(cmd string) (int, string, string) {
+		t.Helper()
+		var outBuf, errBuf bytes.Buffer
+		baseURL := strings.TrimSuffix(url, "/mcp")
+		code := RunCLI(t.TempDir(), []string{"--url", baseURL, "--token", token, "exec", "local", cmd}, strings.NewReader(""), &outBuf, &errBuf)
+		return code, outBuf.String(), errBuf.String()
+	}
+
+	// C1: native program exit code propagates via $LASTEXITCODE.
+	if code, _, _ := execLocal("cmd /c exit 5"); code != 5 {
+		t.Fatalf("cmd /c exit 5: got exit %d, want 5", code)
+	}
+
+	// C2: terminating error prints clean message without wrapper or CategoryInfo noise.
+	code, _, errOut := execLocal(`throw "boom-clean"`)
+	if code != 1 || strings.TrimSpace(errOut) != "boom-clean" {
+		t.Fatalf("throw boom-clean: code=%d stderr=%q", code, errOut)
+	}
+
+	// C5: >60 KB script executes without Windows command-line length failure.
+	bigScript := strings.Repeat("# padding line for large script test\n", 1700) + "Write-Output 'BIG_OK_測試'\n"
+	if len(bigScript) < 60*1024 {
+		t.Fatalf("test script too small: %d bytes", len(bigScript))
+	}
+	code, out, errOut := execLocal(bigScript)
+	if code != 0 || !strings.Contains(out, "BIG_OK_測試") {
+		t.Fatalf("60KB script failed: code=%d out=%q err=%q", code, out, errOut)
 	}
 }

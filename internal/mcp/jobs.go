@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"runtime"
 	"sort"
@@ -585,18 +586,62 @@ func (j *execJob) durationMsLocked() int64 {
 	return time.Since(j.startedAt).Milliseconds()
 }
 
-func (m *Module) runLocalBackground(ctx context.Context, job *execJob, cwd, headerTool string, disp *execDisplay) {
-	defer job.cancel()
+// buildLocalCommand prepares a local shell command. On Windows it writes a
+// UTF-8 (with BOM) temporary .ps1 script and invokes powershell -File so large
+// scripts (>32 KB) work, native exit codes propagate via $LASTEXITCODE, and
+// terminating errors print cleanly without wrapper noise.
+func buildLocalCommand(ctx context.Context, command, cwd string) (*exec.Cmd, func(), error) {
+	noop := func() {}
 	var cmd *exec.Cmd
+	cleanup := noop
 	if runtime.GOOS == "windows" {
-		wrapped := "[Console]::InputEncoding = [Console]::OutputEncoding = $OutputEncoding = [System.Text.UTF8Encoding]::new($false); " + job.command
-		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-Command", wrapped)
+		f, err := os.CreateTemp("", "ternterm-exec-*.ps1")
+		if err != nil {
+			return nil, noop, fmt.Errorf("create temp script: %w", err)
+		}
+		tmpPath := f.Name()
+		cleanup = func() { _ = os.Remove(tmpPath) }
+		script := "\xef\xbb\xbf" +
+			"[Console]::InputEncoding = [Text.UTF8Encoding]::new($false)\r\n" +
+			"[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)\r\n" +
+			"$OutputEncoding = [Console]::OutputEncoding\r\n" +
+			"$global:LASTEXITCODE = 0\r\n" +
+			"try {\r\n" +
+			"    & {\r\n" +
+			command + "\r\n" +
+			"    }\r\n" +
+			"} catch {\r\n" +
+			"    [Console]::Error.WriteLine($_.Exception.Message)\r\n" +
+			"    exit 1\r\n" +
+			"}\r\n" +
+			"if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\r\n"
+		if _, err := f.WriteString(script); err != nil {
+			_ = f.Close()
+			cleanup()
+			return nil, noop, fmt.Errorf("write temp script: %w", err)
+		}
+		if err := f.Close(); err != nil {
+			cleanup()
+			return nil, noop, fmt.Errorf("close temp script: %w", err)
+		}
+		cmd = exec.CommandContext(ctx, "powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", tmpPath)
 	} else {
-		cmd = exec.CommandContext(ctx, "sh", "-c", job.command)
+		cmd = exec.CommandContext(ctx, "sh", "-c", command)
 	}
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
+	return cmd, cleanup, nil
+}
+
+func (m *Module) runLocalBackground(ctx context.Context, job *execJob, cwd, headerTool string, disp *execDisplay) {
+	defer job.cancel()
+	cmd, cleanup, err := buildLocalCommand(ctx, job.command, cwd)
+	if err != nil {
+		job.finish(-1, false, err)
+		return
+	}
+	defer cleanup()
 	outTarget := io.Writer(job.stdout)
 	errTarget := io.Writer(job.stderr)
 	if disp != nil {
