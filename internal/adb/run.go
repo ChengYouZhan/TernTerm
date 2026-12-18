@@ -112,7 +112,8 @@ func runLegacy(ctx context.Context, addr, serial, cmd string) error {
 	return nil
 }
 
-// ExecResult holds the captured outcome of a non-interactive ADB shell v2 command.
+// ExecResult holds the captured outcome of a non-interactive ADB command. On
+// devices without shell v2 (Android < 7) stderr is merged into Stdout.
 type ExecResult struct {
 	Stdout          string `json:"stdout"`
 	Stderr          string `json:"stderr"`
@@ -160,8 +161,10 @@ func execV2Stream(ctx context.Context, addr, serial, cmd string, maxBytes int, o
 		return ExecResult{}, err
 	}
 	if err := c.call("shell,v2,raw:" + cmd); err != nil {
+		// Android < 7: no shell v2, so no separate stderr or exit status.
+		// Fall back to the legacy services (see execLegacyStream).
 		c.Close()
-		return ExecResult{}, errNoShellV2
+		return execLegacyStream(ctx, addr, serial, cmd, maxBytes, onStdout, start)
 	}
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })

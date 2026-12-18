@@ -78,7 +78,9 @@ func (m *Module) Exec(ctx context.Context, serial, cmd string, maxBytes int) (Ex
 
 // ExecStream runs a non-interactive shell command on the device via shell protocol v2,
 // streaming stdout and stderr chunks to onStdout/onStderr (when non-nil) while also
-// capturing the full bounded ExecResult.
+// capturing the full bounded ExecResult. Devices without shell v2 (Android < 7)
+// fall back to the legacy exec:/shell: services: stderr is merged into stdout
+// and the exit status comes from a marker line (see execLegacyStream).
 func (m *Module) ExecStream(ctx context.Context, serial, cmd string, maxBytes int, onStdout, onStderr io.Writer) (ExecResult, error) {
 	m.mu.Lock()
 	baseCtx := m.ctx
