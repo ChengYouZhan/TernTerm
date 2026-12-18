@@ -1,7 +1,7 @@
 # RFC：ternterm-cli 實測問題與 MCP Token 瘦身規格書
 
 > [MCP 使用教學](mcp-guide.zh-TW.md) | [前一份 RFC](mcp-improvements-rfc.zh-TW.md)
-> 狀態：**已實作**
+> 狀態：**已實作**（`exec --follow` 延後；第三輪審查修正見 §七）
 > 範圍：`internal/mcp/cli.go`（CLI 用戶端）、`internal/mcp/jobs.go`（exec job）、
 > `internal/mcp/format.go`（文字輸出）、`internal/mcp/mcp.go`（`toolDefinitions`）、
 > `internal/mcp/instructions.go`（`AgentInstructions`）。
@@ -101,7 +101,8 @@ CLI（`cli.go`）：
 - 迴圈呼叫 `exec_job read`（`fromLast: true`、`timeoutMs: 2000`），把新 stdout/stderr 直接寫到本機 stdout/stderr，直到 `done`。
 - 結束時的 exit code 與 `job wait` 相同（完成 = 遠端 exit code、`timed_out` = 124、`killed` = 137）。
 - Ctrl+C 只停止跟看，不 kill job（stderr 印出 `still running as <jobId>`）。
-- 延伸：`exec --follow <target> <cmd>` = 背景啟動 + `job follow`，讓長指令能邊跑邊看，取代「等到逾時才 detach」。（可第二階段做。）
+- 延伸：`exec --follow <target> <cmd>` = 背景啟動 + `job follow`，讓長指令能邊跑邊看，取代「等到逾時才 detach」。（**尚未實作**，延後到第二階段；目前可用 `exec -b` + `job follow` 達到相同效果。）
+- Ctrl+C 停止跟看時 exit **130**（已列入 exit code 表）。
 
 測試：`jobs_test.go` 斷言同步 exec 完成後不在 `list`、detached 的有在；`fromLast` 連續兩次 read 不重複；CLI `job follow` 以 fake server 回傳兩段輸出 + done，斷言輸出串接且 exit code 正確。
 
@@ -213,6 +214,8 @@ job7  done exit=0 2.1s local  Get-ChildItem
 
 ### C1 / C2 / C5. Windows local exec 改用暫存腳本檔
 
+> 第三輪審查後已改為「使用者腳本獨立成檔 + `-Command` 前導程式」，見 §七 D5。下面是第一版設計，保留作為紀錄。
+
 現行：`powershell -NoProfile -NonInteractive -Command "<編碼設定>; <使用者指令>"`。
 
 改為：
@@ -298,3 +301,40 @@ job7  done exit=0 2.1s local  Get-ChildItem
 9. A3c `job follow`（`exec --follow` 可延後）；C10 逾時提示
 10. B3/B4/B5 文字格式（`format_test.go` 更新期望值）
 11. B1/B2 schema 與 instructions 瘦身 + budget 測試；同步更新 `docs/mcp-guide*.md`、`docs/mcp-agent-instructions*.md` 與 README 中的 CLI 說明
+
+---
+
+## 七、第三輪：實作審查發現與修正
+
+實作完成後，審查 11 個 commit 的 diff，並用新編譯的 CLI 對新版 Ternterm 實測（Git Bash，只跑 local 唯讀指令）。以下問題都已修正，每項附回歸測試（`internal/mcp/rfc_followup_test.go`），測試在修正前失敗、修正後通過。
+
+| # | 問題 | 證據 | 修正 |
+|---|---|---|---|
+| D1 | `job follow` / `job wait` 在 job 結束後只印前 64KB | 20,000 行的 job，follow 只印 3,507 行就結束 | CLI 在 job 結束後依 `nextStdoutOffset < stdoutTotalBytes` 繼續讀到底；follow 第一次讀之後改用明確 offset，避免與其他讀者互相干擾；`job wait` 在還沒結束但已有更多輸出時提示 `run 'job read'` |
+| D2 | 緩衝區尾端是被保留的半個字元／控制碼時，`job read --wait` 立刻返回，`job follow` 空轉 | 程式碼：等待條件比較原始位元組總數，而 `readFrom` 會把殘缺尾巴留到下一次 | 新增 `execJob.waitDeliverable`：以 `readFrom` 實際能交付的內容判斷，沒有就繼續等 |
+| D3 | 尾端旗標的建議指令本身跑不起來 | 建議寫 `ternterm exec --timeout local ...`，少了 `5000`，照打會 `invalid value "local"` | 建議指令連同旗標的值一起移到 target 前（布林旗標不吃值），其餘 token 保留；已知旗標改由子命令的 `FlagSet` 取得，不再另外維護一份清單 |
+| D4 | Git Bash 路徑偵測漏掉單獨的 `/tmp` 與非預設路徑的 Git | `/tmp` 會被改寫成結尾沒有斜線的 `C:\Users\...\Temp`；Git 裝在其他位置時樣式比對不到 | 另外比對實際的 Git 根目錄（由 `EXEPATH` 推得）與 `os.TempDir()`，且只算完整路徑段；`checkMSYSPathMangling` 共用同一份樣式清單 |
+| D5 | Windows local 的語法錯誤顯示暫存檔路徑、行號多 6，且 `using namespace` 會失敗 | `exec local 'if ('` 回報第 7 行；`using namespace ...` 報「必須出現在所有陳述式之前」 | 使用者指令原封不動寫成私有暫存資料夾中的 `script.ps1`，外層用短的 `-Command` 前導程式呼叫（`& $s`），行號與使用者一致、`using`／`param` 可用、`exit N` 正確回傳 |
+| D6 | 暫存 `.ps1` 檔殘留在 `%TEMP%` | `TestJobListFiltersSyncExec` 留下還在跑的 detached job，每跑一次 `go test` 就殘留一個；GUI 在 job 執行中關閉也會殘留 | 執行完先刪除暫存資料夾再標記 job 完成；`Stop` 最多等 3 秒讓被 kill 的 job 收尾；`Start` 時清除超過 1 小時的 `ternterm-exec-*` |
+| D7 | 沒有換行的提示／進度條在 `job follow` 看不到 | 程式碼：local 與 SSH 的輸出只有整行才送出 | `utf8LineWriter` 在輸出暫停 200ms 後送出未完成的行，但只在內容是合法 UTF-8 時；Big5 或半個字元仍等換行，確保整行解碼 |
+| D8 | MCP 工具描述拿掉了 local 使用哪個 shell | Agent 只看得到工具描述與 instructions，兩邊都沒寫 | 依**伺服器執行時**的 `runtime.GOOS` 產生：Windows 為 `local = Windows PowerShell 5.1.`，其他平台為 `local = sh -c.`。MCP 伺服器一定跑在 local 所指的那台機器上，所以跨平台編譯也正確 |
+
+### Windows local 的結束碼規則（文件化）
+
+實測 `cmd /c exit 3; Write-Output after` 回傳 3：結束碼是 `$LASTEXITCODE`，也就是**最後一個原生程式**的結束碼（或 `exit N` 的值），不是最後一個陳述式的結果。前面有原生程式失敗時，即使後面的 cmdlet 成功，整體仍視為失敗；要覆蓋請在最後加 `exit 0`。這個行為比「失敗被吞掉」安全，因此保留並寫進 `docs/mcp-guide*.md` 與 `buildLocalCommand` 的註解。非終止錯誤（`Write-Error`）維持 PowerShell 語意（exit 0），其錯誤訊息仍會帶一行位置資訊，現在只顯示 `& $s`，不再顯示長暫存路徑。
+
+### 文件與整理
+
+- 長版 `docs/mcp-agent-instructions.md` 補上 `job follow`、`--from-start`、`--all`、`ls -l`、`--keep-crlf`、旗標位置、local 相對路徑與 exit code 表。
+- exit code 表（`printCLIUsage`、`docs/mcp-guide*.md`）加入 `130`：`job follow` 被 Ctrl+C 中斷，job 仍在跑。
+- 刪除誤產生的 `cmd/ternterm-cli/ternterm.exe`，`.gitignore` 排除 `cmd/` 下的 `*.exe`；`Makefile` 的 `build-cli` 改回 `-ldflags="$(LDFLAGS)" -o $(CLI_BIN)`（未 commit 的版本會出現 `flag provided but not defined: -s`）。
+
+### Token 實測（修正後）
+
+| 項目 | 原始 | 目標 | 實測 |
+|---|---:|---:|---:|
+| `tools/list`（11 工具，`sshfwd` 關閉） | 9,367 | ≤ 6,000 | 5,418 |
+| `tools/list`（全部模組開啟，budget 測試條件） | — | ≤ 6,000 | 5,965 |
+| `instructions`（含 CLI 路徑） | 3,141 | ≤ 1,600 | 937 |
+
+全部模組開啟時離上限只剩約 35 字元，之後新增工具描述需要一併精簡。

@@ -1,5 +1,7 @@
 # build output
 build/bin
+# stray "go build" output from inside a cmd/ folder
+cmd/**/*.exe
 frontend/dist
 frontend/package.json.md5
 

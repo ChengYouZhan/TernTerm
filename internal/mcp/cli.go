@@ -296,6 +296,7 @@ Exit codes:
   1       CLI or server connection/API error
   2       Usage or flag error
   124     Command timed out or still running in background
+  130     job follow interrupted with Ctrl+C (the job keeps running)
   137     Background job killed
 `)
 }

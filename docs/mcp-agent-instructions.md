@@ -104,10 +104,13 @@ exit $rc
 # Start in background and capture jobId
 $job = (ternterm-cli exec -b vmware "make all && make test").Trim()
 
-# Inspect incremental output mid-run (waits up to 2000ms for new bytes)
+# Stream live output until it finishes (returns remote exit code; Ctrl+C stops following, exit 130)
+ternterm-cli job follow $job
+
+# Or inspect only the new output since the last read (waits up to 2000ms for new bytes)
 ternterm-cli job read $job --wait 2000
 
-# Wait for completion (returns remote exit code)
+# Or wait for completion (returns remote exit code; exit 124 if still running)
 ternterm-cli job wait $job --timeout 120000
 
 # Or kill if stuck
@@ -151,11 +154,12 @@ Global flags:
 
 Commands:
   discover [all|sessions|profiles|devices]
-  exec [-b] [--timeout MS] [--cwd DIR] [-f FILE | --stdin] [--raw-ansi] [--kill-on-timeout] <target> [cmd... | -]
-  job list | read <id> [--stdout-offset N] [--wait MS] | wait <id> [--timeout MS] | kill <id>
+  exec [-b] [--timeout MS] [--cwd DIR] [-f FILE | --stdin] [--keep-crlf] [--raw-ansi] [--kill-on-timeout] <target> [cmd... | -]
+  job list [--all]
+  job read <id> [--from-start] [--wait MS] | wait <id> [--from-start] [--timeout MS] | follow <id> | kill <id>
   upload <target> <localPath> <remotePath>
   download [--overwrite] <target> <remotePath> <localDir>
-  ls <target> [path]
+  ls [-l] <target> [path]
   read <target> <path>
   write <target> <path> [--content TEXT]   (reads stdin if --content omitted)
   rm <target> <path>
@@ -163,6 +167,13 @@ Commands:
   close <target>
   send [--enter] [--hex] [--wait PATTERN] [--idle MS] [--timeout MS] <target> [text...]
   output [--lines N] [--since CURSOR] [--wait PATTERN] [--idle MS] [--timeout MS] <target>
+
+ternterm flags go before <target> for exec and send (use -- after <target> to pass flags literally).
+job read/wait/follow resume from the last delivered offset (--from-start reads from byte 0).
+Relative local paths resolve against the caller's current directory.
+
+Exit codes: 0..255 remote exit code, 1 CLI/server error, 2 usage error,
+124 timed out or still running, 130 job follow interrupted, 137 killed.
 ```
 
 ---

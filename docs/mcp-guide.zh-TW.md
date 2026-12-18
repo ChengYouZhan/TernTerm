@@ -83,7 +83,7 @@ Ternterm 提供 **8 個核心工具** 與 **3 個依模組啟用狀態動態顯�
 - **旗標位置**：`exec` 與 `send` 的 ternterm 旗標必須寫在 `<target>` 之前；需要原樣傳送同名旗標時請在 `<target>` 後加 `--`。
 - **多行腳本與換行**：使用 `-f <file>`、`--stdin` 或 `-` 傳入腳本；送往非 local 目標時會自動將 CRLF 轉成 LF（加 `--keep-crlf` 可保留）。在 Git Bash 下建議把整段遠端指令用單引號包成單一參數，或設 `MSYS_NO_PATHCONV=1`。
 - **local 路徑**：CLI 會依呼叫端目前目錄將 `local` 相對路徑（與 `exec local` 的 cwd）轉為絕對路徑；直接呼叫 MCP 時 `local` 檔案路徑必須為絕對路徑（`exec local` 未指定 `cwd` 時預設為家目錄）。
-- **背景工作**：`exec -b` 立即回傳 `jobId`；`job follow <id>` 可即時串流輸出（Ctrl+C 只停止跟看，不 kill 工作）；`job read`/`job wait` 預設從上次已交付位置續讀（加 `--from-start` 從頭讀；注意每個 job 共用一份已交付位置，多讀者同時讀會互相推進）；`job list` 預設不列同步短指令（`--all` 顯示全部）。
-- **CLI 結束碼**：`0..255` 遠端結束碼、`1` CLI／連線錯誤、`2` 用法／旗標錯誤、`124` 逾時或仍在執行、`137` 已被 kill；`--json` 模式也回傳相同結束碼。
+- **背景工作**：`exec -b` 立即回傳 `jobId`；`job follow <id>` 可即時串流輸出（沒有換行的提示或進度條在輸出暫停約 200ms 後也會顯示；工作結束時會把緩衝區剩下的輸出全部印完；Ctrl+C 只停止跟看，不 kill 工作）；`job read`/`job wait` 預設從上次已交付位置續讀（加 `--from-start` 從頭讀；注意每個 job 共用一份已交付位置，多讀者同時讀會互相推進）；`job list` 預設不列同步短指令（`--all` 顯示全部）。
+- **CLI 結束碼**：`0..255` 遠端結束碼、`1` CLI／連線錯誤、`2` 用法／旗標錯誤、`124` 逾時或仍在執行、`130` `job follow` 被 Ctrl+C 中斷（工作仍在跑）、`137` 已被 kill；`--json` 模式也回傳相同結束碼。
 - **隱藏進階 MCP 參數**（為節省 token 不列在 `tools/list`，伺服器仍完整支援）：`exec`（`maxBytes`、`rawAnsi`、`killOnTimeout`）、`exec_job`（`maxBytes`、`rawAnsi`）、`send_input`（`normalizeNewlines`）、`read_output`（`maxBytes`）。
-- **Windows local PowerShell**：透過 UTF-8 含 BOM 的暫存 `.ps1` 檔執行（`powershell -File`），不受 32 KB 命令列限制，原生程式結束碼透過 `$LASTEXITCODE` 正確回傳；非終止錯誤（`Write-Error`）維持 PowerShell 預設語意（exit 0），需要嚴格模式請在指令前加 `$ErrorActionPreference = 'Stop'`。
+- **Windows local PowerShell**：指令原封不動存成私有暫存資料夾中的 `script.ps1`（UTF-8 含 BOM），再由一段很短的 `-Command` 前導程式執行：不受 32 KB 命令列限制、錯誤位置就是你自己的行號、`using namespace`／`param` 可正常使用。結束碼規則：終止性錯誤只印訊息並 exit 1；否則為 `$LASTEXITCODE`，也就是**最後一個原生程式**的結束碼或 `exit N` 的值。前面有原生程式失敗時，即使後面的 cmdlet 成功，整體仍視為失敗；要覆蓋請在最後加 `exit 0`。非終止錯誤（`Write-Error`）維持 PowerShell 預設語意（exit 0），需要嚴格模式請在指令前加 `$ErrorActionPreference = 'Stop'`。
