@@ -297,3 +297,35 @@ func TestJobListFiltersSyncExec(t *testing.T) {
 		t.Fatalf("expected detached job in list, got: %q", listed)
 	}
 }
+
+func TestJobBufferBoundaryAlignment(t *testing.T) {
+	// 1. Multi-byte UTF-8 rune ("中" = 3 bytes) must not be split across maxBytes=4.
+	buf := newJobBuffer(1024)
+	_, _ = buf.Write([]byte("ab中文")) // 2 + 3 + 3 = 8 bytes
+	c1, next1, _, _, _ := buf.readFrom(0, 4, true)
+	if c1 != "ab" || next1 != 2 {
+		t.Fatalf("utf8 chunk1: got %q next=%d, want %q next=2", c1, next1, "ab")
+	}
+	c2, next2, _, _, _ := buf.readFrom(next1, 4, true)
+	if c2 != "中" || next2 != 5 {
+		t.Fatalf("utf8 chunk2: got %q next=%d, want %q next=5", c2, next2, "中")
+	}
+	c3, next3, _, _, _ := buf.readFrom(next2, 4, true)
+	if c3 != "文" || next3 != 8 {
+		t.Fatalf("utf8 chunk3: got %q next=%d, want %q next=8", c3, next3, "文")
+	}
+
+	// 2. Split ANSI escape sequence across two writes while running leaves no ESC residue.
+	ansiBuf := newJobBuffer(1024)
+	_, _ = ansiBuf.Write([]byte("hi\x1b[31"))
+	a1, anext1, _, _, _ := ansiBuf.readFrom(0, 64, false)
+	if a1 != "hi" || anext1 != 2 {
+		t.Fatalf("ansi chunk1: got %q next=%d, want %q next=2", a1, anext1, "hi")
+	}
+	_, _ = ansiBuf.Write([]byte("mred\x1b[0m"))
+	a2, _, _, _, _ := ansiBuf.readFrom(anext1, 64, true)
+	cleaned := stripANSIIfNeeded(a2, false)
+	if cleaned != "red" || strings.Contains(cleaned, "\x1b") {
+		t.Fatalf("ansi chunk2 cleaned: got %q, want %q", cleaned, "red")
+	}
+}

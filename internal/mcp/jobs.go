@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -72,10 +73,75 @@ func (b *jobBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// trimIncompleteTail backs off the end of avail so incremental reads never
+// split a multi-byte UTF-8 rune or an ANSI escape sequence across chunks.
+func trimIncompleteTail(avail []byte) []byte {
+	// 1. Back off an incomplete trailing UTF-8 rune (at most 3 trailing bytes).
+	for i := len(avail) - 1; i >= 0 && len(avail)-i <= 4; i-- {
+		if utf8.RuneStart(avail[i]) {
+			if !utf8.FullRune(avail[i:]) {
+				avail = avail[:i]
+			}
+			break
+		}
+	}
+	// 2. Back off an incomplete trailing ANSI escape sequence (look back <= 64 bytes).
+	limit := len(avail) - 64
+	if limit < 0 {
+		limit = 0
+	}
+	for esc := len(avail) - 1; esc >= limit; esc-- {
+		if avail[esc] != 0x1b {
+			continue
+		}
+		tail := avail[esc:]
+		if isIncompleteANSI(tail) {
+			avail = avail[:esc]
+		}
+		break
+	}
+	return avail
+}
+
+func isIncompleteANSI(seq []byte) bool {
+	if len(seq) == 0 || seq[0] != 0x1b {
+		return false
+	}
+	if len(seq) == 1 {
+		return true
+	}
+	switch seq[1] {
+	case '[': // CSI: ESC [ params... final(0x40..0x7E)
+		for i := 2; i < len(seq); i++ {
+			if seq[i] >= 0x40 && seq[i] <= 0x7e {
+				return false
+			}
+		}
+		return true
+	case ']': // OSC: ESC ] ... (BEL or ST)
+		for i := 2; i < len(seq); i++ {
+			if seq[i] == 0x07 {
+				return false
+			}
+			if seq[i] == 0x1b && i+1 < len(seq) && seq[i+1] == '\\' {
+				return false
+			}
+		}
+		return true
+	case '(', ')', '*', '+': // 3-byte charset designation
+		return len(seq) < 3
+	default:
+		return false
+	}
+}
+
 // readFrom returns up to maxBytes starting at offset, the next offset to pass
 // on a subsequent call, the total bytes written so far, whether any bytes
 // between offset and base were evicted, and a channel closed on the next write.
-func (b *jobBuffer) readFrom(offset int64, maxBytes int) (chunk string, nextOffset int64, total int64, dropped bool, waitCh <-chan struct{}) {
+// When done is false or more buffered bytes follow maxBytes, incomplete UTF-8
+// runes and ANSI escape sequences at the end of the chunk are held back for
+// the next read.
+func (b *jobBuffer) readFrom(offset int64, maxBytes int, done bool) (chunk string, nextOffset int64, total int64, dropped bool, waitCh <-chan struct{}) {
 	if offset < 0 {
 		offset = 0
 	}
@@ -96,9 +162,18 @@ func (b *jobBuffer) readFrom(offset int64, maxBytes int) (chunk string, nextOffs
 		return "", b.total, b.total, dropped, waitCh
 	}
 	rel := int(start - b.base)
-	avail := b.data[rel:]
-	if len(avail) > maxBytes {
-		avail = avail[:maxBytes]
+	rem := b.data[rel:]
+	capped := len(rem) > maxBytes
+	avail := rem
+	if capped {
+		avail = rem[:maxBytes]
+	}
+	if !done || capped {
+		trimmed := trimIncompleteTail(avail)
+		// Avoid stalling if a malformed sequence is longer than maxBytes.
+		if len(trimmed) > 0 || !capped || maxBytes < 64 {
+			avail = trimmed
+		}
 	}
 	nextOffset = start + int64(len(avail))
 	return string(avail), nextOffset, total, dropped, waitCh
@@ -212,9 +287,6 @@ func (j *execJob) summary() map[string]any {
 }
 
 func (j *execJob) snapshot(stdoutOffset, stderrOffset int64, maxBytes int) map[string]any {
-	outStr, nextOut, totalOut, outDropped, _ := j.stdout.readFrom(stdoutOffset, maxBytes)
-	errStr, nextErr, totalErr, errDropped, _ := j.stderr.readFrom(stderrOffset, maxBytes)
-
 	j.mu.Lock()
 	status := j.status
 	exitCode := j.exitCode
@@ -224,6 +296,10 @@ func (j *execJob) snapshot(stdoutOffset, stderrOffset int64, maxBytes int) map[s
 		dur = time.Since(j.startedAt).Milliseconds()
 	}
 	j.mu.Unlock()
+
+	done := status != "running"
+	outStr, nextOut, totalOut, outDropped, _ := j.stdout.readFrom(stdoutOffset, maxBytes, done)
+	errStr, nextErr, totalErr, errDropped, _ := j.stderr.readFrom(stderrOffset, maxBytes, done)
 
 	res := map[string]any{
 		"jobId":            j.id,
@@ -823,8 +899,8 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 			waitMs = 300000
 		}
 		if waitMs > 0 {
-			_, _, totalOut, _, outCh := job.stdout.readFrom(outOff, 1)
-			_, _, totalErr, _, errCh := job.stderr.readFrom(errOff, 1)
+			_, _, totalOut, _, outCh := job.stdout.readFrom(outOff, 1, false)
+			_, _, totalErr, _, errCh := job.stderr.readFrom(errOff, 1, false)
 			if totalOut <= outOff && totalErr <= errOff {
 				timer := time.NewTimer(time.Duration(waitMs) * time.Millisecond)
 				select {
