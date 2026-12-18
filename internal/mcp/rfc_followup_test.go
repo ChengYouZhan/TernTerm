@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -271,4 +272,61 @@ func TestStopRemovesTempScriptsOfRunningJobs(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(tmp, execTempPrefix+"*")); len(left) != 0 {
 		t.Fatalf("Stop left temp scripts behind: %v", left)
 	}
+}
+
+// lockedBuffer is a bytes.Buffer safe to read while another goroutine writes.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestUTF8LineWriterFlushesIdlePartialLine(t *testing.T) {
+	var dst lockedBuffer
+	w := newUTF8LineWriter(&dst)
+	waitFor := func(want string) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for dst.String() != want {
+			if time.Now().After(deadline) {
+				t.Fatalf("got %q, want %q", dst.String(), want)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+
+	// A prompt with no newline shows up once output pauses.
+	_, _ = w.Write([]byte("Continue? [y/N] "))
+	waitFor("Continue? [y/N] ")
+
+	// Half of a UTF-8 character is held back until the rest arrives.
+	zh := []byte("中")
+	_, _ = w.Write(zh[:2])
+	time.Sleep(3 * partialLineFlushDelay)
+	if got := dst.String(); got != "Continue? [y/N] " {
+		t.Fatalf("partial rune was flushed: %q", got)
+	}
+	_, _ = w.Write(append(zh[2:], '\n'))
+	waitFor("Continue? [y/N] 中\n")
+
+	// Big5 text (not valid UTF-8) waits for its newline and is decoded whole.
+	big5 := []byte{0xa4, 0xa4, 0xa4, 0xe5} // "中文" in Big5
+	_, _ = w.Write(big5)
+	time.Sleep(3 * partialLineFlushDelay)
+	if got := dst.String(); got != "Continue? [y/N] 中\n" {
+		t.Fatalf("Big5 partial line was flushed: %q", got)
+	}
+	_ = w.Flush()
+	waitFor("Continue? [y/N] 中\n中文")
 }
