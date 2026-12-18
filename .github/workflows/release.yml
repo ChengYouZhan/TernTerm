@@ -136,7 +136,7 @@ jobs:
             build/bin/Ternterm-macos.zip.sha256
           if-no-files-found: error
 
-  publish-draft:
+  publish:
     needs: [build-windows, build-linux, build-macos]
     runs-on: ubuntu-latest
     steps:
@@ -147,7 +147,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Create or update Draft Release
+      - name: Create or update the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -158,8 +158,18 @@ jobs:
           if [ -n "$PREV_TAG" ]; then
             START_ARGS=(--notes-start-tag "$PREV_TAG")
           fi
+          # With release notes committed at docs/releases/<tag>.md the release
+          # is published right away with them; otherwise it stays a draft with
+          # GitHub's generated notes for a person to edit.
+          NOTES="docs/releases/${TAG}.md"
           if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber --repo "${{ github.repository }}"
+          elif [ -f "$NOTES" ]; then
+            gh release create "$TAG" dist/* \
+              --repo "${{ github.repository }}" \
+              --title "Ternterm $TAG" \
+              --notes-file "$NOTES" \
+              --latest
           else
             gh release create "$TAG" dist/* \
               --repo "${{ github.repository }}" \
