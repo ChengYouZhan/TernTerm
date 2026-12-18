@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"ternterm/internal/device"
 )
 
 // newSyntheticJob builds a job whose output the test writes directly, so job
@@ -350,4 +352,21 @@ func TestExecDescriptionNamesHostShell(t *testing.T) {
 		}
 	}
 	t.Fatal("exec tool not found")
+}
+
+func TestDiscoverDeviceNameNotRepeated(t *testing.T) {
+	out := formatDiscoverResult(map[string]any{"devices": []device.Device{
+		{ID: "5001216AW00018", Kind: device.KindADB, Name: "5001216AW00018", State: "device"},
+		{ID: "R58M12345", Kind: device.KindADB, Name: "Pixel 7 (R58M12345)", State: "device"},
+		{ID: "COM3", Kind: device.KindSerial, State: "unauthorized"},
+	}})
+	for _, want := range []string{
+		"\n  5001216AW00018 adb\n",
+		"\n  R58M12345 adb Pixel 7 (R58M12345)\n",
+		"\n  COM3 serial state=unauthorized",
+	} {
+		if !strings.Contains(out+"\n", want) {
+			t.Fatalf("missing %q in:\n%s", want, out)
+		}
+	}
 }

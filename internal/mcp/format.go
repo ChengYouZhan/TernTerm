@@ -263,7 +263,12 @@ func formatDiscoverResult(res any) string {
 			b.WriteString("\n  (none)")
 		} else {
 			for _, d := range devices {
-				fmt.Fprintf(&b, "\n  %s %s %s", d.ID, d.Kind, d.Name)
+				fmt.Fprintf(&b, "\n  %s %s", d.ID, d.Kind)
+				// Devices without a model name use their ID as the name;
+				// printing it twice only costs tokens.
+				if d.Name != "" && d.Name != d.ID {
+					fmt.Fprintf(&b, " %s", d.Name)
+				}
 				if d.State != "" && d.State != "device" && d.State != "online" {
 					fmt.Fprintf(&b, " state=%s", d.State)
 				}
