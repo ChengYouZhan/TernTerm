@@ -530,6 +530,7 @@ func (m *Module) handleAPICall(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
+	w.Header().Set(serverVersionHeader, version.Current().Version)
 	var r apiCallRequest
 	if err := json.NewDecoder(req.Body).Decode(&r); err != nil {
 		w.Header().Set("Content-Type", "application/json")

@@ -36,6 +36,29 @@ type cliClient struct {
 	endpoint string
 	token    string
 	http     *http.Client
+
+	// warn receives a one-time warning when the running Ternterm reports a
+	// different version than this CLI (see checkServerVersion).
+	warn       io.Writer
+	versionHit bool
+}
+
+// serverVersionHeader carries the running Ternterm's version on /api/call
+// responses, so the CLI can tell when it is a stale copy.
+const serverVersionHeader = "X-Ternterm-Version"
+
+// checkServerVersion warns once when the server's version differs from the
+// CLI's own. Servers older than 1.5.0 send no header and are not checked.
+func (c *cliClient) checkServerVersion(server string) {
+	if c.versionHit || c.warn == nil || server == "" {
+		return
+	}
+	c.versionHit = true
+	own := version.Current().Version
+	if strings.TrimPrefix(server, "v") == strings.TrimPrefix(own, "v") {
+		return
+	}
+	fmt.Fprintf(c.warn, "warning: ternterm-cli %s does not match Ternterm %s; use the ternterm-cli next to the running ternterm executable\n", own, server)
 }
 
 func newCLIClient(configDir, urlOverride, tokenOverride string) (*cliClient, error) {
@@ -131,6 +154,7 @@ func (c *cliClient) callContext(ctx context.Context, tool string, args map[strin
 		return cliCallResult{}, fmt.Errorf("cannot reach Ternterm MCP server (%s): %w\nOpen Ternterm and enable the MCP Server module.", c.endpoint, err)
 	}
 	defer resp.Body.Close()
+	c.checkServerVersion(resp.Header.Get(serverVersionHeader))
 	respBytes, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return cliCallResult{}, err
@@ -213,6 +237,7 @@ func RunCLI(configDir string, args []string, stdin io.Reader, stdout, stderr io.
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
+	client.warn = stderr
 
 	switch sub {
 	case "exec":

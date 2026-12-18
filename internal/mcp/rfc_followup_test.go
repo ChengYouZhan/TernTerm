@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +16,7 @@ import (
 	"time"
 
 	"ternterm/internal/device"
+	"ternterm/internal/version"
 )
 
 // newSyntheticJob builds a job whose output the test writes directly, so job
@@ -368,5 +371,46 @@ func TestDiscoverDeviceNameNotRepeated(t *testing.T) {
 		if !strings.Contains(out+"\n", want) {
 			t.Fatalf("missing %q in:\n%s", want, out)
 		}
+	}
+}
+
+func TestCLIWarnsOnceOnServerVersionMismatch(t *testing.T) {
+	for _, tc := range []struct {
+		name, header string
+		wantWarn     bool
+	}{
+		{"mismatch", "0.0.1", true},
+		{"match", version.Current().Version, false},
+		{"old server without header", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.header != "" {
+					w.Header().Set(serverVersionHeader, tc.header)
+				}
+				_, _ = w.Write([]byte(`{"ok":true,"text":"x"}`))
+			}))
+			defer srv.Close()
+			var warn bytes.Buffer
+			c := &cliClient{endpoint: srv.URL, http: srv.Client(), warn: &warn}
+			for i := 0; i < 2; i++ {
+				if _, err := c.call("discover", nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			n := strings.Count(warn.String(), "does not match Ternterm")
+			if tc.wantWarn && n != 1 || !tc.wantWarn && n != 0 {
+				t.Fatalf("warnings = %d: %q", n, warn.String())
+			}
+		})
+	}
+}
+
+func TestAPICallReportsServerVersion(t *testing.T) {
+	m := &Module{}
+	rec := httptest.NewRecorder()
+	m.handleAPICall(rec, httptest.NewRequest(http.MethodPost, "/api/call", strings.NewReader(`not json`)))
+	if got := rec.Header().Get(serverVersionHeader); got != version.Current().Version {
+		t.Fatalf("%s = %q", serverVersionHeader, got)
 	}
 }
