@@ -330,3 +330,24 @@ func TestUTF8LineWriterFlushesIdlePartialLine(t *testing.T) {
 	_ = w.Flush()
 	waitFor("Continue? [y/N] 中\n中文")
 }
+
+func TestExecDescriptionNamesHostShell(t *testing.T) {
+	if got := localShellNote("windows"); !strings.Contains(got, "PowerShell 5.1") {
+		t.Fatalf("windows note = %q", got)
+	}
+	for _, goos := range []string{"linux", "darwin"} {
+		if got := localShellNote(goos); !strings.Contains(got, "sh -c") || strings.Contains(got, "PowerShell") {
+			t.Fatalf("%s note = %q", goos, got)
+		}
+	}
+	// The live schema uses the note for the OS the server is running on.
+	for _, tool := range (&Module{}).toolDefinitions() {
+		if tool["name"] == "exec" {
+			if desc := tool["description"].(string); !strings.Contains(desc, localShellNote(runtime.GOOS)) {
+				t.Fatalf("exec description lacks host shell note: %q", desc)
+			}
+			return
+		}
+	}
+	t.Fatal("exec tool not found")
+}

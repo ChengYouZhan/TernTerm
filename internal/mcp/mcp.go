@@ -2083,6 +2083,16 @@ func DefaultConfigDir() string {
 	return filepath.Join(base, "Ternterm")
 }
 
+// localShellNote tells agents which shell runs exec on "local". It is decided
+// when the server runs, not at build time: the MCP server always runs on the
+// machine whose shell "local" means, and one build may serve several OSes.
+func localShellNote(goos string) string {
+	if goos == "windows" {
+		return "local = Windows PowerShell 5.1."
+	}
+	return "local = sh -c."
+}
+
 func (m *Module) toolDefinitions() []map[string]any {
 	obj := func(props map[string]any, req ...string) map[string]any {
 		m := map[string]any{"type": "object", "properties": props}
@@ -2152,7 +2162,7 @@ func (m *Module) toolDefinitions() []map[string]any {
 		},
 		{
 			"name":        "exec",
-			"description": "Run a non-interactive command; returns stdout/stderr/exitCode. Auto-detaches to a job on timeout.",
+			"description": "Run a non-interactive command; returns stdout/stderr/exitCode. Auto-detaches to a job on timeout. " + localShellNote(runtime.GOOS),
 			"inputSchema": obj(map[string]any{
 				"target":     s(descTarget),
 				"command":    s(""),
