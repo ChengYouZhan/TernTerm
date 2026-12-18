@@ -1,7 +1,7 @@
 import {useEffect, useState} from 'react'
-import {ApplyUpdate, AppVersion, BackupExportPick, BackupImportPick, CheckForUpdate} from '../wailsjs/go/main/App'
+import {ApplyUpdate, AppVersion, BackupExportPick, BackupImportPick, CheckForUpdate, CLIPathStatus, DisableCLIPath, EnableCLIPath} from '../wailsjs/go/main/App'
 import {BrowserOpenURL, EventsOn} from '../wailsjs/runtime/runtime'
-import {module, plugin, updater, version} from '../wailsjs/go/models'
+import {clipath, module, plugin, updater, version} from '../wailsjs/go/models'
 import {fmtBytes} from './Transfers'
 import {PluginsPanel} from './plugins/PluginSettings'
 import {SysMonStyle} from './SysMonPanel'
@@ -64,6 +64,23 @@ export default function SettingsDialog({
     const [updateProg, setUpdateProg] = useState<UpdateProgress | null>(null)
     const [backupMsg, setBackupMsg] = useState('')
     const [backupErr, setBackupErr] = useState('')
+    const [cliPath, setCliPath] = useState<clipath.Status | null>(null)
+    const [cliBusy, setCliBusy] = useState(false)
+    const [cliErr, setCliErr] = useState('')
+
+    useEffect(() => { CLIPathStatus().then(setCliPath).catch(() => {}) }, [])
+
+    const toggleCLIPath = async (enable: boolean) => {
+        setCliBusy(true); setCliErr('')
+        try {
+            setCliPath(enable ? await EnableCLIPath() : await DisableCLIPath())
+        } catch (e) {
+            setCliErr(String(e))
+            CLIPathStatus().then(setCliPath).catch(() => {})
+        } finally {
+            setCliBusy(false)
+        }
+    }
 
     const exportBackup = async () => {
         setBackupMsg(''); setBackupErr('')
@@ -244,6 +261,35 @@ export default function SettingsDialog({
                                 </div>
                                 {backupMsg && <div className="hint ok">{backupMsg}</div>}
                                 {backupErr && <div className="settings-item-err">{backupErr}</div>}
+
+                                <h4 style={{marginTop: 8}}>{t('cliPath.title')}</h4>
+                                <div className="hint">{t('cliPath.hint', {dir: cliPath?.binDir ?? '…'})}</div>
+                                {cliPath && (cliPath.appDirOnPath ? (
+                                    <div className="hint ok">{t('cliPath.viaInstaller')}</div>
+                                ) : !cliPath.sourceFound && !cliPath.installed ? (
+                                    <div className="hint">{t('cliPath.noSource')}</div>
+                                ) : (
+                                    <>
+                                        <div className="about-actions">
+                                            {cliPath.installed ? (
+                                                <button className="settings-btn" disabled={cliBusy} onClick={() => toggleCLIPath(false)}>
+                                                    {t('cliPath.disable')}
+                                                </button>
+                                            ) : (
+                                                <button className="settings-btn" disabled={cliBusy} onClick={() => toggleCLIPath(true)}>
+                                                    {t('cliPath.enable')}
+                                                </button>
+                                            )}
+                                        </div>
+                                        {cliPath.installed && cliPath.onPath && (
+                                            <div className="hint ok">{t('cliPath.enabled')}</div>
+                                        )}
+                                        {cliPath.installed && !cliPath.onPath && cliPath.pathHint && (
+                                            <div className="hint">{t('cliPath.addManually')} <code>{cliPath.pathHint}</code></div>
+                                        )}
+                                    </>
+                                ))}
+                                {cliErr && <div className="settings-item-err">{cliErr}</div>}
                             </div>
                         )}
 

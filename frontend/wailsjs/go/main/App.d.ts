@@ -6,6 +6,7 @@ import {xfer} from '../models';
 import {version} from '../models';
 import {updater} from '../models';
 import {backup} from '../models';
+import {clipath} from '../models';
 import {serialconsole} from '../models';
 import {plugin} from '../models';
 import {history} from '../models';
@@ -63,6 +64,8 @@ export function BackupExportPick():Promise<string>;
 
 export function BackupImportPick(arg1:boolean):Promise<backup.Summary>;
 
+export function CLIPathStatus():Promise<clipath.Status>;
+
 export function CheckForUpdate():Promise<updater.CheckResult>;
 
 export function CheckSerialPort(arg1:string):Promise<serialconsole.PortStatus>;
@@ -71,7 +74,11 @@ export function ClearSSHDraft():Promise<void>;
 
 export function DeleteSSHProfile(arg1:string):Promise<void>;
 
+export function DisableCLIPath():Promise<clipath.Status>;
+
 export function DisablePlugin(arg1:string):Promise<void>;
+
+export function EnableCLIPath():Promise<clipath.Status>;
 
 export function EnablePlugin(arg1:string,arg2:Array<string>):Promise<plugin.Info>;
 

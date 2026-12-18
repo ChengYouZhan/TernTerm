@@ -11,6 +11,7 @@ import (
 
 	"ternterm/internal/adb"
 	"ternterm/internal/backup"
+	"ternterm/internal/clipath"
 	"ternterm/internal/config"
 	"ternterm/internal/device"
 	"ternterm/internal/events"
@@ -42,28 +43,29 @@ import (
 // App is the bridge the frontend calls (methods are exposed via Wails bindings
 // in frontend/wailsjs/go/main/App). Keep it thin: real logic lives in internal/.
 type App struct {
-	ctx     context.Context
-	emit    *events.Wails
-	store   *config.Store
-	modules *module.Manager
-	terms   *terminal.Manager
-	devices *device.Registry
-	local   *localshell.Module
-	serial  *serialconsole.Module
-	adb     *adb.Module
-	ssh     *sshterm.Module
-	sshfwd  *sshfwd.Module
-	sysmon  *sysmon.Module
-	sftp    *sftpfs.Module
-	secrets *secrets.Auto
-	plugins *plugin.Module
+	ctx        context.Context
+	emit       *events.Wails
+	store      *config.Store
+	modules    *module.Manager
+	terms      *terminal.Manager
+	devices    *device.Registry
+	local      *localshell.Module
+	serial     *serialconsole.Module
+	adb        *adb.Module
+	ssh        *sshterm.Module
+	sshfwd     *sshfwd.Module
+	sysmon     *sysmon.Module
+	sftp       *sftpfs.Module
+	secrets    *secrets.Auto
+	plugins    *plugin.Module
 	history    *history.Module
 	sessionlog *sessionlog.Module
 	scripts    *scripts.Module
 	mcp        *mcp.Module
 	backup     *backup.Service
 	updater    *updater.Updater
-	llm     *llm.Client
+	clipath    *clipath.Manager
+	llm        *llm.Client
 }
 
 func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
@@ -90,6 +92,7 @@ func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
 	a.sftp.SetOpener(osutil.OpenDefault)
 	a.llm = llm.New(store, a.secrets, emit)
 	a.updater = updater.New(emit)
+	a.clipath = clipath.New()
 	a.plugins = plugin.New(bundledPlugins, filepath.Join(store.Dir(), "plugins"), filepath.Join(store.Dir(), "plugin-data"), store)
 	a.plugins.OnStop(a.llm.CancelAll)
 	a.history = history.New(filepath.Join(store.Dir(), "history.json"), emit)
@@ -121,7 +124,11 @@ func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	a.emit.Bind(ctx)
 	a.modules.StartEnabled(ctx)
-	go updater.CleanupOldBinaries()
+	go func() {
+		updater.CleanupOldBinaries()
+		// Refresh the PATH copy of ternterm-cli after a move or an update.
+		_ = a.clipath.Sync()
+	}()
 }
 
 func (a *App) shutdown(context.Context) {
@@ -156,6 +163,14 @@ func (a *App) ApplyUpdate(res updater.CheckResult) error {
 	return nil
 }
 
+// --- ternterm-cli on PATH ---
+
+func (a *App) CLIPathStatus() clipath.Status { return a.clipath.Status() }
+
+func (a *App) EnableCLIPath() (clipath.Status, error) { return a.clipath.Enable() }
+
+func (a *App) DisableCLIPath() (clipath.Status, error) { return a.clipath.Disable() }
+
 // --- terminals ---
 
 func (a *App) OpenLocalShell(cols, rows int) (terminal.Info, error) {
@@ -164,13 +179,13 @@ func (a *App) OpenLocalShell(cols, rows int) (terminal.Info, error) {
 
 // --- local files (sessionID is "local:<termID>") ---
 
-func (a *App) LocalHome() (string, error)                      { return a.local.Home() }
-func (a *App) LocalHostname() (string, error)                  { return a.local.Hostname() }
+func (a *App) LocalHome() (string, error)                       { return a.local.Home() }
+func (a *App) LocalHostname() (string, error)                   { return a.local.Hostname() }
 func (a *App) LocalList(dir string) ([]localshell.Entry, error) { return a.local.List(dir) }
-func (a *App) LocalMkdir(p string) error                       { return a.local.Mkdir(p) }
-func (a *App) LocalRename(from, to string) error               { return a.local.Rename(from, to) }
-func (a *App) LocalRemove(p string) error                      { return a.local.Remove(p) }
-func (a *App) LocalOpenExternal(p string) error                { return a.local.OpenExternal(p) }
+func (a *App) LocalMkdir(p string) error                        { return a.local.Mkdir(p) }
+func (a *App) LocalRename(from, to string) error                { return a.local.Rename(from, to) }
+func (a *App) LocalRemove(p string) error                       { return a.local.Remove(p) }
+func (a *App) LocalOpenExternal(p string) error                 { return a.local.OpenExternal(p) }
 
 func (a *App) LocalReadText(p string) (textfile.TextFile, error) {
 	return a.local.ReadText(p)
@@ -275,12 +290,12 @@ func (a *App) SessionExportText(defaultName, content string) (string, error) {
 
 // --- scripts (programmatic automation) ---
 
-func (a *App) ScriptsDir() string                              { return a.scripts.Dir() }
-func (a *App) ScriptsList() ([]scripts.ScriptFile, error)      { return a.scripts.List() }
+func (a *App) ScriptsDir() string                                    { return a.scripts.Dir() }
+func (a *App) ScriptsList() ([]scripts.ScriptFile, error)            { return a.scripts.List() }
 func (a *App) ScriptsCreate(name string) (scripts.ScriptFile, error) { return a.scripts.Create(name) }
-func (a *App) ScriptsDelete(name string) error                 { return a.scripts.Delete(name) }
-func (a *App) ScriptsRuns() []scripts.RunStatus                { return a.scripts.Runs() }
-func (a *App) ScriptsClearFinished()                           { a.scripts.ClearFinished() }
+func (a *App) ScriptsDelete(name string) error                       { return a.scripts.Delete(name) }
+func (a *App) ScriptsRuns() []scripts.RunStatus                      { return a.scripts.Runs() }
+func (a *App) ScriptsClearFinished()                                 { a.scripts.ClearFinished() }
 func (a *App) ScriptsRun(sessionID, scriptName, mode string) (scripts.RunStatus, error) {
 	return a.scripts.Run(sessionID, scriptName, mode)
 }
@@ -294,12 +309,12 @@ func (a *App) ScriptsOpenFolder() error {
 
 // --- MCP server & Agent visibility ---
 
-func (a *App) MCPStatus() mcp.StatusSnapshot         { return a.mcp.Status() }
-func (a *App) MCPActivity() mcp.ActivitySnapshot     { return a.mcp.Activity() }
-func (a *App) MCPSetMode(mode string) error          { return a.mcp.SetMode(mode) }
-func (a *App) MCPSetPaused(paused bool)              { a.mcp.SetPaused(paused) }
-func (a *App) MCPClearActivity()                     { a.mcp.ClearActivity() }
-func (a *App) MCPRegenerateToken() (string, error)   { return a.mcp.RegenerateToken() }
+func (a *App) MCPStatus() mcp.StatusSnapshot            { return a.mcp.Status() }
+func (a *App) MCPActivity() mcp.ActivitySnapshot        { return a.mcp.Activity() }
+func (a *App) MCPSetMode(mode string) error             { return a.mcp.SetMode(mode) }
+func (a *App) MCPSetPaused(paused bool)                 { a.mcp.SetPaused(paused) }
+func (a *App) MCPClearActivity()                        { a.mcp.ClearActivity() }
+func (a *App) MCPRegenerateToken() (string, error)      { return a.mcp.RegenerateToken() }
 func (a *App) MCPSetSensitivePatterns(p []string) error { return a.mcp.SetSensitivePatterns(p) }
 func (a *App) MCPResolveApproval(id, decision, note string) error {
 	return a.mcp.ResolveApproval(id, decision, note)
@@ -423,7 +438,7 @@ func (a *App) ClearSSHDraft() error { return a.store.ClearSSHDraft() }
 func (a *App) SSHForwardAdd(sessionID string, rule config.ForwardRule) (sshfwd.TunnelStatus, error) {
 	return a.sshfwd.Add(sessionID, rule)
 }
-func (a *App) SSHForwardRemove(id string) error              { return a.sshfwd.Remove(id) }
+func (a *App) SSHForwardRemove(id string) error                      { return a.sshfwd.Remove(id) }
 func (a *App) SSHForwardList(sessionID string) []sshfwd.TunnelStatus { return a.sshfwd.List(sessionID) }
 
 // --- system monitor ---

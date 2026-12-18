@@ -78,6 +78,10 @@ export function BackupImportPick(arg1) {
   return window['go']['main']['App']['BackupImportPick'](arg1);
 }
 
+export function CLIPathStatus() {
+  return window['go']['main']['App']['CLIPathStatus']();
+}
+
 export function CheckForUpdate() {
   return window['go']['main']['App']['CheckForUpdate']();
 }
@@ -94,8 +98,16 @@ export function DeleteSSHProfile(arg1) {
   return window['go']['main']['App']['DeleteSSHProfile'](arg1);
 }
 
+export function DisableCLIPath() {
+  return window['go']['main']['App']['DisableCLIPath']();
+}
+
 export function DisablePlugin(arg1) {
   return window['go']['main']['App']['DisablePlugin'](arg1);
+}
+
+export function EnableCLIPath() {
+  return window['go']['main']['App']['EnableCLIPath']();
 }
 
 export function EnablePlugin(arg1, arg2) {

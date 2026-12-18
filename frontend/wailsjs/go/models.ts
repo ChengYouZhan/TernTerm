@@ -46,6 +46,35 @@ export namespace backup {
 
 }
 
+export namespace clipath {
+	
+	export class Status {
+	    binDir: string;
+	    sourceFound: boolean;
+	    installed: boolean;
+	    onPath: boolean;
+	    appDirOnPath: boolean;
+	    canEditPath: boolean;
+	    pathHint?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Status(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.binDir = source["binDir"];
+	        this.sourceFound = source["sourceFound"];
+	        this.installed = source["installed"];
+	        this.onPath = source["onPath"];
+	        this.appDirOnPath = source["appDirOnPath"];
+	        this.canEditPath = source["canEditPath"];
+	        this.pathHint = source["pathHint"];
+	    }
+	}
+
+}
+
 export namespace config {
 	
 	export class ForwardRule {
