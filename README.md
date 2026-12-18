@@ -61,10 +61,15 @@ kept). A failed connection still saves the session, so you only fix what was wro
 
 ## Download
 
-**[Download Ternterm 1.3.0 for Windows (x64)](https://github.com/ChengYouZhan/TernTerm/releases/download/v1.3.0/Ternterm-1.3.0-windows-amd64.zip)**
-· [All releases](https://github.com/ChengYouZhan/TernTerm/releases) · [What's new in 1.3.0](docs/releases/v1.3.0.md)
+**[Download the Windows installer (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)**
+· [Portable zip](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-portable.zip)
+· [Linux (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz)
+· [What's new](https://github.com/ChengYouZhan/TernTerm/releases/latest) · [All releases](https://github.com/ChengYouZhan/TernTerm/releases)
 
-Unzip and run `ternterm.exe` (Windows 10/11; needs the WebView2 runtime, which Windows 11 already has).
+These links always point to the latest release. The installer needs no admin rights, installs to
+`%LOCALAPPDATA%\Programs\Ternterm` and can put `ternterm-cli` on your PATH. With the zip, unzip
+anywhere and run `ternterm.exe`; **Settings → Command-line tool** puts `ternterm-cli` on PATH.
+Windows 10/11 needs the WebView2 runtime, which Windows 11 already has.
 The exe is not code-signed yet, so SmartScreen may warn on first launch: choose **More info → Run anyway**.
 Linux (x64) and untested macOS builds are on the releases page; you can also build from source (see below).
 
