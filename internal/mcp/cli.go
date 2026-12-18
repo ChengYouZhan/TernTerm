@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"ternterm/internal/version"
@@ -379,6 +380,7 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 	scriptFile := fs.String("f", "", "read command/script from local file")
 	scriptFileLong := fs.String("file", "", "read command/script from local file")
 	fromStdin := fs.Bool("stdin", false, "read command/script from stdin")
+	keepCRLF := fs.Bool("keep-crlf", false, "keep CRLF line endings for -f/--stdin scripts")
 	rawAnsi := fs.Bool("raw-ansi", false, "preserve raw ANSI escape sequences")
 	killOnTimeout := fs.Bool("kill-on-timeout", false, "kill command on timeout instead of detaching")
 	asJSON := fs.Bool("json", globalJSON, "output JSON")
@@ -424,6 +426,9 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 			return 1
 		}
 		command = string(b)
+		if !isLocalTarget(target) && !*keepCRLF {
+			command = strings.ReplaceAll(command, "\r\n", "\n")
+		}
 	case readStdin:
 		if *fromStdin && len(restCmd) > 0 && !(len(restCmd) == 1 && restCmd[0] == "-") {
 			fmt.Fprintln(stderr, "error: cannot pass both --stdin and inline command arguments")
@@ -435,12 +440,19 @@ func cliExec(c *cliClient, args []string, globalJSON bool, stdin io.Reader, stdo
 			return 1
 		}
 		command = string(b)
+		if !isLocalTarget(target) && !*keepCRLF {
+			command = strings.ReplaceAll(command, "\r\n", "\n")
+		}
 	default:
 		if len(restCmd) < 1 {
 			fmt.Fprintln(stderr, "usage: ternterm exec [-b] [--timeout MS] [-f FILE | --stdin] <target> [command... | -]")
 			return 2
 		}
-		command = strings.Join(restCmd, " ")
+		if err := checkMSYSCommandTokens(target, restCmd, stderr); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 2
+		}
+		command = joinCommandTokens(target, restCmd)
 	}
 	if strings.TrimSpace(command) == "" {
 		fmt.Fprintln(stderr, "error: command is empty")
@@ -674,6 +686,76 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 		fmt.Fprintf(stderr, "unknown job action %q (expected list, read, wait, or kill)\n", action)
 		return 2
 	}
+}
+
+func isLocalTarget(target string) bool {
+	return target == "local" || strings.HasPrefix(target, "local:")
+}
+
+// joinCommandTokens joins multiple CLI command tokens while preserving
+// quoting for any token that contains spaces or quotes. A single token is
+// returned verbatim so pre-quoted shell commands pass through unchanged.
+func joinCommandTokens(target string, tokens []string) string {
+	if len(tokens) == 1 {
+		return tokens[0]
+	}
+	winLocal := isLocalTarget(target) && runtime.GOOS == "windows"
+	quoted := make([]string, len(tokens))
+	for i, tok := range tokens {
+		if strings.ContainsAny(tok, " \t\r\n'\"") {
+			if winLocal {
+				quoted[i] = "'" + strings.ReplaceAll(tok, "'", "''") + "'"
+			} else {
+				quoted[i] = "'" + strings.ReplaceAll(tok, "'", `'\''`) + "'"
+			}
+		} else {
+			quoted[i] = tok
+		}
+	}
+	return strings.Join(quoted, " ")
+}
+
+func looksMSYSMangledPath(s string) bool {
+	norm := strings.ToLower(strings.ReplaceAll(s, "\\", "/"))
+	if strings.Contains(norm, "/program files/git/") ||
+		strings.Contains(norm, "/program files (x86)/git/") ||
+		strings.Contains(norm, "/git/usr/") ||
+		strings.Contains(norm, "/git/tmp/") ||
+		strings.Contains(norm, "/git/users/") ||
+		strings.Contains(norm, "/git/home/") ||
+		strings.Contains(norm, "/git/etc/") ||
+		strings.Contains(norm, "/git/var/") ||
+		strings.Contains(norm, "/msys64/") ||
+		strings.Contains(norm, "/msys32/") ||
+		strings.Contains(norm, "/mingw64/") ||
+		strings.Contains(norm, "/mingw32/") {
+		return true
+	}
+	// Detect "/tmp/..." rewritten to "C:\Users\...\AppData\Local\Temp\..."
+	if strings.Contains(norm, "/appdata/local/temp/") && len(norm) >= 3 && norm[1] == ':' {
+		return true
+	}
+	return false
+}
+
+// checkMSYSCommandTokens checks inline exec/send tokens when running under Git
+// Bash / MSYS2 (MSYSTEM set). Remote targets fail fast with exit 2; local
+// targets emit a warning to stderr since Windows paths may be intentional.
+func checkMSYSCommandTokens(target string, tokens []string, stderr io.Writer) error {
+	if os.Getenv("MSYSTEM") == "" {
+		return nil
+	}
+	for _, tok := range tokens {
+		if !looksMSYSMangledPath(tok) {
+			continue
+		}
+		if isLocalTarget(target) {
+			fmt.Fprintf(stderr, "warning: argument %q looks rewritten by Git Bash/MSYS2 path conversion; prefix with MSYS_NO_PATHCONV=1 or wrap the command in single quotes if unintended\n", tok)
+			return nil
+		}
+		return fmt.Errorf("argument %q looks rewritten by Git Bash/MSYS2 path conversion; prefix with MSYS_NO_PATHCONV=1 or wrap the entire command in single quotes", tok)
+	}
+	return nil
 }
 
 // checkMSYSPathMangling detects remote POSIX paths that Git Bash / MSYS2 on
@@ -1027,6 +1109,12 @@ func cliSend(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Wri
 	if errMsg != "" {
 		fmt.Fprintln(stderr, errMsg)
 		return 2
+	}
+	if !*isHex {
+		if err := checkMSYSCommandTokens(target, restText, stderr); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 2
+		}
 	}
 	params := map[string]any{"sessionId": target}
 	payload := strings.Join(restText, " ")

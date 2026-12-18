@@ -161,3 +161,53 @@ func TestWindowsLocalExecTempScript(t *testing.T) {
 		t.Fatalf("60KB script failed: code=%d out=%q err=%q", code, out, errOut)
 	}
 }
+
+func TestCLIQuotingMSYSAndCRLF(t *testing.T) {
+	var gotCmd string
+	srv, calls := newFakeAPIServer(t, func(tool string, args map[string]any) apiCallResponse {
+		gotCmd = strArg(args, "command")
+		return apiCallResponse{OK: true, Data: map[string]any{"exitCode": 0}}
+	})
+
+	run := func(stdin string, args ...string) (int, string, string) {
+		var outBuf, errBuf bytes.Buffer
+		full := append([]string{"--url", srv.URL, "--token", "t"}, args...)
+		code := RunCLI(t.TempDir(), full, strings.NewReader(stdin), &outBuf, &errBuf)
+		return code, outBuf.String(), errBuf.String()
+	}
+
+	// C6: multi-token command quotes args with spaces, preserves operators like |.
+	code, _, errOut := run("", "exec", "vmware", "ls", "my dir", "|", "grep", "x")
+	if code != 0 || errOut != "" || gotCmd != "ls 'my dir' | grep x" {
+		t.Fatalf("C6 quoting: code=%d cmd=%q err=%q", code, gotCmd, errOut)
+	}
+
+	// C7: MSYS mangling rejected for remote targets when MSYSTEM is set.
+	t.Setenv("MSYSTEM", "MINGW64")
+	before := calls.Load()
+	code, _, errOut = run("", "exec", "vmware", "rm", "-rf", "C:/Program Files/Git/tmp/x")
+	if code != 2 || calls.Load() != before || !strings.Contains(errOut, "MSYS_NO_PATHCONV=1") {
+		t.Fatalf("C7 remote MSYS: code=%d calls=%d err=%q", code, calls.Load()-before, errOut)
+	}
+	// C7: local target warns instead of failing.
+	code, _, errOut = run("", "exec", "local", "Write-Output", "C:/Program Files/Git/etc/hosts")
+	if code != 0 || !strings.Contains(errOut, "warning:") {
+		t.Fatalf("C7 local MSYS warning: code=%d err=%q", code, errOut)
+	}
+	t.Setenv("MSYSTEM", "")
+
+	// C8: --stdin normalizes CRLF -> LF for remote targets, unless --keep-crlf is set.
+	code, _, errOut = run("echo a\r\necho b\r\n", "exec", "--stdin", "vmware")
+	if code != 0 || errOut != "" || gotCmd != "echo a\necho b\n" {
+		t.Fatalf("C8 CRLF normalize: code=%d cmd=%q err=%q", code, gotCmd, errOut)
+	}
+	code, _, errOut = run("echo a\r\necho b\r\n", "exec", "--stdin", "--keep-crlf", "vmware")
+	if code != 0 || errOut != "" || gotCmd != "echo a\r\necho b\r\n" {
+		t.Fatalf("C8 --keep-crlf: code=%d cmd=%q err=%q", code, gotCmd, errOut)
+	}
+	// Local target preserves CRLF.
+	code, _, errOut = run("echo a\r\n", "exec", "--stdin", "local")
+	if code != 0 || gotCmd != "echo a\r\n" {
+		t.Fatalf("C8 local CRLF: code=%d cmd=%q", code, gotCmd)
+	}
+}
