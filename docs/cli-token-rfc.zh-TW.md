@@ -1,6 +1,6 @@
 # RFC：ternterm-cli 實測問題與 MCP Token 瘦身規格書
 
-> [MCP 使用教學](mcp-guide.zh-TW.md) | [前一份 RFC](mcp-improvements-rfc.zh-TW.md)
+> [MCP 使用教學](mcp-guide.zh-TW.md) | [前一份 RFC](mcp-improvements-rfc.zh-TW.md) | [改版前後差異對照](cli-mcp-before-after.zh-TW.md)
 > 狀態：**已實作**（`exec --follow` 延後；第三輪審查修正見 §七）
 > 範圍：`internal/mcp/cli.go`（CLI 用戶端）、`internal/mcp/jobs.go`（exec job）、
 > `internal/mcp/format.go`（文字輸出）、`internal/mcp/mcp.go`（`toolDefinitions`）、
