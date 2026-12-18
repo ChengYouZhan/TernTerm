@@ -79,7 +79,10 @@ Ternterm exposes **8 core tools** plus **3 module-gated advanced tools** (dynami
 
 ## 6. CLI Client (`ternterm-cli`) & Advanced Parameters
 
-For multi-step local+remote workflows (build → upload → remote exec → download), use the lightweight `ternterm-cli` console binary (`go build ./cmd/ternterm-cli`). It talks to the running Ternterm GUI's local MCP server (`/api/call`) with the same Bearer token and security policy.
+For multi-step local+remote workflows (build → upload → remote exec → download), use the lightweight `ternterm-cli` console binary. It ships next to `ternterm.exe` in every release (from source: `go build ./cmd/ternterm-cli`) and talks to the running Ternterm GUI's local MCP server (`/api/call`) with the same Bearer token and security policy.
+
+- **Getting it on PATH**: the Windows installer offers "Add ternterm-cli to PATH" (it adds the install folder). With the zip, use **Settings → Command-line tool**: Ternterm copies the CLI to a fixed folder (`%LOCALAPPDATA%\Ternterm\bin`, or `~/.local/bin` on Linux/macOS) and puts only that folder on PATH, so moving the unzipped folder later does not break the command. Every start refreshes the copy. Linux and macOS do not edit shell start-up files; the dialog shows the line to add if `~/.local/bin` is not on PATH.
+- **Updates**: the in-app updater replaces `ternterm.exe` and `ternterm-cli` together. When the CLI and the running Ternterm differ in version, the CLI prints one warning to stderr.
 
 - **Flags before `<target>`**: For `exec` and `send`, put ternterm flags before `<target>` (use `--` after `<target>` to pass literal flags).
 - **Scripts & line endings**: Use `-f <file>`, `--stdin`, or `-` for multi-line scripts. CRLF is normalized to LF for non-local targets (`--keep-crlf` disables this). In Git Bash, wrap remote commands in single quotes or set `MSYS_NO_PATHCONV=1`.

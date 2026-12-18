@@ -78,7 +78,10 @@ Ternterm 提供 **8 個核心工具** 與 **3 個依模組啟用狀態動態顯�
 
 ## 6. 命令列工具（`ternterm-cli`）與進階參數
 
-多步驟本機＋遠端流程（編譯 → 上傳 → 遠端執行 → 下載）建議使用輕量純 console 的 `ternterm-cli`（`go build ./cmd/ternterm-cli`）。它透過本機 `/api/call` 與執行中的 Ternterm GUI 通信，共用相同的 Bearer token 與安全模式。
+多步驟本機＋遠端流程（編譯 → 上傳 → 遠端執行 → 下載）建議使用輕量純 console 的 `ternterm-cli`。每個 release 都會把它放在 `ternterm.exe` 旁邊（從原始碼建置：`go build ./cmd/ternterm-cli`）。它透過本機 `/api/call` 與執行中的 Ternterm GUI 通信，共用相同的 Bearer token 與安全模式。
+
+- **加入 PATH**：Windows 安裝檔有「Add ternterm-cli to PATH」選項（加入安裝資料夾）。用 zip 的話，請在 **設定 → 命令列工具** 操作：Ternterm 會把 CLI 複製到固定的資料夾（`%LOCALAPPDATA%\Ternterm\bin`，Linux／macOS 是 `~/.local/bin`），PATH 只加入這個資料夾，所以之後移動解壓縮的資料夾也不會讓指令失效。每次啟動都會更新這份複本。Linux 和 macOS 不會修改 shell 設定檔；如果 `~/.local/bin` 不在 PATH 上，設定頁會顯示要加入的那一行。
+- **更新**：程式內的自動更新會同時替換 `ternterm.exe` 和 `ternterm-cli`。CLI 和執行中的 Ternterm 版本不同時，CLI 會在 stderr 印出一次警告。
 
 - **旗標位置**：`exec` 與 `send` 的 ternterm 旗標必須寫在 `<target>` 之前；需要原樣傳送同名旗標時請在 `<target>` 後加 `--`。
 - **多行腳本與換行**：使用 `-f <file>`、`--stdin` 或 `-` 傳入腳本；送往非 local 目標時會自動將 CRLF 轉成 LF（加 `--keep-crlf` 可保留）。在 Git Bash 下建議把整段遠端指令用單引號包成單一參數，或設 `MSYS_NO_PATHCONV=1`。
