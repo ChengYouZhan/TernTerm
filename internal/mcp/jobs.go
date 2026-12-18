@@ -201,13 +201,32 @@ type execJob struct {
 	cancel    context.CancelFunc
 	doneCh    chan struct{}
 
-	mu         sync.Mutex
-	kind       string // "background" | "sync" | "detached"
-	status     string // "running" | "done" | "failed" | "killed" | "timed_out"
-	exitCode   int
-	errMsg     string
-	finishedAt time.Time
-	killed     bool
+	mu              sync.Mutex
+	kind            string // "background" | "sync" | "detached"
+	status          string // "running" | "done" | "failed" | "killed" | "timed_out"
+	exitCode        int
+	errMsg          string
+	finishedAt      time.Time
+	killed          bool
+	deliveredStdout int64
+	deliveredStderr int64
+}
+
+func (j *execJob) deliveredOffsets() (int64, int64) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.deliveredStdout, j.deliveredStderr
+}
+
+func (j *execJob) advanceDelivered(nextOut, nextErr int64) {
+	j.mu.Lock()
+	if nextOut > j.deliveredStdout {
+		j.deliveredStdout = nextOut
+	}
+	if nextErr > j.deliveredStderr {
+		j.deliveredStderr = nextErr
+	}
+	j.mu.Unlock()
 }
 
 func (j *execJob) finish(exitCode int, timedOut bool, runErr error) {
@@ -667,6 +686,7 @@ func (m *Module) execSyncOrDetach(ctx context.Context, target, command, cwd stri
 		// Auto-detach: keep the job running in the background and return partial output + jobId.
 		job.setKind("detached")
 		snap := job.snapshot(0, 0, maxB)
+		job.advanceDelivered(int64Val(snap["nextStdoutOffset"]), int64Val(snap["nextStderrOffset"]))
 		snap["stdout"] = stripANSIIfNeeded(strVal(snap["stdout"]), rawAnsi)
 		snap["stderr"] = stripANSIIfNeeded(strVal(snap["stderr"]), rawAnsi)
 		snap["timedOut"] = true
@@ -887,6 +907,9 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 		}
 		outOff := int64(intArg(args, "stdoutOffset", 0))
 		errOff := int64(intArg(args, "stderrOffset", 0))
+		if boolArg(args, "fromLast", false) {
+			outOff, errOff = job.deliveredOffsets()
+		}
 		maxBytes := intArg(args, "maxBytes", 65536)
 		if maxBytes <= 0 {
 			maxBytes = 65536
@@ -917,6 +940,7 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 		}
 		rawAnsi := boolArg(args, "rawAnsi", false)
 		snap := job.snapshot(outOff, errOff, maxBytes)
+		job.advanceDelivered(int64Val(snap["nextStdoutOffset"]), int64Val(snap["nextStderrOffset"]))
 		snap["stdout"] = stripANSIIfNeeded(strVal(snap["stdout"]), rawAnsi)
 		snap["stderr"] = stripANSIIfNeeded(strVal(snap["stderr"]), rawAnsi)
 		return snap, nil
@@ -928,6 +952,9 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 		}
 		outOff := int64(intArg(args, "stdoutOffset", 0))
 		errOff := int64(intArg(args, "stderrOffset", 0))
+		if boolArg(args, "fromLast", false) {
+			outOff, errOff = job.deliveredOffsets()
+		}
 		maxBytes := intArg(args, "maxBytes", 65536)
 		if maxBytes <= 0 {
 			maxBytes = 65536
@@ -953,6 +980,7 @@ func (m *Module) execJobTool(ctx context.Context, args map[string]any) (any, err
 		timer.Stop()
 		rawAnsi := boolArg(args, "rawAnsi", false)
 		snap := job.snapshot(outOff, errOff, maxBytes)
+		job.advanceDelivered(int64Val(snap["nextStdoutOffset"]), int64Val(snap["nextStderrOffset"]))
 		snap["stdout"] = stripANSIIfNeeded(strVal(snap["stdout"]), rawAnsi)
 		snap["stderr"] = stripANSIIfNeeded(strVal(snap["stderr"]), rawAnsi)
 		return snap, nil

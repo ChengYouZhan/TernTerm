@@ -253,8 +253,8 @@ Commands:
       --kill-on-timeout is set. With -b, runs in background and prints jobId.
 
   job list [--all]
-  job read <jobId> [--stdout-offset N] [--stderr-offset N] [--wait MS] [--raw-ansi]
-  job wait <jobId> [--stdout-offset N] [--stderr-offset N] [--timeout MS] [--raw-ansi]
+  job read <jobId> [--from-start] [--stdout-offset N] [--stderr-offset N] [--wait MS] [--raw-ansi]
+  job wait <jobId> [--from-start] [--stdout-offset N] [--stderr-offset N] [--timeout MS] [--raw-ansi]
   job kill <jobId>
       Inspect, wait for, or kill background exec jobs.
 
@@ -586,6 +586,7 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 
 	case "read", "wait":
 		fs := newFlagSet("job "+action, stderr)
+		fromStart := fs.Bool("from-start", false, "read from byte 0 instead of resuming from last delivered offset")
 		outOff := fs.Int("stdout-offset", 0, "stdout byte offset")
 		errOff := fs.Int("stderr-offset", 0, "stderr byte offset")
 		maxBytes := fs.Int("max-bytes", 0, "max bytes per stream")
@@ -601,10 +602,23 @@ func cliJob(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writ
 			fmt.Fprintf(stderr, "usage: ternterm job %s <jobId> [flags]\n", action)
 			return 2
 		}
+		explicitOutOff := false
+		explicitErrOff := false
+		fs.Visit(func(f *flag.Flag) {
+			if f.Name == "stdout-offset" {
+				explicitOutOff = true
+			}
+			if f.Name == "stderr-offset" {
+				explicitErrOff = true
+			}
+		})
 		jobID := pos[0]
 		params := map[string]any{
 			"action": action,
 			"jobId":  jobID,
+		}
+		if !*fromStart && !explicitOutOff && !explicitErrOff {
+			params["fromLast"] = true
 		}
 		if *rawAnsi {
 			params["rawAnsi"] = true

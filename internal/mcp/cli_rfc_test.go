@@ -329,3 +329,49 @@ func TestJobBufferBoundaryAlignment(t *testing.T) {
 		t.Fatalf("ansi chunk2 cleaned: got %q, want %q", cleaned, "red")
 	}
 }
+
+func TestJobFromLastResume(t *testing.T) {
+	mod, _, url, token := startTestMCP(t)
+	baseURL := strings.TrimSuffix(url, "/mcp")
+
+	// Register a synthetic running job so we control writes deterministically.
+	job := &execJob{
+		id:        "job-resume",
+		target:    "local",
+		command:   "stream",
+		stdout:    newJobBuffer(1024),
+		stderr:    newJobBuffer(1024),
+		doneCh:    make(chan struct{}),
+		kind:      "background",
+		status:    "running",
+	}
+	mod.registerJob(job)
+	_, _ = job.stdout.Write([]byte("part1\n"))
+
+	run := func(args ...string) (int, string, string) {
+		var outBuf, errBuf bytes.Buffer
+		full := append([]string{"--url", baseURL, "--token", token}, args...)
+		code := RunCLI(t.TempDir(), full, strings.NewReader(""), &outBuf, &errBuf)
+		return code, outBuf.String(), errBuf.String()
+	}
+
+	// 1. First CLI job read sees part1.
+	code, out1, _ := run("job", "read", "job-resume")
+	if code != 0 || !strings.Contains(out1, "part1") {
+		t.Fatalf("first read: code=%d out=%q", code, out1)
+	}
+
+	// 2. Write part2 and finish job; CLI job wait resumes from last offset (no duplicate part1).
+	_, _ = job.stdout.Write([]byte("part2\n"))
+	job.finish(0, false, nil)
+	code, out2, _ := run("job", "wait", "job-resume")
+	if code != 0 || strings.Contains(out2, "part1") || strings.TrimSpace(out2) != "part2" {
+		t.Fatalf("resumed wait: code=%d out=%q (want only part2)", code, out2)
+	}
+
+	// 3. --from-start reads everything from byte 0 again.
+	code, outAll, _ := run("job", "wait", "--from-start", "job-resume")
+	if code != 0 || !strings.Contains(outAll, "part1") || !strings.Contains(outAll, "part2") {
+		t.Fatalf("--from-start wait: code=%d out=%q", code, outAll)
+	}
+}
