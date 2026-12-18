@@ -417,3 +417,16 @@ func TestCLIJobFollowAndTimeoutClampNotice(t *testing.T) {
 		t.Fatalf("timeout clamp: code=%d out=%q err=%q", code, out, errOut)
 	}
 }
+
+func TestToolDefinitionsAndInstructionsBudget(t *testing.T) {
+	mod, _, _, _ := startTestMCP(t)
+	rawTools := marshalJSONNoEscape(map[string]any{"tools": mod.toolDefinitions()}, false)
+	if len(rawTools) > 6000 {
+		t.Fatalf("tools/list JSON too large: %d chars (budget <= 6000)", len(rawTools))
+	}
+	inst := agentInstructions()
+	if len(inst) > 1600 {
+		t.Fatalf("instructions too large: %d chars (budget <= 1600)", len(inst))
+	}
+	t.Logf("MCP schema budget: tools/list=%d chars (<=6000), instructions=%d chars (<=1600)", len(rawTools), len(inst))
+}

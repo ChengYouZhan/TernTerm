@@ -75,3 +75,15 @@ Ternterm 提供 **8 個核心工具** 與 **3 個依模組啟用狀態動態顯�
   - `ssh_forward`（`action`：`list` | `add` | `remove`）— 於 `sshfwd` 模組啟用時提供。
   - `script`（`action`：`list` | `run` | `stop`）— 於 `scripts` 模組啟用時提供。
   - `sysmon_sample`（`sessionId`）— 於 `sysmon` 模組啟用時提供。
+
+## 6. 命令列工具（`ternterm-cli`）與進階參數
+
+多步驟本機＋遠端流程（編譯 → 上傳 → 遠端執行 → 下載）建議使用輕量純 console 的 `ternterm-cli`（`go build ./cmd/ternterm-cli`）。它透過本機 `/api/call` 與執行中的 Ternterm GUI 通信，共用相同的 Bearer token 與安全模式。
+
+- **旗標位置**：`exec` 與 `send` 的 ternterm 旗標必須寫在 `<target>` 之前；需要原樣傳送同名旗標時請在 `<target>` 後加 `--`。
+- **多行腳本與換行**：使用 `-f <file>`、`--stdin` 或 `-` 傳入腳本；送往非 local 目標時會自動將 CRLF 轉成 LF（加 `--keep-crlf` 可保留）。在 Git Bash 下建議把整段遠端指令用單引號包成單一參數，或設 `MSYS_NO_PATHCONV=1`。
+- **local 路徑**：CLI 會依呼叫端目前目錄將 `local` 相對路徑（與 `exec local` 的 cwd）轉為絕對路徑；直接呼叫 MCP 時 `local` 檔案路徑必須為絕對路徑（`exec local` 未指定 `cwd` 時預設為家目錄）。
+- **背景工作**：`exec -b` 立即回傳 `jobId`；`job follow <id>` 可即時串流輸出（Ctrl+C 只停止跟看，不 kill 工作）；`job read`/`job wait` 預設從上次已交付位置續讀（加 `--from-start` 從頭讀；注意每個 job 共用一份已交付位置，多讀者同時讀會互相推進）；`job list` 預設不列同步短指令（`--all` 顯示全部）。
+- **CLI 結束碼**：`0..255` 遠端結束碼、`1` CLI／連線錯誤、`2` 用法／旗標錯誤、`124` 逾時或仍在執行、`137` 已被 kill；`--json` 模式也回傳相同結束碼。
+- **隱藏進階 MCP 參數**（為節省 token 不列在 `tools/list`，伺服器仍完整支援）：`exec`（`maxBytes`、`rawAnsi`、`killOnTimeout`）、`exec_job`（`maxBytes`、`rawAnsi`）、`send_input`（`normalizeNewlines`）、`read_output`（`maxBytes`）。
+- **Windows local PowerShell**：透過 UTF-8 含 BOM 的暫存 `.ps1` 檔執行（`powershell -File`），不受 32 KB 命令列限制，原生程式結束碼透過 `$LASTEXITCODE` 正確回傳；非終止錯誤（`Write-Error`）維持 PowerShell 預設語意（exit 0），需要嚴格模式請在指令前加 `$ErrorActionPreference = 'Stop'`。

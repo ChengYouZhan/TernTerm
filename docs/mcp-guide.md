@@ -76,3 +76,15 @@ Ternterm exposes **8 core tools** plus **3 module-gated advanced tools** (dynami
   - `ssh_forward` (`action`: `list` | `add` | `remove`) — available when `sshfwd` module is enabled.
   - `script` (`action`: `list` | `run` | `stop`) — available when `scripts` module is enabled.
   - `sysmon_sample` (`sessionId`) — available when `sysmon` module is enabled.
+
+## 6. CLI Client (`ternterm-cli`) & Advanced Parameters
+
+For multi-step local+remote workflows (build → upload → remote exec → download), use the lightweight `ternterm-cli` console binary (`go build ./cmd/ternterm-cli`). It talks to the running Ternterm GUI's local MCP server (`/api/call`) with the same Bearer token and security policy.
+
+- **Flags before `<target>`**: For `exec` and `send`, put ternterm flags before `<target>` (use `--` after `<target>` to pass literal flags).
+- **Scripts & line endings**: Use `-f <file>`, `--stdin`, or `-` for multi-line scripts. CRLF is normalized to LF for non-local targets (`--keep-crlf` disables this). In Git Bash, wrap remote commands in single quotes or set `MSYS_NO_PATHCONV=1`.
+- **Local paths**: CLI resolves relative `local` paths (and `exec local` working directory) against the caller's current directory. Direct MCP calls require absolute paths for `local` (`exec local` defaults to the user's home directory).
+- **Background jobs**: `exec -b` returns a `jobId`; `job follow <id>` streams live output (Ctrl+C detaches without killing); `job read`/`job wait` resume from the last delivered offset by default (`--from-start` reads from byte 0; note the delivered offset is shared per job across readers); `job list` hides completed sync commands (`--all` shows all).
+- **CLI exit codes**: `0..255` remote command exit code, `1` CLI/server error, `2` usage/flag error, `124` timed out or still running, `137` killed. Same exit codes apply in `--json` mode.
+- **Hidden advanced MCP parameters** (omitted from `tools/list` to save tokens, still accepted by the server): `exec` (`maxBytes`, `rawAnsi`, `killOnTimeout`), `exec_job` (`maxBytes`, `rawAnsi`), `send_input` (`normalizeNewlines`), `read_output` (`maxBytes`).
+- **Windows local PowerShell**: Runs via a temporary UTF-8-BOM `.ps1` file (`powershell -File`). Native exit codes propagate via `$LASTEXITCODE`; terminating errors print cleanly. Non-terminating `Write-Error` keeps standard PowerShell semantics (exit 0) unless `$ErrorActionPreference = 'Stop'` is set.

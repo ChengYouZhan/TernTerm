@@ -2088,116 +2088,136 @@ func (m *Module) toolDefinitions() []map[string]any {
 		}
 		return m
 	}
-	s := func(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
-	e := func(desc string, vals ...string) map[string]any {
-		return map[string]any{"type": "string", "enum": vals, "description": desc}
+	s := func(desc string) map[string]any {
+		if desc == "" {
+			return map[string]any{"type": "string"}
+		}
+		return map[string]any{"type": "string", "description": desc}
 	}
-	i := func(desc string) map[string]any { return map[string]any{"type": "integer", "description": desc} }
-	b := func(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
+	e := func(desc string, vals ...string) map[string]any {
+		m := map[string]any{"type": "string", "enum": vals}
+		if desc != "" {
+			m["description"] = desc
+		}
+		return m
+	}
+	i := func(desc string) map[string]any {
+		if desc == "" {
+			return map[string]any{"type": "integer"}
+		}
+		return map[string]any{"type": "integer", "description": desc}
+	}
+	b := func(desc string) map[string]any {
+		if desc == "" {
+			return map[string]any{"type": "boolean"}
+		}
+		return map[string]any{"type": "boolean", "description": desc}
+	}
+
+	const (
+		descTarget  = "local | adb:<serial> | sessionId | SSH profile name/ID"
+		descSession = "sessionId | SSH profile name/ID"
+	)
 
 	tools := []map[string]any{
 		{
 			"name":        "discover",
-			"description": "Discover open terminal sessions (with state, cols/rows, cursor, idleMs, altScreen, currentLine, promptHint), saved SSH profiles (no passwords), and connected Serial/ADB devices.",
+			"description": "List open sessions, saved SSH profiles, and connected Serial/ADB devices.",
 			"inputSchema": obj(map[string]any{
-				"scope": e("What to return (default 'all')", "all", "sessions", "profiles", "devices"),
+				"scope": e("default all", "all", "sessions", "profiles", "devices"),
 			}),
 		},
 		{
 			"name":        "open_session",
-			"description": "Open a new local, SSH (prefer saved profileId/name in target), Serial Console, or ADB shell terminal tab.",
+			"description": "Open a local, SSH, Serial, or ADB terminal tab.",
 			"inputSchema": obj(map[string]any{
-				"kind":    e("Session type", "local", "ssh", "serial", "adb"),
-				"target":  s("SSH profileId/name, Serial port (e.g. COM3 or /dev/ttyUSB0), or ADB device serial"),
-				"baud":    i("Serial baud rate (default 115200)"),
-				"host":    s("SSH hostname/IP when not using a saved profile"),
-				"sshPort": i("SSH port (default 22)"),
-				"user":    s("SSH username"),
+				"kind":    e("", "local", "ssh", "serial", "adb"),
+				"target":  s("SSH profile, serial port, or ADB serial"),
+				"baud":    i("default 115200"),
+				"host":    s("SSH host (ad-hoc)"),
+				"sshPort": i("default 22"),
+				"user":    s("SSH user"),
 				"keyPath": s("SSH private key path"),
 			}, "kind"),
 		},
 		{
 			"name":        "close_session",
-			"description": "Close an open terminal session (by sessionId or saved SSH profile name).",
+			"description": "Close an open terminal session.",
 			"inputSchema": obj(map[string]any{
-				"sessionId": s("Terminal session ID or saved SSH profile name"),
+				"sessionId": s(descSession),
 			}, "sessionId"),
 		},
 		{
 			"name":        "exec",
-			"description": "Execute a non-interactive command (no PTY) on 'local' (PowerShell 5.1 on Windows, sh elsewhere), 'adb:<serial>', an open SSH '<sessionId>', or a saved SSH profile name/ID (auto-connects if not open). If a sync command exceeds timeoutMs, it automatically detaches into a background job (returning partial output and jobId) unless killOnTimeout is true. Set background: true to return immediately with a jobId. ANSI codes are stripped by default and long outputs keep head+tail.",
+			"description": "Run a non-interactive command; returns stdout/stderr/exitCode. Auto-detaches to a job on timeout.",
 			"inputSchema": obj(map[string]any{
-				"target":        s("Execution target: 'local', 'adb:<serial>', open SSH '<sessionId>', or saved SSH profile name/ID"),
-				"command":       s("Shell command to run"),
-				"cwd":           s("Optional working directory (local only)"),
-				"background":    b("Run in background and return immediately with a jobId (default false; no 5-minute timeout cap)"),
-				"timeoutMs":     i("Timeout in ms (sync: default 30000, max 300000, auto-detaches into background job on expiry; background: optional, 0 = no timeout)"),
-				"maxBytes":      i("Max stdout/stderr bytes each (default 65536 sync with head+tail truncation, 1048576 background)"),
-				"rawAnsi":       b("Preserve raw ANSI escape sequences instead of stripping them (default false)"),
-				"killOnTimeout": b("Kill sync command on timeoutMs instead of auto-detaching to background (default false)"),
+				"target":     s(descTarget),
+				"command":    s(""),
+				"cwd":        s("local only; default home"),
+				"background": b("return jobId immediately"),
+				"timeoutMs":  i("sync default 30000, max 300000; bg 0=none"),
 			}, "target", "command"),
 		},
 		{
 			"name":        "exec_job",
-			"description": "Inspect, wait for, list, or kill background jobs started with exec(background: true) or auto-detached on sync timeout. Supports incremental byte-offset output reads while the command is still running.",
+			"description": "List/read/wait/kill exec jobs; supports byte offsets or fromLast.",
 			"inputSchema": obj(map[string]any{
-				"action":       e("Job action", "list", "read", "wait", "kill"),
-				"jobId":        s("Background job ID (required for read, wait, kill)"),
-				"stdoutOffset": i("Byte offset to read new stdout from (default 0)"),
-				"stderrOffset": i("Byte offset to read new stderr from (default 0)"),
-				"maxBytes":     i("Max bytes per stream to return (default 65536)"),
-				"timeoutMs":    i("For read: optional wait up to N ms for new output (default 0). For wait: max time to wait for completion (default 30000, max 300000)"),
-				"rawAnsi":      b("Preserve raw ANSI escape sequences instead of stripping them (default false)"),
+				"action":       e("", "list", "read", "wait", "kill"),
+				"jobId":        s("for read/wait/kill"),
+				"all":          b("list: include sync jobs"),
+				"fromLast":     b("read/wait: resume from last delivered offset"),
+				"stdoutOffset": i("default 0"),
+				"stderrOffset": i("default 0"),
+				"timeoutMs":    i("read default 0; wait default 30000, max 300000"),
 			}, "action"),
 		},
 		{
 			"name":        "send_input",
-			"description": "Send text (set enter: true to press Enter after it and run the command; multi-line is chunked and paced; returns pre-write cursor and optionally waits for waitPattern or idleMs) or raw hex bytes (e.g. 'AA 55 01') to an open terminal session or saved SSH profile (auto-connects if not open).",
+			"description": "Type text (enter:true submits) or hex bytes to a terminal; optionally wait.",
 			"inputSchema": obj(map[string]any{
-				"sessionId":         s("Terminal session ID or saved SSH profile name/ID"),
-				"text":              s("Text to type (mutually exclusive with hex)"),
-				"enter":             b("Press Enter after the text, or on its own without text (default false)"),
-				"hex":               s("Raw hex bytes to send (mutually exclusive with text)"),
-				"normalizeNewlines": b("Convert CRLF/LF to CR for text (default true)"),
-				"waitPattern":       s("Optional pattern to wait for after sending text (race-free from pre-write cursor; prefer regex: true with line anchors like ^MARKER$)"),
-				"idleMs":            i("Optional wait until output arrives and stays idle for N ms (useful for Serial/interactive consoles without a fixed prompt)"),
-				"regex":             b("Treat waitPattern as regex (default true)"),
-				"timeoutMs":         i("Wait timeout in ms (default 10000)"),
+				"sessionId":   s(descSession),
+				"text":        s(""),
+				"enter":       b("press Enter"),
+				"hex":         s("raw hex bytes"),
+				"waitPattern": s("regex by default"),
+				"idleMs":      i("wait until output idle for N ms"),
+				"regex":       b("default true"),
+				"timeoutMs":   i("default 10000"),
 			}, "sessionId"),
 		},
 		{
 			"name":        "read_output",
-			"description": "Read cleaned output lines from a terminal session (or saved SSH profile), wait until output matches waitPattern, or wait until output settles via idleMs (pass sinceCursor from send_input for race-free incremental reads/waits).",
+			"description": "Read terminal lines or wait for waitPattern/idleMs.",
 			"inputSchema": obj(map[string]any{
-				"sessionId":   s("Terminal session ID or saved SSH profile name/ID"),
-				"sinceCursor": i("Optional cursor offset to read/scan only new output after"),
-				"waitPattern": s("Optional substring or regex pattern to wait for (prefer regex: true with line anchors like ^MARKER$)"),
-				"idleMs":      i("Optional wait until output arrives and stays idle for N ms (useful for Serial/interactive consoles without a fixed prompt)"),
-				"regex":       b("Treat waitPattern as regex (default true)"),
-				"timeoutMs":   i("Wait timeout in ms (default 10000)"),
-				"lines":       i("Max number of lines when reading without waitPattern (default 50, max 500)"),
-				"maxBytes":    i("Max bytes to return when reading without waitPattern (default 32768)"),
+				"sessionId":   s(descSession),
+				"sinceCursor": i("cursor from send_input"),
+				"waitPattern": s("regex by default"),
+				"idleMs":      i("wait until output idle for N ms"),
+				"regex":       b("default true"),
+				"timeoutMs":   i("default 10000"),
+				"lines":       i("default 50, max 500"),
 			}, "sessionId"),
 		},
 		{
 			"name":        "fs_op",
-			"description": "List a directory or read/write/remove a text file or directory on local ('local'), SFTP ('<sessionId>' or saved SSH profile name/ID, auto-connects if not open), or ADB ('adb:<serial>').",
+			"description": "List dir or read/write/remove text file.",
 			"inputSchema": obj(map[string]any{
-				"fsId":    s("Filesystem ID ('local', '<sessionId>', saved SSH profile name/ID, or 'adb:<serial>')"),
-				"action":  e("Filesystem operation", "list", "read", "write", "remove"),
-				"path":    s("Directory or file path"),
-				"content": s("File contents (required for action='write')"),
+				"fsId":    s(descTarget),
+				"action":  e("", "list", "read", "write", "remove"),
+				"path":    s("local paths must be absolute"),
+				"content": s("for write"),
+				"long":    b("list: include permissions"),
 			}, "fsId", "action", "path"),
 		},
 		{
 			"name":        "fs_transfer",
-			"description": "Stream-upload or download a file, binary, or folder with live progress in Ternterm's transfer queue.",
+			"description": "Upload or download a file, binary, or folder.",
 			"inputSchema": obj(map[string]any{
-				"fsId":       s("Filesystem ID ('local', '<sessionId>', saved SSH profile name/ID, or 'adb:<serial>')"),
-				"direction":  e("Transfer direction", "upload", "download"),
-				"localPath":  s("Local source file/folder (upload) or local destination directory (download)"),
-				"remotePath": s("Remote destination path (upload) or remote source file/folder (download)"),
-				"overwrite":  b("Overwrite existing local file/folder on download instead of auto-renaming to 'name (1)' (default false)"),
+				"fsId":       s(descTarget),
+				"direction":  e("", "upload", "download"),
+				"localPath":  s("absolute local path (file/dir for upload, dir for download)"),
+				"remotePath": s(""),
+				"overwrite":  b("download: replace existing"),
 			}, "fsId", "direction", "localPath", "remotePath"),
 		},
 	}
@@ -2207,15 +2227,15 @@ func (m *Module) toolDefinitions() []map[string]any {
 			"name":        "ssh_forward",
 			"description": "List, add (-L/-R/-D), or remove SSH port forwards.",
 			"inputSchema": obj(map[string]any{
-				"action":     e("Port forward action", "list", "add", "remove"),
-				"sessionId":  s("SSH session ID or saved SSH profile name/ID (optional filter for list, required for add; auto-connects on add)"),
-				"id":         s("Tunnel ID (required for remove)"),
-				"name":       s("Tunnel label (for add)"),
-				"kind":       e("Forward kind (for add)", "local", "remote", "dynamic"),
-				"bindHost":   s("Bind host (for add)"),
-				"bindPort":   i("Bind port (for add)"),
-				"targetHost": s("Target host (for add)"),
-				"targetPort": i("Target port (for add)"),
+				"action":     e("", "list", "add", "remove"),
+				"sessionId":  s(descSession),
+				"id":         s("for remove"),
+				"name":       s(""),
+				"kind":       e("for add", "local", "remote", "dynamic"),
+				"bindHost":   s(""),
+				"bindPort":   i(""),
+				"targetHost": s(""),
+				"targetPort": i(""),
 			}, "action"),
 		})
 	}
@@ -2223,13 +2243,13 @@ func (m *Module) toolDefinitions() []map[string]any {
 	if m.moduleOn("scripts") {
 		tools = append(tools, map[string]any{
 			"name":        "script",
-			"description": "List, run, or stop Ternterm user automation scripts.",
+			"description": "List, run, or stop Ternterm automation scripts.",
 			"inputSchema": obj(map[string]any{
-				"action":    e("Script action", "list", "run", "stop"),
-				"sessionId": s("Terminal session ID or saved SSH profile name/ID (for run; auto-connects if not open)"),
-				"script":    s("Script filename (for run)"),
-				"mode":      s("Execution mode: rpc or stdio (for run)"),
-				"runId":     s("Script run ID (for stop)"),
+				"action":    e("", "list", "run", "stop"),
+				"sessionId": s(descSession),
+				"script":    s("filename"),
+				"mode":      s("rpc | stdio"),
+				"runId":     s("for stop"),
 			}, "action"),
 		})
 	}
@@ -2237,9 +2257,9 @@ func (m *Module) toolDefinitions() []map[string]any {
 	if m.moduleOn("sysmon") {
 		tools = append(tools, map[string]any{
 			"name":        "sysmon_sample",
-			"description": "Sample CPU, memory, disk, and temperature metrics ('local', an SSH sessionId, or a saved SSH profile name/ID; auto-connects if not open).",
+			"description": "Sample CPU, memory, disk, and temperature metrics.",
 			"inputSchema": obj(map[string]any{
-				"sessionId": s("'local', SSH session ID, or saved SSH profile name/ID"),
+				"sessionId": s("local | " + descSession),
 			}, "sessionId"),
 		})
 	}

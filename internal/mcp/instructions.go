@@ -11,22 +11,15 @@ import (
 // AgentInstructions is returned in MCP initialize.result.instructions and via
 // the ternterm://instructions resource so external Agents know how to operate
 // Ternterm safely and effectively.
-const AgentInstructions = "# Ternterm MCP Server — Agent Operating Guide\n\n" +
-	"Ternterm manages Local Shells, SSH/SFTP hosts, Serial Console devices, and ADB Android devices. Every session and command is visible live in the user's Ternterm GUI.\n\n" +
-	"## Workflow\n" +
-	"1. **Discover first**: Call `discover` (scope: all, sessions, profiles, or devices) to inspect connected Serial/ADB devices, saved SSH profiles (never ask for plain-text passwords), and open sessions (including altScreen, currentLine, and promptHint). Reuse existing sessions when appropriate.\n" +
-	"2. **Target by profile name or session ID**: Any tool accepting an SSH target / sessionId / fsId (`exec`, `fs_op`, `fs_transfer`, `send_input`, `read_output`, `close_session`, `ssh_forward`, `script`, `sysmon_sample`) accepts a saved SSH profile name or ID (e.g. \"vmware\", \"MAC\") directly and auto-connects if not open (reusing an existing session when already open). Use `open_session` and `close_session` when you need explicit session control.\n" +
-	"3. **Run & inspect**:\n" +
-	"   - For multi-line scripts, heredocs, or exact exit codes (no PTY interference), prefer `exec` (target: local, adb:<serial>, SSH <sessionId>, or saved SSH profile name). If a sync command exceeds timeoutMs, it automatically detaches into a background job (returning partial output and jobId) instead of killing it; or pass background: true up front and use `exec_job` (read, wait, list, kill) to inspect incremental output mid-run. ANSI escape codes are stripped by default and long outputs keep head+tail.\n" +
-	"   - For interactive PTY sessions (including Serial), use `send_input` with text and enter: true to run a command (supports optional waitPattern or idleMs for one-call send+wait) or hex for raw binary bytes. Pass the returned cursor as sinceCursor to `read_output` (which reads lines, waits on waitPattern, or waits until output settles via idleMs).\n" +
-	"   - On echoing PTYs, when using waitPattern, prefer regex: true with line anchors (e.g. ^MARKER$) to avoid matching the echoed command itself.\n" +
-	"4. **Files & advanced tools** (advanced tools appear when their Ternterm module is enabled):\n" +
-	"   - Files (fsId: local, <sessionId>, saved SSH profile name/ID, or adb:<serial>): `fs_op` (list, read, write, remove) and `fs_transfer` (upload or download files, binaries, or folders with live progress; prefer `fs_transfer` over inlining large files into `fs_op`).\n" +
-	"   - Metrics, forwarding & scripts: `sysmon_sample`, `ssh_forward` (list, add, remove), `script` (list, run, stop).\n" +
-	"5. **Prefer local `ternterm-cli` when available**: Check whether `ternterm-cli` exists on the local PATH (or at the Local CLI Path reported below). If it exists, use `ternterm-cli` directly (e.g. `ternterm-cli exec vmware \"...\"`, `-f run.sh` / `--stdin`, upload/download, job, ls/read/write/rm, discover) instead of calling MCP tools one by one—especially for multi-step local+remote workflows.\n\n" +
-	"## Safety & User Feedback\n" +
-	"- If a tool returns \"User declined this action and provided alternative instructions: ...\", stop and follow them instead of retrying.\n" +
-	"- If a tool reports paused or denied, stop and inform the user.\n"
+const AgentInstructions = "# Ternterm MCP Server\n" +
+	"Sessions and commands show live in the user's Ternterm GUI.\n" +
+	"- Prefer `ternterm-cli` when on PATH (or Local CLI Path below) for multi-step workflows: exec, -f/--stdin, upload/download, job follow, ls/read/write/rm. Put CLI flags before <target>.\n" +
+	"- Targets: local | adb:<serial> | sessionId | saved SSH profile name/ID (auto-connects, reuses open session). Never ask for passwords.\n" +
+	"- Start with `discover`.\n" +
+	"- `exec`: scripts and exit codes. Sync timeout auto-detaches to a job; use `exec_job` (read/wait/list/kill, fromLast or offsets) or background:true.\n" +
+	"- PTY/Serial: `send_input` (enter:true, waitPattern/idleMs) then `read_output` (sinceCursor). Anchor patterns: ^MARKER$.\n" +
+	"- Files: `fs_op` for small text; `fs_transfer` for binaries/folders. Local paths must be absolute.\n" +
+	"- \"User declined ... instructions: X\" -> stop, do X. Paused/denied -> stop, tell the user.\n"
 
 // detectCLIPath locates the ternterm-cli console binary next to the running
 // executable or on PATH so Agents can invoke it directly without guessing.
