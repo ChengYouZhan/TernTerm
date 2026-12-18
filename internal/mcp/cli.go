@@ -270,7 +270,7 @@ Commands:
       Transfer files or folders with live progress in Ternterm. Use --overwrite
       on download to replace an existing file/folder instead of auto-renaming.
 
-  ls <target> [path]
+  ls [-l] <target> [path]
   read <target> <path>
   write <target> <path> [--content TEXT]   (reads stdin if --content omitted)
   rm <target> <path>
@@ -980,13 +980,14 @@ func cliTransfer(c *cliClient, direction string, args []string, globalJSON bool,
 
 func cliLS(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Writer) int {
 	fs := newFlagSet("ls", stderr)
+	long := fs.Bool("l", false, "long format (include permissions)")
 	asJSON := fs.Bool("json", globalJSON, "output JSON")
 	pos, err := parseFlagsInterspersed(fs, args)
 	if err != nil {
 		return 2
 	}
 	if len(pos) < 1 {
-		fmt.Fprintln(stderr, "usage: ternterm ls <target> [path]")
+		fmt.Fprintln(stderr, "usage: ternterm ls [-l] <target> [path]")
 		return 2
 	}
 	p := "."
@@ -998,7 +999,11 @@ func cliLS(c *cliClient, args []string, globalJSON bool, stdout, stderr io.Write
 		return 2
 	}
 	p = absLocalPath(pos[0], p, true)
-	res, err := c.call("fs_op", map[string]any{"fsId": pos[0], "action": "list", "path": p})
+	params := map[string]any{"fsId": pos[0], "action": "list", "path": p}
+	if *long {
+		params["long"] = true
+	}
+	res, err := c.call("fs_op", params)
 	if err != nil {
 		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1

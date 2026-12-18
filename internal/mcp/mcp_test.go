@@ -512,8 +512,8 @@ func TestListSessionsEnhanced(t *testing.T) {
 		t.Fatalf("discover(sessions) failed: %+v", resp.Result)
 	}
 	text := resp.Result.(map[string]any)["content"].([]any)[0].(map[string]any)["text"].(string)
-	if !strings.Contains(text, info.ID) || !strings.Contains(text, "state=connected") || !strings.Contains(text, "size=100x30") {
-		t.Fatalf("unexpected session state/dims: %q", text)
+	if !strings.Contains(text, info.ID) || !strings.Contains(text, "connected") {
+		t.Fatalf("unexpected session state: %q", text)
 	}
 	if !strings.Contains(text, "cd project/elec_fish_bowl/") {
 		t.Fatalf("expected currentLine to show half-typed command, got %q", text)

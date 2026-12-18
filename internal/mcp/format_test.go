@@ -9,6 +9,10 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"ternterm/internal/config"
+	"ternterm/internal/device"
+	"ternterm/internal/sftpfs"
 )
 
 func TestPlainTextOutputPreservesNewlinesAndAngleBrackets(t *testing.T) {
@@ -60,6 +64,59 @@ func TestPlainTextOutputPreservesNewlinesAndAngleBrackets(t *testing.T) {
 	if !strings.Contains(text, "line1 <tag> & \"q\"\nline2 > end") &&
 		!strings.Contains(text, "line1 <tag> & \"q\"\r\nline2 > end") {
 		t.Fatalf("expected real newlines and raw <, >, & in output, got:\n%s", text)
+	}
+}
+
+func TestCompactDiscoverLSAndJobListFormatting(t *testing.T) {
+	// B3: discover omits :22, auth=, and id= for unique profile names, but keeps id= for duplicates.
+	disc := formatDiscoverResult(map[string]any{
+		"profiles": []config.SSHProfile{
+			{ID: "p1", Name: "vmware", User: "rd", Host: "10.0.0.1", Port: 22, Auth: "password"},
+			{ID: "p2", Name: "cf", User: "pi", Host: "ssh.example.com", Port: 2222, Auth: "key", Group: "prod"},
+			{ID: "p3", Name: "dup", User: "a", Host: "h1", Port: 22},
+			{ID: "p4", Name: "DUP", User: "b", Host: "h2", Port: 22},
+		},
+		"devices": []device.Device{
+			{ID: "dev1", Kind: device.KindADB, Name: "dev1", State: "device"},
+			{ID: "dev2", Kind: device.KindADB, Name: "dev2", State: "unauthorized"},
+		},
+	})
+	if strings.Contains(disc, "auth=") || strings.Contains(disc, ":22 ") || strings.Contains(disc, "id=p1") || strings.Contains(disc, "id=p2") {
+		t.Fatalf("discover still contains verbose fields:\n%s", disc)
+	}
+	if !strings.Contains(disc, "vmware  rd@10.0.0.1") || !strings.Contains(disc, "cf  pi@ssh.example.com:2222  group=prod") {
+		t.Fatalf("discover missing expected compact profiles:\n%s", disc)
+	}
+	if !strings.Contains(disc, "id=p3") || !strings.Contains(disc, "id=p4") {
+		t.Fatalf("discover must include id= for ambiguous profile names:\n%s", disc)
+	}
+	if strings.Contains(disc, "state=device") || !strings.Contains(disc, "state=unauthorized") {
+		t.Fatalf("discover device state filtering mismatch:\n%s", disc)
+	}
+
+	// B4: ls compact puts dirs first without sizes, files as "name size", links as "name@"; long adds mode.
+	entries := []sftpfs.Entry{
+		{Name: "b.txt", Size: 100, Mode: "-rw-r--r--"},
+		{Name: "docs", Size: 4096, Mode: "drwxr-xr-x", IsDir: true},
+		{Name: "link", Size: 5, Mode: "lrwxrwxrwx", IsLink: true},
+	}
+	compact := formatFSOpResult("list", false, entries)
+	if compact != "docs/\nb.txt 100\nlink@" {
+		t.Fatalf("compact ls = %q, want %q", compact, "docs/\nb.txt 100\nlink@")
+	}
+	longOut := formatFSOpResult("list", true, entries)
+	if !strings.Contains(longOut, "drwxr-xr-x") || !strings.Contains(longOut, "-rw-r--r--") {
+		t.Fatalf("long ls missing permissions: %q", longOut)
+	}
+
+	// B5: job list compact omits out/err bytes and formats seconds.
+	jl := formatExecJobResult("list", map[string]any{
+		"jobs": []map[string]any{
+			{"jobId": "job10", "status": "running", "durationMs": int64(12300), "target": "vmware", "command": "./build.sh", "stdoutTotalBytes": int64(500), "stderrTotalBytes": int64(0)},
+		},
+	})
+	if strings.Contains(jl, "out=") || !strings.Contains(jl, "job10 running 12.3s vmware  ./build.sh") {
+		t.Fatalf("compact job list = %q", jl)
 	}
 }
 

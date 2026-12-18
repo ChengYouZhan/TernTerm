@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -52,7 +53,7 @@ func formatToolResult(tool string, args map[string]any, res any) string {
 	case "read_output":
 		return formatReadOutputResult(res)
 	case "fs_op":
-		return formatFSOpResult(strArg(args, "action"), res)
+		return formatFSOpResult(strArg(args, "action"), boolArg(args, "long", false), res)
 	case "fs_transfer":
 		return formatTransferResult(res)
 	case "ssh_forward":
@@ -122,6 +123,13 @@ func formatExecResult(res any) string {
 	return b.String()
 }
 
+func formatDurationShort(ms int64) string {
+	if ms >= 1000 {
+		return fmt.Sprintf("%.1fs", float64(ms)/1000.0)
+	}
+	return fmt.Sprintf("%dms", ms)
+}
+
 func formatExecJobResult(action string, res any) string {
 	m, ok := res.(map[string]any)
 	if !ok {
@@ -138,11 +146,11 @@ func formatExecJobResult(action string, res any) string {
 			if i > 0 {
 				b.WriteByte('\n')
 			}
-			fmt.Fprintf(&b, "%v  %-9v  %v  %dms", j["jobId"], j["status"], j["target"], int64Val(j["durationMs"]))
+			fmt.Fprintf(&b, "%v %v", j["jobId"], j["status"])
 			if _, hasExit := j["exitCode"]; hasExit {
-				fmt.Fprintf(&b, "  exit=%d", intVal(j["exitCode"]))
+				fmt.Fprintf(&b, " exit=%d", intVal(j["exitCode"]))
 			}
-			fmt.Fprintf(&b, "  out=%dB err=%dB  %s", int64Val(j["stdoutTotalBytes"]), int64Val(j["stderrTotalBytes"]), oneLine(strVal(j["command"]), 80))
+			fmt.Fprintf(&b, " %s %v  %s", formatDurationShort(int64Val(j["durationMs"])), j["target"], oneLine(strVal(j["command"]), 80))
 		}
 		return b.String()
 
@@ -195,16 +203,18 @@ func formatDiscoverResult(res any) string {
 			b.WriteString("\n  (none)")
 		} else {
 			for _, s := range sessions {
-				fmt.Fprintf(&b, "\n  %s  kind=%s  state=%s  title=%s  machine=%s  size=%dx%d  cursor=%d  idle=%dms",
-					s.ID, s.Kind, s.State, s.Title, s.Machine, s.Cols, s.Rows, s.Cursor, s.IdleMs)
+				fmt.Fprintf(&b, "\n  %s %s %s %s", s.ID, s.Kind, s.State, s.Title)
+				if s.Machine != "" && s.Machine != s.Title {
+					fmt.Fprintf(&b, " %s", s.Machine)
+				}
 				if s.AltScreen {
-					b.WriteString("  altScreen=true")
+					b.WriteString(" altScreen=true")
 				}
 				if s.PromptHint != "" {
-					fmt.Fprintf(&b, "  promptHint=%s", s.PromptHint)
+					fmt.Fprintf(&b, " promptHint=%s", s.PromptHint)
 				}
 				if s.CurrentLine != "" {
-					fmt.Fprintf(&b, "  line=%q", oneLine(s.CurrentLine, 60))
+					fmt.Fprintf(&b, " line=%q", oneLine(s.CurrentLine, 60))
 				}
 			}
 		}
@@ -218,18 +228,24 @@ func formatDiscoverResult(res any) string {
 		if len(profiles) == 0 {
 			b.WriteString("\n  (none)")
 		} else {
+			nameCounts := make(map[string]int, len(profiles))
 			for _, p := range profiles {
-				port := p.Port
-				if port == 0 {
-					port = 22
+				if p.Name != "" {
+					nameCounts[strings.ToLower(p.Name)]++
 				}
+			}
+			for _, p := range profiles {
 				name := p.Name
 				if name == "" {
 					name = p.Host
 				}
-				fmt.Fprintf(&b, "\n  %s  %s@%s:%d  id=%s", name, p.User, p.Host, port, p.ID)
-				if p.Auth != "" {
-					fmt.Fprintf(&b, "  auth=%s", p.Auth)
+				addr := fmt.Sprintf("%s@%s", p.User, p.Host)
+				if p.Port != 0 && p.Port != 22 {
+					addr = fmt.Sprintf("%s:%d", addr, p.Port)
+				}
+				fmt.Fprintf(&b, "\n  %s  %s", name, addr)
+				if p.Name == "" || nameCounts[strings.ToLower(p.Name)] > 1 {
+					fmt.Fprintf(&b, "  id=%s", p.ID)
 				}
 				if p.Group != "" {
 					fmt.Fprintf(&b, "  group=%s", p.Group)
@@ -247,9 +263,9 @@ func formatDiscoverResult(res any) string {
 			b.WriteString("\n  (none)")
 		} else {
 			for _, d := range devices {
-				fmt.Fprintf(&b, "\n  %s  kind=%s  name=%s", d.ID, d.Kind, d.Name)
-				if d.State != "" {
-					fmt.Fprintf(&b, "  state=%s", d.State)
+				fmt.Fprintf(&b, "\n  %s %s %s", d.ID, d.Kind, d.Name)
+				if d.State != "" && d.State != "device" && d.State != "online" {
+					fmt.Fprintf(&b, " state=%s", d.State)
 				}
 			}
 		}
@@ -342,50 +358,80 @@ func formatReadOutputResult(res any) string {
 	return fmt.Sprint(res)
 }
 
-func formatFSOpResult(action string, res any) string {
+type fsListRow struct {
+	name   string
+	size   int64
+	mode   string
+	isDir  bool
+	isLink bool
+}
+
+func formatFSListRows(rows []fsListRow, long bool) string {
+	if len(rows) == 0 {
+		return "(empty)"
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].isDir != rows[j].isDir {
+			return rows[i].isDir
+		}
+		li, lj := strings.ToLower(rows[i].name), strings.ToLower(rows[j].name)
+		if li != lj {
+			return li < lj
+		}
+		return rows[i].name < rows[j].name
+	})
+	var b strings.Builder
+	for i, r := range rows {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		name := r.name
+		if r.isDir {
+			name += "/"
+		} else if r.isLink {
+			name += "@"
+		}
+		if long {
+			mode := r.mode
+			if mode == "" {
+				if r.isDir {
+					mode = "d"
+				} else {
+					mode = "f"
+				}
+			}
+			fmt.Fprintf(&b, "%s  %10d  %s", mode, r.size, name)
+		} else if r.isDir || r.isLink {
+			b.WriteString(name)
+		} else {
+			fmt.Fprintf(&b, "%s %d", name, r.size)
+		}
+	}
+	return b.String()
+}
+
+func formatFSOpResult(action string, long bool, res any) string {
 	switch action {
 	case "list":
-		var b strings.Builder
-		writeEntry := func(i int, isDir bool, mode string, size int64, name string) {
-			if i > 0 {
-				b.WriteByte('\n')
-			}
-			kind := "f"
-			if isDir {
-				kind = "d"
-				name += "/"
-			}
-			if mode != "" {
-				fmt.Fprintf(&b, "%s  %10d  %s", mode, size, name)
-			} else {
-				fmt.Fprintf(&b, "%s  %10d  %s", kind, size, name)
-			}
-		}
 		switch entries := res.(type) {
 		case []sftpfs.Entry:
-			if len(entries) == 0 {
-				return "(empty)"
-			}
+			rows := make([]fsListRow, len(entries))
 			for i, e := range entries {
-				writeEntry(i, e.IsDir, e.Mode, e.Size, e.Name)
+				rows[i] = fsListRow{name: e.Name, size: e.Size, mode: e.Mode, isDir: e.IsDir, isLink: e.IsLink}
 			}
-			return b.String()
+			return formatFSListRows(rows, long)
 		case []localshell.Entry:
-			if len(entries) == 0 {
-				return "(empty)"
-			}
+			rows := make([]fsListRow, len(entries))
 			for i, e := range entries {
-				writeEntry(i, e.IsDir, e.Mode, e.Size, e.Name)
+				rows[i] = fsListRow{name: e.Name, size: e.Size, mode: e.Mode, isDir: e.IsDir, isLink: e.IsLink}
 			}
-			return b.String()
+			return formatFSListRows(rows, long)
 		case []adb.Entry:
-			if len(entries) == 0 {
-				return "(empty)"
-			}
+			rows := make([]fsListRow, len(entries))
 			for i, e := range entries {
-				writeEntry(i, e.IsDir, e.Mode, e.Size, e.Name)
+				rows[i] = fsListRow{name: e.Name, size: e.Size, mode: e.Mode, isDir: e.IsDir, isLink: e.IsLink}
 			}
-			return b.String()
+			return formatFSListRows(rows, long)
 		}
 
 	case "read":
