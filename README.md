@@ -4,7 +4,7 @@
 
 # Ternterm
 
-[![M8ven Score](https://m8ven.ai/badge/mcp/chengyouzhan-ternterm-kdhcq7?v=7d72a596db2af5338b11a10a6d272e21)](https://m8ven.ai/mcp/chengyouzhan-ternterm-kdhcq7?s=readme)
+[![M8ven Score](https://m8ven.ai/badge/mcp/chengyouzhan-ternterm-kdhcq7?v=7d72a596db2af5338b11a10a6d272e21&variant=verified)](https://m8ven.ai/mcp/chengyouzhan-ternterm-kdhcq7?s=readme)
 
 > **Tern + terminal.** A tern flies fast and migrates far — the Arctic tern travels from pole to pole every year.
 > Ternterm aims to be that kind of terminal: fast, lightweight, and able to reach anywhere — remote servers,
