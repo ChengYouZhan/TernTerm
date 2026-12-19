@@ -4,31 +4,84 @@
 
 # Ternterm
 
+**A desktop terminal for SSH/SFTP, serial consoles, ADB and local shells, with a built-in MCP server:
+AI agents work in your terminals while you watch every command and approve the risky ones.**
+
+[![Latest release](https://img.shields.io/github/v/release/ChengYouZhan/TernTerm)](https://github.com/ChengYouZhan/TernTerm/releases/latest)
+[![License: Apache-2.0](https://img.shields.io/github/license/ChengYouZhan/TernTerm)](LICENSE)
 [![M8ven Score](https://m8ven.ai/badge/mcp/chengyouzhan-ternterm-kdhcq7?v=7d72a596db2af5338b11a10a6d272e21&variant=verified)](https://m8ven.ai/mcp/chengyouzhan-ternterm-kdhcq7?s=readme)
 
-> **Tern + terminal.** A tern flies fast and migrates far — the Arctic tern travels from pole to pole every year.
-> Ternterm aims to be that kind of terminal: fast, lightweight, and able to reach anywhere — remote servers,
-> embedded boards over serial, and Android devices over USB — all in one window.
->
-> The icon is a terminal prompt `>_`, with `>` replaced by a gliding tern: white body, light-blue wings,
-> black cap, and open beak, followed by the cursor `_`. The tern stands for speed, while the terminal backdrop
-> and cursor make it immediately recognizable on the taskbar. Icons are generated via `go run ./cmd/genicon`
-> (outputs SVG, PNG, and ICO in one go).
-
-Cross-platform terminal toolbox (Windows / Linux first, macOS later) combining **Local Shell**, **SSH / SFTP**,
-**Serial Console**, and **ADB**. Built on a **micro-kernel + modules** architecture: unused features can be
-switched off in Settings and will not start or consume resources.
-
-Stack: **Go + [Wails v2](https://wails.io)** (backend), **React + TypeScript + xterm.js** (frontend).
-
-**Website:** <https://chengyouzhan.github.io/TernTerm/>
-
-## Screenshots
-
-An AI agent (here a local Qwen3.5 35B) works through the built-in [MCP server](docs/mcp-guide.md). It finds and fixes a wrong
-database port on a demo server, and its `rm -rf` waits for approval:
+**[Download for Windows](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)** · [Linux (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz)
+· [All releases](https://github.com/ChengYouZhan/TernTerm/releases) · [Website](https://chengyouzhan.github.io/TernTerm/)
+· [MCP guide](docs/mcp-guide.md)
 
 ![Demo: an agent fixes a config file over SSH and waits for approval before deleting a folder](docs/images/demo-mcp.gif)
+
+An AI agent (here a local Qwen3.5 35B) works through the built-in MCP server. It finds and fixes a wrong
+database port on a demo server, and its `rm -rf` waits for approval.
+
+## Features
+
+- **One window for every connection:** local shell, SSH with an SFTP file panel, serial console with a hex view,
+  and ADB shell and files. Plugged-in serial ports and Android devices show up on their own.
+- **Built-in MCP server:** Claude Desktop, Cursor, Claude Code and other MCP clients can open sessions, run
+  commands, read output and move files. It is off by default and listens on `127.0.0.1` only.
+- **You stay in control:** tabs an agent opens carry an `AI` badge and stream live, commands like `rm -rf`,
+  `sudo` or `reboot` wait for your approval, and **Pause** blocks every agent write at once.
+- **Edit remote files:** built-in editor or your own app with upload on save; root-owned files open with sudo.
+- **Reach anything:** ProxyCommand and Cloudflare Access, SSH port forwarding (`-L` / `-R` / `-D`), and serial
+  ports that reconnect when re-plugged.
+- **Light by design:** a micro-kernel with modules; anything you switch off in Settings does not start.
+
+Windows and Linux first; macOS builds exist but are untested.
+
+## Install
+
+**Windows:** [download the installer (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe), or run it from PowerShell:
+
+```powershell
+irm https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe -OutFile $env:TEMP\ternterm-setup.exe; & $env:TEMP\ternterm-setup.exe
+```
+
+**Linux (x64):**
+
+```sh
+mkdir -p ternterm && curl -L https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz | tar xz -C ternterm && ./ternterm/ternterm
+```
+
+These links always point to the latest release. The installer needs no admin rights, installs to
+`%LOCALAPPDATA%\Programs\Ternterm` and can put `ternterm-cli` on your PATH. There is also a
+[portable zip](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-portable.zip): unzip anywhere and run `ternterm.exe`;
+**Settings → Command-line tool** puts `ternterm-cli` on PATH.
+Windows 10/11 needs the WebView2 runtime, which Windows 11 already has.
+The exe is not code-signed yet, so SmartScreen may warn on first launch: choose **More info → Run anyway**.
+Untested macOS builds are on the [releases page](https://github.com/ChengYouZhan/TernTerm/releases);
+you can also build from source (see [Development](#development)). [What's new](https://github.com/ChengYouZhan/TernTerm/releases/latest)
+
+## Connect an MCP client
+
+1. In Ternterm, open the **Agent** tab in the left sidebar and click **Enable MCP Server**.
+2. Click **Copy MCP Config** and paste it into your client's MCP settings (Claude Desktop, Cursor, Claude Code, …).
+   It already holds the path to your Ternterm:
+
+   ```json
+   {
+     "mcpServers": {
+       "ternterm": {
+         "command": "C:\\path\\to\\ternterm.exe",
+         "args": ["--mcp-stdio"]
+       }
+     }
+   }
+   ```
+
+3. Keep Ternterm open and ask your agent to connect to a server or device. In the default **Semi-auto** mode,
+   reads and normal commands run on their own and risky ones wait for you in the Agent tab.
+
+`ternterm --mcp-stdio` opens no second window; it bridges to the running app. HTTP/SSE, the control modes,
+the full tool list and `ternterm-cli` are in the [MCP guide](docs/mcp-guide.md).
+
+## Screenshots
 
 | SSH terminal + SFTP file panel | Built-in editor (remote file) |
 |---|---|
@@ -61,21 +114,9 @@ rate and connect; switch the view to **Hex** for binary protocols.
 Closed the SSH dialog halfway? Your settings are kept as a draft and come back next time (passwords are never
 kept). A failed connection still saves the session, so you only fix what was wrong.
 
-## Download
-
-**[Download the Windows installer (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)**
-· [Portable zip](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-portable.zip)
-· [Linux (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz)
-· [What's new](https://github.com/ChengYouZhan/TernTerm/releases/latest) · [All releases](https://github.com/ChengYouZhan/TernTerm/releases)
-
-These links always point to the latest release. The installer needs no admin rights, installs to
-`%LOCALAPPDATA%\Programs\Ternterm` and can put `ternterm-cli` on your PATH. With the zip, unzip
-anywhere and run `ternterm.exe`; **Settings → Command-line tool** puts `ternterm-cli` on PATH.
-Windows 10/11 needs the WebView2 runtime, which Windows 11 already has.
-The exe is not code-signed yet, so SmartScreen may warn on first launch: choose **More info → Run anyway**.
-Linux (x64) and untested macOS builds are on the releases page; you can also build from source (see below).
-
 ## Development
+
+Stack: **Go + [Wails v2](https://wails.io)** (backend), **React + TypeScript + xterm.js** (frontend).
 
 Requires Go 1.22+, Node.js 20+, and the Wails CLI:
 
@@ -210,6 +251,17 @@ docs/plugins.md           Plugin developer guide
 - [x] P4: Live terminal session logging (`.log` with ANSI stripping & timestamps) & scrollback export
 - [x] P4: `~/.ssh/config` import, collapsible Saved SSH folders/tags & search
 - [x] P4: Settings & profiles JSON backup/import (passwords excluded) & manual GitHub Release updater
+
+## About the name
+
+> **Tern + terminal.** A tern flies fast and migrates far — the Arctic tern travels from pole to pole every year.
+> Ternterm aims to be that kind of terminal: fast, lightweight, and able to reach anywhere — remote servers,
+> embedded boards over serial, and Android devices over USB — all in one window.
+>
+> The icon is a terminal prompt `>_`, with `>` replaced by a gliding tern: white body, light-blue wings,
+> black cap, and open beak, followed by the cursor `_`. The tern stands for speed, while the terminal backdrop
+> and cursor make it immediately recognizable on the taskbar. Icons are generated via `go run ./cmd/genicon`
+> (outputs SVG, PNG, and ICO in one go).
 
 ## License
 
