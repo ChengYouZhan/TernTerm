@@ -13,7 +13,7 @@ AI agents work in your terminals while you watch every command and approve the r
 
 **[Download for Windows](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)** · [Linux (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz)
 · [All releases](https://github.com/ChengYouZhan/TernTerm/releases) · [Website](https://chengyouzhan.github.io/TernTerm/)
-· [MCP guide](docs/mcp-guide.md)
+· [MCP guide](docs/mcp-guide.md) · [Glama listing](https://glama.ai/mcp/servers/ChengYouZhan/TernTerm)
 
 ![Demo: an agent fixes a config file over SSH and waits for approval before deleting a folder](docs/images/demo-mcp.gif)
 
