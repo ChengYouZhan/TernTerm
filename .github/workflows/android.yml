@@ -1,7 +1,8 @@
 name: Android
 
 # Pull requests and pushes that touch the app: tests and a debug APK (as a
-# workflow artifact). Release tags: a signed APK attached to the release.
+# workflow artifact), plus a signed APK (not for pull requests) once the
+# signing secrets exist. Release tags attach the signed APK to the release.
 # See docs/android.md for the signing secrets.
 on:
   push:
@@ -87,25 +88,25 @@ jobs:
 
       - name: Build the signed APK
         id: release
-        if: env.TAG != ''
+        if: github.event_name != 'pull_request'
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS || 'ternterm' }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD || secrets.ANDROID_KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::warning::No signing key is set up, so this release gets no APK. See docs/android.md."
+            echo "::warning::No signing key is set up, so there is no signed APK. See docs/android.md."
             exit 0
           fi
           export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
           base64 -d <<< "$KEYSTORE_BASE64" > "$ANDROID_KEYSTORE_FILE"
-          (cd android && ./gradlew :app:assembleRelease -PappVersion="$TAG")
+          (cd android && ./gradlew :app:assembleRelease ${TAG:+-PappVersion="$TAG"})
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
           mkdir -p dist
-          cp "$APK" "dist/Ternterm-${TAG#v}-android-arm64.apk"
+          [ -z "$TAG" ] || cp "$APK" "dist/Ternterm-${TAG#v}-android-arm64.apk"
           cp "$APK" dist/Ternterm-android.apk # for the permanent latest/download link
           (cd dist && for f in *.apk; do sha256sum "$f" > "$f.sha256"; done)
           echo "signed=true" >> "$GITHUB_OUTPUT"
@@ -118,7 +119,7 @@ jobs:
 
   attach:
     needs: build
-    if: needs.build.outputs.signed == 'true'
+    if: needs.build.outputs.signed == 'true' && (inputs.tag || github.ref_type == 'tag')
     runs-on: ubuntu-latest
     permissions:
       contents: write
