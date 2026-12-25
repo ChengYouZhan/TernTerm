@@ -4,27 +4,83 @@
 
 # Ternterm
 
-> **Tern + terminal。** Tern 是燕鷗，飛得快、遷徙得遠，北極燕鷗每年往返南北極。
-> Ternterm 想做的就是這樣的終端：輕快，又能飛到任何地方——遠端主機、序列埠上的開發板、
-> USB 連著的 Android 裝置，都在同一個視窗裡。
->
-> 圖示是一個終端提示字元 `>_`，只是 `>` 換成了一隻滑翔的燕鷗：白色的身體、淡藍的翅膀、
-> 黑色的頭頂和張開的喙，後面跟著游標 `_`。燕鷗代表「快」，終端底色和游標讓你在工作列上
-> 一眼認出這是終端。圖示由 `go run ./cmd/genicon` 產生（SVG、PNG、ICO 一次輸出）。
+**桌面終端工具，SSH/SFTP、序列埠、ADB、本機 Shell 都在同一個視窗，還內建 MCP Server：
+AI Agent 在你的終端裡工作，每一條指令你都看得到，危險的指令要你核准才會執行。**
 
-跨平台（Windows / Linux 優先，macOS 之後）的終端工具：Local Shell、SSH/SFTP、Serial Console、ADB，
-採「微核心 + 模組」架構，用不到的功能可在設定中關閉（關閉的模組完全不啟動）。
+[![Latest release](https://img.shields.io/github/v/release/ChengYouZhan/TernTerm)](https://github.com/ChengYouZhan/TernTerm/releases/latest)
+[![License: Apache-2.0](https://img.shields.io/github/license/ChengYouZhan/TernTerm)](LICENSE)
+[![M8ven Score](https://m8ven.ai/badge/mcp/chengyouzhan-ternterm-kdhcq7?v=7d72a596db2af5338b11a10a6d272e21&variant=verified)](https://m8ven.ai/mcp/chengyouzhan-ternterm-kdhcq7?s=readme)
 
-技術：Go + [Wails v2](https://wails.io)（後端）、React + TypeScript + xterm.js（前端）。
-
-**網站：** <https://chengyouzhan.github.io/TernTerm/zh-TW/>
-
-## 截圖
-
-AI Agent（這裡是本地的 Qwen3.5 35B）透過內建的 [MCP Server](docs/mcp-guide.zh-TW.md) 操作示範伺服器：找出並修正
-錯誤的資料庫連接埠，執行 `rm -rf` 前則會等待核准：
+**[下載 Windows 版](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)** · [Linux（x64）](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz)
+· [所有版本](https://github.com/ChengYouZhan/TernTerm/releases) · [網站](https://chengyouzhan.github.io/TernTerm/zh-TW/)
+· [MCP 說明](docs/mcp-guide.zh-TW.md)
 
 ![示範：Agent 透過 SSH 修正設定檔，刪除資料夾前等待核准](docs/images/demo-mcp.gif)
+
+AI Agent（這裡是本地的 Qwen3.5 35B）透過內建的 MCP Server 操作示範伺服器：找出並修正錯誤的資料庫連接埠，
+執行 `rm -rf` 前則會等待核准。
+
+## 功能
+
+- **所有連線一個視窗：** 本機 Shell、SSH 加 SFTP 檔案面板、可切 Hex 檢視的序列埠，以及 ADB 的 Shell 和檔案。
+  插上的序列埠和 Android 裝置會自動出現。
+- **內建 MCP Server：** Claude Desktop、Cursor、Claude Code 等 MCP 客戶端可以開連線、下指令、讀輸出、傳檔案。
+  預設關閉，而且只監聽 `127.0.0.1`。
+- **主控權在你手上：** Agent 開的分頁會標上 `AI` 並即時顯示輸出，`rm -rf`、`sudo`、`reboot` 這類指令會等你核准，
+  按 **Pause** 可以立刻擋下 Agent 的所有寫入動作。
+- **編輯遠端檔案：** 用內建編輯器，或用你自己的程式、存檔自動上傳；root 擁有的檔案可以用 sudo 開啟。
+- **哪裡都連得到：** ProxyCommand 與 Cloudflare Access、SSH 連接埠轉發（`-L` / `-R` / `-D`），
+  序列埠拔掉再插回會自動重連。
+- **輕量的架構：** 微核心加模組，在設定中關掉的功能完全不會啟動。
+
+Windows 與 Linux 優先；macOS 版本有提供，但尚未測試。
+
+## 安裝
+
+**Windows：** [下載安裝檔（x64）](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)，或在 PowerShell 執行：
+
+```powershell
+irm https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe -OutFile $env:TEMP\ternterm-setup.exe; & $env:TEMP\ternterm-setup.exe
+```
+
+**Linux（x64）：**
+
+```sh
+mkdir -p ternterm && curl -L https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz | tar xz -C ternterm && ./ternterm/ternterm
+```
+
+這些連結永遠指向最新版。安裝檔不需要系統管理員權限，會安裝到 `%LOCALAPPDATA%\Programs\Ternterm`，
+並可把 `ternterm-cli` 加入 PATH。也有[免安裝 zip](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-portable.zip)：
+解壓縮到任何地方後執行 `ternterm.exe`；在 **設定 → 命令列工具** 可以把 `ternterm-cli` 加入 PATH。
+Windows 10/11 需要 WebView2 runtime，Windows 11 已內建。
+執行檔尚未簽章，第一次啟動時 SmartScreen 可能會警告，請選 **其他資訊 → 仍要執行**。
+未經測試的 macOS 版本在[版本頁面](https://github.com/ChengYouZhan/TernTerm/releases)，
+也可以從原始碼建置（見[開發](#開發)）。[更新內容](https://github.com/ChengYouZhan/TernTerm/releases/latest)
+
+## 連接 MCP 客戶端
+
+1. 在 Ternterm 左側邊欄打開 **Agent** 分頁，按 **Enable MCP Server**。
+2. 按 **Copy MCP Config**，貼到客戶端的 MCP 設定裡（Claude Desktop、Cursor、Claude Code 等），
+   路徑已經自動填好：
+
+   ```json
+   {
+     "mcpServers": {
+       "ternterm": {
+         "command": "C:\\path\\to\\ternterm.exe",
+         "args": ["--mcp-stdio"]
+       }
+     }
+   }
+   ```
+
+3. 讓 Ternterm 保持開著，請 Agent 連到伺服器或裝置。在預設的 **Semi-auto** 模式下，
+   讀取和一般指令會直接執行，危險的指令會在 Agent 分頁等你決定。
+
+`ternterm --mcp-stdio` 不會開第二個視窗，它會連到正在執行的 Ternterm。HTTP/SSE、控制模式、
+完整工具清單和 `ternterm-cli` 請看 [MCP 說明](docs/mcp-guide.zh-TW.md)。
+
+## 截圖
 
 | SSH 終端機 + SFTP 檔案面板 | 內建編輯器（遠端檔案） |
 |---|---|
@@ -55,20 +111,9 @@ AI Agent（這裡是本地的 Qwen3.5 35B）透過內建的 [MCP Server](docs/mc
 SSH 設定填到一半關掉了？設定會存成草稿，下次打開自動帶回來（密碼不會保留）。連線失敗也會先存好設定，
 只要修正錯的地方就好。
 
-## 下載
-
-**[下載 Windows 安裝檔（x64）](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)**
-· [免安裝 zip](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-portable.zip)
-· [Linux（x64）](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz)
-· [更新內容](https://github.com/ChengYouZhan/TernTerm/releases/latest) · [所有版本](https://github.com/ChengYouZhan/TernTerm/releases)
-
-這些連結永遠指向最新版。安裝檔不需要系統管理員權限，會安裝到 `%LOCALAPPDATA%\Programs\Ternterm`，
-並可把 `ternterm-cli` 加入 PATH。用 zip 的話，解壓縮到任何地方後執行 `ternterm.exe`；
-在 **設定 → 命令列工具** 可以把 `ternterm-cli` 加入 PATH。Windows 10/11 需要 WebView2 runtime，Windows 11 已內建。
-執行檔尚未簽章，第一次啟動時 SmartScreen 可能會警告，請選 **其他資訊 → 仍要執行**。
-Linux（x64）與未經測試的 macOS 版本也在版本頁面，或從原始碼建置（見下方）。
-
 ## 開發
+
+技術：Go + [Wails v2](https://wails.io)（後端）、React + TypeScript + xterm.js（前端）。
 
 需要 Go 1.22+、Node.js 20+、Wails CLI：
 
@@ -206,6 +251,16 @@ docs/plugins.md           插件開發說明
 - [x] P4：設定與連線清單 JSON 備份／還原（不含密碼）與手動 GitHub Release 自動更新重啟
 - [x] Android 版第一階段：SSH 終端機、指令歷史、Cloudflare Access、匯入電腦版備份（`docs/android.zh-TW.md`）
 - [ ] Android 版第二階段：可含密碼的加密匯出檔、指紋解鎖、SFTP
+
+## 名字的由來
+
+> **Tern + terminal。** Tern 是燕鷗，飛得快、遷徙得遠，北極燕鷗每年往返南北極。
+> Ternterm 想做的就是這樣的終端：輕快，又能飛到任何地方——遠端主機、序列埠上的開發板、
+> USB 連著的 Android 裝置，都在同一個視窗裡。
+>
+> 圖示是一個終端提示字元 `>_`，只是 `>` 換成了一隻滑翔的燕鷗：白色的身體、淡藍的翅膀、
+> 黑色的頭頂和張開的喙，後面跟著游標 `_`。燕鷗代表「快」，終端底色和游標讓你在工作列上
+> 一眼認出這是終端。圖示由 `go run ./cmd/genicon` 產生（SVG、PNG、ICO 一次輸出）。
 
 ## 授權
 
