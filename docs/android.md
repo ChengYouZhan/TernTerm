@@ -40,6 +40,8 @@ file from the phone's Downloads folder after adding it.
   the phone, and are excluded from Android's own backups. If the app is
   removed they are gone.
 
+The Google Play texts and images are in `fastlane/metadata/android/`; `android/store/render.py` draws the images.
+
 ## Building
 
 Needs Go, Node.js, a JDK (17 or later), and an Android SDK with the NDK version in

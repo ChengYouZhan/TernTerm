@@ -102,19 +102,27 @@ jobs:
           export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
           trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
           base64 -d <<< "$KEYSTORE_BASE64" > "$ANDROID_KEYSTORE_FILE"
-          (cd android && ./gradlew :app:assembleRelease ${TAG:+-PappVersion="$TAG"})
+          (cd android && ./gradlew :app:assembleRelease :app:bundleRelease ${TAG:+-PappVersion="$TAG"})
           APK=android/app/build/outputs/apk/release/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
           mkdir -p dist
           [ -z "$TAG" ] || cp "$APK" "dist/Ternterm-${TAG#v}-android-arm64.apk"
           cp "$APK" dist/Ternterm-android.apk # for the permanent latest/download link
           (cd dist && for f in *.apk; do sha256sum "$f" > "$f.sha256"; done)
+          mkdir -p dist-play
+          cp android/app/build/outputs/bundle/release/app-release.aab dist-play/Ternterm.aab # for Google Play
           echo "signed=true" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v6
         if: steps.release.outputs.signed == 'true'
         with:
           name: ternterm-android-release
           path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v6
+        if: steps.release.outputs.signed == 'true'
+        with:
+          name: ternterm-android-play
+          path: dist-play/
           if-no-files-found: error
 
   attach:

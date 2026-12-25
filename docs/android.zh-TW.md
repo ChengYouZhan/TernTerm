@@ -29,6 +29,8 @@ SFTP、埠轉發、Serial、ADB、插件和 MCP 目前只有電腦版有。
 - **密碼與金鑰**以 Android Keystore 的金鑰加密，該金鑰不會離開手機，也不會進入 Android 的備份。
   移除 App 後就沒了。
 
+上架 Google Play 的素材與步驟在 [android/store](../android/store/README.zh-TW.md)。
+
 ## 編譯
 
 需要 Go、Node.js、JDK 17 以上，以及 Android SDK 和 `android/gradle.properties` 指定版本的 NDK。

@@ -1,0 +1,33 @@
+Ternterm 是手機上的 SSH 終端機，用來照顧你的伺服器、開發板和家裡的機器。它可以搭配電腦版 Ternterm，也能單獨使用。
+
+終端機
+• 兩排終端機按鍵：Esc、Tab、Ctrl、Alt、方向鍵，以及 Ctrl+C、Ctrl+D、Ctrl+R 等快捷鍵
+• 英數模式每個鍵立即送出；輸入法模式可使用注音等中文輸入法
+• 多個連線以分頁切換
+• 切換到其他 App 時連線不會關閉，並以通知顯示執行中
+
+連線
+• 使用密碼或私鑰登入
+• 從電腦版的備份檔匯入連線和收藏指令
+• 支援資料夾和搜尋
+
+指令歷史
+• 依機器列出用過的指令，收藏排在最上面
+• 點一下會輸入指令，由你按 Enter 執行
+• 指令開頭加一個空格就不會記錄
+
+CLOUDFLARE ACCESS
+• 直接連到 Cloudflare Access 後方的 SSH 主機，不必安裝其他程式
+• 使用你平常的瀏覽器登入
+
+安全與隱私
+• 第一次連線會顯示主機金鑰指紋；金鑰變更時，一定先詢問你
+• 儲存的密碼和私鑰以 Android Keystore 加密
+• 不需註冊帳號、沒有廣告、沒有分析追蹤。App 只會連到你選擇的主機，使用 Cloudflare Access 時也會連到 Cloudflare
+
+Ternterm 以 Apache-2.0 授權開源：
+https://github.com/ChengYouZhan/TernTerm
+
+SFTP、連接埠轉發、序列埠和 ADB 請使用電腦版。
+
+Cloudflare 是 Cloudflare, Inc. 的商標。Ternterm 與 Cloudflare 沒有隸屬或合作關係。

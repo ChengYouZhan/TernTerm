@@ -1,0 +1,33 @@
+Ternterm is an SSH terminal for the servers, boards and home machines you look after. It is the phone companion of the Ternterm desktop app and also works on its own.
+
+TERMINAL
+• Two rows of terminal keys: Esc, Tab, Ctrl, Alt, arrows, and shortcuts such as Ctrl+C, Ctrl+D and Ctrl+R
+• A letters mode that sends each key at once, and an input method mode for Chinese and other languages
+• Several sessions in tabs
+• Sessions stay open while you use another app; a notification shows that they are running
+
+SESSIONS
+• Log in with a password or a private key
+• Import your sessions and favorite commands from a desktop backup file
+• Folders and search
+
+COMMAND HISTORY
+• Commands are listed per machine, with favorites on top
+• A tap types the command; you press Enter
+• Start a command with a space to keep it out of the history
+
+CLOUDFLARE ACCESS
+• Connect to SSH hosts behind Cloudflare Access without installing anything else
+• Log in with your usual browser
+
+SECURITY AND PRIVACY
+• Host key fingerprints are shown on the first connection, and a changed key is never accepted without asking
+• Saved passwords and private keys are encrypted with the Android Keystore
+• No account, no ads, no analytics. The app connects only to the hosts you choose and, for Cloudflare Access, to Cloudflare
+
+Ternterm is open source under the Apache-2.0 license:
+https://github.com/ChengYouZhan/TernTerm
+
+SFTP, port forwarding, serial and ADB are available in the desktop app.
+
+Cloudflare is a trademark of Cloudflare, Inc. Ternterm is not affiliated with or endorsed by Cloudflare.

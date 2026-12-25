@@ -28,6 +28,9 @@
             </intent-filter>
         </activity>
 
+        <!-- The WebView only shows our own files; it reports no usage statistics. -->
+        <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
+
         <service
             android:name=".SessionService"
             android:exported="false"
