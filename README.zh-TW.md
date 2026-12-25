@@ -204,7 +204,7 @@ docs/plugins.md           插件開發說明
 - [x] P4：終端機即時日誌錄製（去 ANSI / 時間戳）與目前輸出匯出
 - [x] P4：`~/.ssh/config` 匯入、Saved SSH 可摺疊資料夾分組、標籤與搜尋
 - [x] P4：設定與連線清單 JSON 備份／還原（不含密碼）與手動 GitHub Release 自動更新重啟
-- [x] Android 版第一階段：SSH 終端機、Cloudflare Access、匯入電腦版備份（`docs/android.zh-TW.md`）
+- [x] Android 版第一階段：SSH 終端機、指令歷史、Cloudflare Access、匯入電腦版備份（`docs/android.zh-TW.md`）
 - [ ] Android 版第二階段：可含密碼的加密匯出檔、指紋解鎖、SFTP
 
 ## 授權

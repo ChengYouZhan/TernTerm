@@ -2,7 +2,7 @@
 // only (WebViewCompat.addWebMessageListener); see WebBridge.kt for the other
 // side. Methods starting with "native." are answered by Kotlin, the rest by
 // internal/mobilecore.
-import type {config, sshterm, terminal, version} from '../../wailsjs/go/models'
+import type {config, history, sshterm, terminal, version} from '../../wailsjs/go/models'
 
 type Port = { postMessage(msg: string): void, onmessage: ((e: MessageEvent<string>) => void) | null }
 declare global {
@@ -14,6 +14,7 @@ export type Profile = Plain<config.SSHProfile>
 export type UIConfig = Plain<config.UIConfig>
 export type HostKey = Plain<sshterm.HostKeyPrompt>
 export type Info = Plain<terminal.Info>
+export type HistoryEntry = Plain<history.Entry>
 export type Session = Info & { exited: boolean, reason: string }
 export type Output = { data: string, end: number }
 export type ImportSummary = { sshCount: number, favoriteCount: number, needKey: number }
@@ -79,7 +80,11 @@ export const api = {
     write: (id: string, data: string) => call('Write', id, data),
     resize: (id: string, cols: number, rows: number) => call('Resize', id, {cols, rows}),
     closeSession: (id: string) => call('CloseSession', id),
-    favorites: (machine: string) => call<string[]>('Favorites', machine),
+    history: (machine: string) => call<HistoryEntry[]>('History', machine),
+    historyAdd: (machine: string, cmd: string) => call('HistoryAdd', machine, cmd),
+    historyPin: (machine: string, cmd: string, pin: boolean) => call('HistoryPin', machine, {cmd, fav: pin ? 1 : 0}),
+    historyDelete: (machine: string, cmd: string) => call('HistoryDelete', machine, cmd),
+    historyClear: (machine: string) => call('HistoryClear', machine),
 
     // The picked file goes straight from Kotlin to the Go core. null = cancelled.
     pickBackup: () => call<ImportSummary | null>('native.pickBackup'),

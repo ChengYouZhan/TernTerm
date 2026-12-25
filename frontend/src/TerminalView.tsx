@@ -9,7 +9,7 @@ import {emitTerminalInput, registerFocus, registerReader} from './plugins/bus'
 import {useI18n} from './i18n'
 import ContextMenu from './ContextMenu'
 import {Cwd, formatDroppedPaths, parseOsc7, registerShell, shellFlavor} from './shellstate'
-import {abandonsLine, cleanCommand, InputStart, stripPrompt} from './cmdcapture'
+import {CommandCapture} from './cmdcapture'
 import {bytesPerRow, parseHex, Part, RxFormatter, RxHistory, RxMode, stamp} from './rxformat'
 import {orderedWriter} from './termwrite'
 import {findLine} from './termfind'
@@ -147,8 +147,6 @@ export default function TerminalView({
     machineRef.current = machine
     const historyOnRef = useRef(historyOn)
     historyOnRef.current = historyOn
-    // Where the user's input on the current line began (see cmdcapture.ts).
-    const inputStart = useRef<InputStart | null>(null)
     const typeRef = useRef<(text: string) => void>(() => {})
     const [mode, setMode] = useState<RxMode>('text')
     const modeRef = useRef(mode)
@@ -420,53 +418,15 @@ export default function TerminalView({
                 })
             })
         })
-        // Command capture: remember where typing began, read the line on Enter.
-        const markStart = () => {
-            if (inputStart.current) return
-            const b = term.buffer.active
-            inputStart.current = {row: b.baseY + b.cursorY, col: b.cursorX}
-        }
-        let lastPrompt = '' // text before the input, from the last good capture
-        const readInput = (): string => {
-            const s = inputStart.current
-            inputStart.current = null
-            const b = term.buffer.active
-            if (!s) return ''
-            // The logical line the cursor is on (wrapped rows joined).
-            let first = b.baseY + b.cursorY
-            while (first > 0 && b.getLine(first)?.isWrapped) first--
-            const rowsFrom = (row: number, col: number) => {
-                let text = ''
-                for (let r = row; ; r++) {
-                    const line = b.getLine(r)
-                    if (!line || (r > row && !line.isWrapped)) break
-                    const last = !b.getLine(r + 1)?.isWrapped
-                    text += line.translateToString(last, r === row ? col : 0)
-                }
-                return text
-            }
-            if (s.row >= first && s.row <= b.baseY + b.cursorY) {
-                if (s.row === first) lastPrompt = b.getLine(first)?.translateToString(false, 0, s.col) ?? ''
-                return cleanCommand(rowsFrom(s.row, s.col))
-            }
-            // Typed ahead of the prompt: the start is on an older line.
-            const cmd = stripPrompt(rowsFrom(first, 0), lastPrompt)
-            return cmd === null ? '' : cleanCommand(cmd)
-        }
+        // Command capture for the history panel (see cmdcapture.ts).
+        const capture = new CommandCapture(term)
         const trackInput = (d: string) => {
-            if (!historyOnRef.current || !machineRef.current || modeRef.current !== 'text' ||
-                term.buffer.active.type === 'alternate') {
-                inputStart.current = null
+            if (!historyOnRef.current || !machineRef.current || modeRef.current !== 'text') {
+                capture.reset()
                 return
             }
-            if (d === '\r') {
-                const cmd = readInput()
-                if (cmd) HistoryAdd(machineRef.current, cmd).catch(() => {})
-            } else if (abandonsLine(d) || d.includes('\r')) {
-                inputStart.current = null // Ctrl+C, or a multi-line paste
-            } else {
-                markStart()
-            }
+            const cmd = capture.input(d)
+            if (cmd) HistoryAdd(machineRef.current, cmd).catch(() => {})
         }
         const input = term.onData(d => {
             trackInput(d) // before the echo arrives: the cursor is still at the prompt
@@ -478,7 +438,7 @@ export default function TerminalView({
         // half-typed line cleared first (Ctrl+E Ctrl+U). Never presses Enter.
         typeRef.current = text => {
             if (term.buffer.active.type === 'alternate') return
-            markStart()
+            capture.mark()
             const clear = kind === 'ssh' || kind === 'adb' ? '\x05\x15' : ''
             write(clear + text)
             term.focus()
@@ -531,8 +491,8 @@ export default function TerminalView({
         const resize = term.onResize(({cols, rows}) => {
             TermResize(id, cols, rows).catch(() => {})
             // Reflow moved the rows: keep that a line was started, but let
-            // readInput cut the prompt from the text instead.
-            if (inputStart.current) inputStart.current = {row: -1, col: 0}
+            // CommandCapture cut the prompt from the text instead.
+            capture.moved()
             // Hex rows must not wrap: re-layout when the row width changes.
             const f = fmtRef.current
             if (f.mode === 'hex' && bytesPerRow(cols, f.stamps) !== f.perRow) redraw()

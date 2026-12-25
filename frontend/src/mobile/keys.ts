@@ -21,6 +21,13 @@ export function keySeq(key: KeyName, appCursor: boolean, mods: Mods): string {
     return mods.alt ? '\x1b' + c : c
 }
 
+// Shortcuts with their own button.
+export const SHORTCUTS = ['C', 'D', 'Z', 'L', 'R', 'A', 'E', 'U', 'K', 'W']
+
+export function ctrlKey(letter: string): string {
+    return applyMods(letter, {ctrl: true, alt: false})
+}
+
 // applyMods adds the armed Ctrl/Alt to one typed character. Longer input (a
 // paste, a word from the input method) is left alone.
 export function applyMods(data: string, mods: Mods): string {

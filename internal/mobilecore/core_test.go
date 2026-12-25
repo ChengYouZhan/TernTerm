@@ -11,6 +11,7 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
+	"ternterm/internal/history"
 	"ternterm/internal/sshterm"
 	"ternterm/internal/terminal"
 	"ternterm/internal/testsshd"
@@ -147,8 +148,8 @@ func TestImportDesktopBackup(t *testing.T) {
 	if ui := c.store.UI(); ui.FontSize == 20 || ui.Theme == "light" {
 		t.Errorf("the desktop's appearance replaced this device's: %+v", ui)
 	}
-	if f := call[[]string](t, c, "Favorites", "pi@pi.example.com:22"); fmt.Sprint(f) != "[uptime df -h]" {
-		t.Errorf("favorites = %v", f)
+	if got := commands(t, c, "pi@pi.example.com:22"); got != "*uptime *df -h" {
+		t.Errorf("favorites = %v", got)
 	}
 
 	// Importing again must not lose the key added on the phone.
@@ -160,6 +161,37 @@ func TestImportDesktopBackup(t *testing.T) {
 	}
 	if got := c.store.SSHProfiles()[1].KeyPath; got != p.KeyPath {
 		t.Errorf("key path = %q", got)
+	}
+}
+
+// commands lists a machine's history; favorites are marked with a star.
+func commands(t *testing.T, c *Core, machine string) string {
+	t.Helper()
+	var out []string
+	for _, e := range call[[]history.Entry](t, c, "History", machine) {
+		if e.Fav != 0 {
+			e.Cmd = "*" + e.Cmd
+		}
+		out = append(out, e.Cmd)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestHistory(t *testing.T) {
+	c, _ := newCore(t)
+	const m = "u@h:22"
+	for _, cmd := range []string{"ls", " secret", "make", "top"} {
+		call[none](t, c, "HistoryAdd", m, cmd)
+	}
+	call[none](t, c, "HistoryPin", m, history.Entry{Cmd: "ls", Fav: 1})
+	call[none](t, c, "HistoryDelete", m, "top")
+	if got := commands(t, c, m); got != "*ls make" {
+		t.Errorf("history = %q", got)
+	}
+	call[none](t, c, "HistoryClear", m)
+	call[none](t, c, "HistoryPin", m, history.Entry{Cmd: "ls"})
+	if got := commands(t, c, m); got != "ls" {
+		t.Errorf("after clearing and unpinning = %q", got)
 	}
 }
 

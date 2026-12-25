@@ -28,7 +28,9 @@ const en = {
     changedHostText: '{h} now shows a different key. Someone may be intercepting the connection, or the server was reinstalled. Only replace the key if you know why it changed.',
     oldKey: 'Known key', newKey: 'New key', replaceKey: 'Replace the key and connect',
     ended: 'Session ended', confirmClose: 'Close “{n}”? The connection will be ended.',
-    favorites: 'Favorite commands', noFavorites: 'No favorite commands for this machine.', screenText: 'Screen text',
+    history: 'Command history', noHistory: 'No commands yet. Commands you run here are listed for this machine.',
+    historyHint: 'Tap a command to type it, then press Enter yourself. Start a command with a space to keep it out of the history.',
+    pin: 'Add to favorites', unpin: 'Remove from favorites', clearHistory: 'Clear', keepsFavorites: 'Clear this machine\'s history? Favorites are kept.', screenText: 'Screen text',
     fontSize: 'Terminal font size', language: 'Language', version: 'Version',
     latin: 'Keyboard: letters (typed at once)', ime: 'Keyboard: input method (Chinese etc.)',
 }
@@ -61,7 +63,9 @@ const zhTW: Record<keyof typeof en, string> = {
     changedHostText: '{h} 出示了不同的金鑰。連線可能遭到攔截，也可能是伺服器重裝過。確定原因後才取代金鑰。',
     oldKey: '原本的金鑰', newKey: '新的金鑰', replaceKey: '取代金鑰並連線',
     ended: '連線已結束', confirmClose: '要關閉「{n}」嗎？連線會中斷。',
-    favorites: '收藏指令', noFavorites: '這台機器沒有收藏指令。', screenText: '畫面文字',
+    history: '指令歷史', noHistory: '還沒有指令。在這裡執行過的指令會依機器列出。',
+    historyHint: '點一下會輸入指令，再由你按 Enter 執行。開頭加一個空格的指令不會記錄。',
+    pin: '加入收藏', unpin: '取消收藏', clearHistory: '清除', keepsFavorites: '要清除這台機器的歷史嗎？收藏會保留。', screenText: '畫面文字',
     fontSize: '終端機字型大小', language: '語言', version: '版本',
     latin: '鍵盤：英數（立即輸入）', ime: '鍵盤：輸入法（中文等）',
 }

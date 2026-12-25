@@ -4,8 +4,8 @@
 
 An SSH terminal for Android 8.0 and later that takes its sessions from the
 desktop app. This first version has: saved sessions (password or private key),
-Cloudflare Access, host key confirmation, several tabs, a key bar
-(Esc, Tab, Ctrl, Alt, arrows, …), and favorite commands. SFTP, port forwarding,
+Cloudflare Access, host key confirmation, several tabs, two rows of terminal keys
+(Esc, Tab, Ctrl+C, arrows, …), and command history with favorites. SFTP, port forwarding,
 serial, ADB, plugins and MCP are desktop only for now.
 
 ## Moving sessions from the desktop
@@ -23,6 +23,10 @@ file from the phone's Downloads folder after adding it.
 - **Chinese and other input methods:** the **A** button in the key bar switches
   to **中**. In *A* every key is sent at once, without autocorrect; in *中* the
   input method works as usual and its text is sent when you choose it.
+- **Command history** (🕘) is kept per machine on the phone, in plain text like a
+  shell's own. A tap types a command; you press Enter. Start a command with a
+  space to keep it out. Commands run inside `tmux` or other full-screen
+  programs are not recorded. The desktop backup brings favorites, not the history.
 - **Cloudflare Access:** sessions whose proxy command is
   `cloudflared access ssh --hostname …` work without `cloudflared`. The phone's
   browser opens for the login; come back to the app afterwards. The login is
@@ -58,8 +62,10 @@ touch the app, or by hand from the Actions page. The debug APK is in the run's
 separate one. Each run signs with a new debug key, so remove the old
 debug app before installing another (this deletes its data).
 
-Version tags (`v1.6.0`) also build a **signed** APK and attach it to the release
-that `release.yml` creates. This needs a signing key, set up once.
+With a signing key set up, pushes also build a **signed** APK (artifact
+`ternterm-android-release`), which updates an installed signed app and keeps its
+data. For version tags (`v1.6.0`) it is attached to the release that
+`release.yml` creates.
 
 ### Signing key (once)
 
@@ -68,26 +74,22 @@ password is lost, users must uninstall and start over**, so keep a
 backup of both somewhere safe, outside the repository.
 
 ```powershell
-keytool -genkeypair -keystore ternterm-release.jks -storetype PKCS12 -alias ternterm -keyalg RSA -keysize 4096 -validity 10000
+powershell -ExecutionPolicy Bypass -File scripts\android-signing-key.ps1
 ```
 
-(`keytool` is in the JDK's `bin` folder; with Android Studio it is in
-`C:\Program Files\Android\Android Studio\jbr\bin`.)
-
-Then add four repository secrets under **Settings → Secrets and variables → Actions**:
+The script lets you choose a password, creates the key in
+`%USERPROFILE%\ternterm-signing`, puts it on the clipboard as text and opens the
+GitHub page for adding secrets. Add two:
 
 | Secret | Value |
 |---|---|
-| `ANDROID_KEYSTORE_BASE64` | the file as Base64, see below |
+| `ANDROID_KEYSTORE_BASE64` | paste the clipboard |
 | `ANDROID_KEYSTORE_PASSWORD` | the password you chose |
-| `ANDROID_KEY_ALIAS` | `ternterm` |
-| `ANDROID_KEY_PASSWORD` | the same password (PKCS12 has only one) |
 
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\ternterm-release.jks")) | Set-Clipboard
-```
+(For a key made another way, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD` can be
+set too; they default to `ternterm` and the same password.)
 
-Without these secrets a release still works; it just has no APK.
+Without these secrets everything else still works; there is just no signed APK.
 
 The application ID `io.github.chengyouzhan.ternterm` can't change after the first
 release: Android would treat it as a different app.

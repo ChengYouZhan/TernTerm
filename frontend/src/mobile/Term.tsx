@@ -3,17 +3,17 @@ import {Terminal} from '@xterm/xterm'
 import {FitAddon} from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import {orderedWriter} from '../termwrite'
+import {CommandCapture} from '../cmdcapture'
 import {api, InputMode, on, Output, Session} from './api'
-import {applyMods, b64ToBytes, KeyName, keySeq, Mods, typedText, unseen} from './keys'
+import History from './History'
+import {applyMods, b64ToBytes, ctrlKey, KeyName, keySeq, Mods, SHORTCUTS, typedText, unseen} from './keys'
 import type {T} from './strings'
 
 const THEME = {background: '#181a1f', foreground: '#d7dae0', cursor: '#d7dae0', selectionBackground: '#264f78'}
 const NO_MODS: Mods = {ctrl: false, alt: false}
-const KEYS: { label: string, key?: KeyName, text?: string }[] = [
-    {label: '↑', key: 'Up'}, {label: '↓', key: 'Down'}, {label: '←', key: 'Left'}, {label: '→', key: 'Right'},
-    {label: '/', text: '/'}, {label: '-', text: '-'}, {label: '|', text: '|'}, {label: '~', text: '~'},
-    {label: 'Home', key: 'Home'}, {label: 'End', key: 'End'}, {label: 'PgUp', key: 'PgUp'}, {label: 'PgDn', key: 'PgDn'},
-]
+const ARROWS: [string, KeyName][] = [['↑', 'Up'], ['↓', 'Down'], ['←', 'Left'], ['→', 'Right']]
+const PAGING: KeyName[] = ['Home', 'End', 'PgUp', 'PgDn']
+const SYMBOLS = ['/', '-', '|', '~']
 
 function screenText(term: Terminal): string {
     const buf = term.buffer.active
@@ -34,12 +34,13 @@ export default function Term({session, visible, fontSize, t, onExit}: {
     const term = useRef<Terminal | null>(null)
     const fit = useRef<() => void>(() => {})
     const send = useRef<(data: string) => void>(() => {})
+    const typeCommand = useRef<(cmd: string) => void>(() => {})
     const mods = useRef<Mods>(NO_MODS)
     const mode = useRef<InputMode>('latin')
     const [armed, setArmed] = useState<Mods>(NO_MODS)
     const [ime, setIme] = useState(false)
     const [composing, setComposing] = useState('')
-    const [sheet, setSheet] = useState<{ kind: 'text', text: string } | { kind: 'favorites', list: string[] } | null>(null)
+    const [sheet, setSheet] = useState<{ kind: 'text', text: string } | { kind: 'history' } | null>(null)
     const exitRef = useRef(onExit)
     exitRef.current = onExit
     const id = session.id
@@ -54,10 +55,23 @@ export default function Term({session, visible, fontSize, t, onExit}: {
         x.open(el)
         term.current = x
         const write = orderedWriter(d => api.write(id, d))
+        const capture = new CommandCapture(x)
         send.current = d => {
             const m = mods.current
             if (m.ctrl || m.alt) arm(NO_MODS)
-            write(applyMods(d, m))
+            const data = applyMods(d, m)
+            const cmd = capture.input(data) // before the echo arrives
+            if (cmd) api.historyAdd(session.machine, cmd).catch(() => { /* only the history misses it */ })
+            write(data)
+        }
+        // Replaces a half-typed line (Ctrl+E Ctrl+U), but full-screen programs
+        // such as tmux only get the text. Never presses Enter.
+        typeCommand.current = cmd => {
+            arm(NO_MODS)
+            const shell = x.buffer.active.type === 'normal'
+            if (shell) capture.mark()
+            write((shell ? '\x05\x15' : '') + cmd)
+            x.scrollToBottom()
         }
 
         let cols = 0, rows = 0
@@ -67,6 +81,7 @@ export default function Term({session, visible, fontSize, t, onExit}: {
             if (x.cols === cols && x.rows === rows) return
             cols = x.cols
             rows = x.rows
+            capture.moved()
             api.resize(id, cols, rows).catch(() => { /* the session has ended */ })
         }
         const ro = new ResizeObserver(() => fit.current())
@@ -153,13 +168,12 @@ export default function Term({session, visible, fontSize, t, onExit}: {
         return () => { offInput(); offComposing() }
     }, [visible])
 
-    const press = (k: typeof KEYS[number]) => {
+    const press = (key: KeyName) => {
         const x = term.current
         if (!x) return
-        if (k.text) { send.current(k.text); return }
         const m = mods.current
         arm(NO_MODS)
-        send.current(keySeq(k.key!, x.modes.applicationCursorKeysMode, m))
+        send.current(keySeq(key, x.modes.applicationCursorKeysMode, m))
     }
     const switchKeyboard = () => {
         mode.current = ime ? 'latin' : 'ime'
@@ -168,7 +182,8 @@ export default function Term({session, visible, fontSize, t, onExit}: {
         api.inputMode(mode.current)
     }
     const paste = () => api.clipboardRead().then(s => { if (s) term.current?.paste(s) })
-    const favorites = () => api.favorites(session.machine).then(list => setSheet({kind: 'favorites', list}))
+    // Without the focus, keys can't reach the terminal hidden behind the sheet.
+    const openSheet = (s: typeof sheet) => { term.current?.blur(); setSheet(s) }
     // Keeps the terminal focused, so the keyboard stays open.
     const hold = (e: React.PointerEvent | React.MouseEvent) => e.preventDefault()
 
@@ -179,36 +194,41 @@ export default function Term({session, visible, fontSize, t, onExit}: {
             {composing && <div className="composing">{composing}</div>}
             {!session.exited && (
                 <div className="keybar" onMouseDown={hold}>
-                    <button onClick={() => press({label: '', key: 'Esc'})}>Esc</button>
-                    <button onClick={() => press({label: '', key: 'Tab'})}>Tab</button>
-                    <button className={armed.ctrl ? 'on' : ''} aria-pressed={armed.ctrl}
-                            onClick={() => arm({...mods.current, ctrl: !mods.current.ctrl})}>Ctrl</button>
-                    <button className={armed.alt ? 'on' : ''} aria-pressed={armed.alt}
-                            onClick={() => arm({...mods.current, alt: !mods.current.alt})}>Alt</button>
-                    <button aria-label={ime ? t('ime') : t('latin')} onClick={switchKeyboard}>{ime ? '中' : 'A'}</button>
-                    {KEYS.map(k => <button key={k.label} onClick={() => press(k)}>{k.label}</button>)}
-                    <button aria-label={t('paste')} onClick={paste}>📋</button>
-                    <button aria-label={t('favorites')} onClick={favorites}>★</button>
-                    <button aria-label={t('screenText')}
-                            onClick={() => term.current && setSheet({kind: 'text', text: screenText(term.current)})}>⧉</button>
+                    <div className="keyrow">
+                        <button onClick={() => press('Esc')}>Esc</button>
+                        <button onClick={() => press('Tab')}>Tab</button>
+                        <button aria-label={t('history')} onClick={() => openSheet({kind: 'history'})}>🕘</button>
+                        {SHORTCUTS.map(k => (
+                            <button key={k} aria-label={`Ctrl+${k}`} onClick={() => send.current(ctrlKey(k))}>^{k}</button>
+                        ))}
+                        {PAGING.map(k => <button key={k} onClick={() => press(k)}>{k}</button>)}
+                    </div>
+                    <div className="keyrow">
+                        <button className={armed.ctrl ? 'on' : ''} aria-pressed={armed.ctrl}
+                                onClick={() => arm({...mods.current, ctrl: !mods.current.ctrl})}>Ctrl</button>
+                        <button className={armed.alt ? 'on' : ''} aria-pressed={armed.alt}
+                                onClick={() => arm({...mods.current, alt: !mods.current.alt})}>Alt</button>
+                        <button aria-label={ime ? t('ime') : t('latin')} onClick={switchKeyboard}>{ime ? '中' : 'A'}</button>
+                        {ARROWS.map(([label, k]) => <button key={k} aria-label={k} onClick={() => press(k)}>{label}</button>)}
+                        <button aria-label={t('paste')} onClick={paste}>📋</button>
+                        {SYMBOLS.map(s => <button key={s} onClick={() => send.current(s)}>{s}</button>)}
+                        <button aria-label={t('screenText')}
+                                onClick={() => term.current && openSheet({kind: 'text', text: screenText(term.current)})}>⧉</button>
+                    </div>
                 </div>
             )}
-            {sheet && (
-                <div className="sheet" role="dialog">
+            {sheet?.kind === 'history' && (
+                <History machine={session.machine} t={t} onClose={() => setSheet(null)}
+                         onType={cmd => { typeCommand.current(cmd); setSheet(null); term.current?.focus() }}/>
+            )}
+            {sheet?.kind === 'text' && (
+                <div className="sheet" role="dialog" aria-label={t('screenText')}>
                     <header>
-                        <h2>{sheet.kind === 'text' ? t('screenText') : t('favorites')}</h2>
-                        {sheet.kind === 'text' && <button onClick={() => api.clipboardWrite(sheet.text)}>{t('copy')}</button>}
+                        <h2>{t('screenText')}</h2>
+                        <button onClick={() => api.clipboardWrite(sheet.text)}>{t('copy')}</button>
                         <button onClick={() => setSheet(null)}>{t('close')}</button>
                     </header>
-                    {sheet.kind === 'text' ? <pre>{sheet.text}</pre> : (
-                        <ul>
-                            {sheet.list.length === 0 && <li className="hint">{t('noFavorites')}</li>}
-                            {/* Typed, not run: Enter is up to the user. */}
-                            {sheet.list.map(c => (
-                                <li key={c}><button onClick={() => { send.current(c); setSheet(null) }}><code>{c}</code></button></li>
-                            ))}
-                        </ul>
-                    )}
+                    <pre>{sheet.text}</pre>
                 </div>
             )}
         </div>

@@ -3,7 +3,7 @@
 [English](android.md)
 
 Android 8.0 以上的 SSH 終端機，連線設定從電腦版帶過來。第一版包含：已存連線（密碼或私鑰）、
-Cloudflare Access、主機金鑰確認、多分頁、按鍵列（Esc、Tab、Ctrl、Alt、方向鍵等）、收藏指令。
+Cloudflare Access、主機金鑰確認、多分頁、兩排終端機按鍵（Esc、Tab、Ctrl+C、方向鍵等）、指令歷史與收藏。
 SFTP、埠轉發、Serial、ADB、插件和 MCP 目前只有電腦版有。
 
 ## 從電腦搬移連線
@@ -18,6 +18,9 @@ SFTP、埠轉發、Serial、ADB、插件和 MCP 目前只有電腦版有。
 
 - **中文等輸入法**：按按鍵列的 **A** 會切換成 **中**。「A」模式每個鍵立即送出，不會自動校正；
   「中」模式可正常使用輸入法，選字後才送出。
+- **指令歷史**（🕘）依機器存在手機上，和 shell 自己的歷史一樣是純文字。點一下會輸入指令，由你按
+  Enter。開頭加一個空格的指令不會記錄；在 `tmux` 等全螢幕程式裡執行的指令也不會記錄。電腦版備份
+  會帶來收藏，但不含歷史。
 - **Cloudflare Access**：ProxyCommand 是 `cloudflared access ssh --hostname …` 的連線可直接使用，
   手機不需安裝 `cloudflared`。登入時會開啟手機瀏覽器，完成後回到 App。登入會記住，直到
   Cloudflare 讓它過期。其他 ProxyCommand 無法在手機上執行。
@@ -45,8 +48,8 @@ SFTP、埠轉發、Serial、ADB、插件和 MCP 目前只有電腦版有。
 測試版 APK 在該次執行的 **Artifacts**（`ternterm-android-debug`），可和正式版並存。每次執行的
 測試簽章都不同，安裝新的測試版前要先移除舊的（資料會一併刪除）。
 
-推送版本標籤（`v1.6.0`）時還會編譯**正式簽章**的 APK，附到 `release.yml` 建立的 Release。
-這需要先設定一次簽章金鑰。
+設定好簽章金鑰後，每次推送還會編譯**正式簽章**的 APK（artifact `ternterm-android-release`），
+可直接更新已安裝的正式版並保留資料。推送版本標籤（`v1.6.0`）時會附到 `release.yml` 建立的 Release。
 
 ### 簽章金鑰（只做一次）
 
@@ -54,25 +57,20 @@ Android 只接受同一把金鑰簽的更新。**金鑰或密碼遺失，使用�
 安全的地方，不要放進儲存庫。
 
 ```powershell
-keytool -genkeypair -keystore ternterm-release.jks -storetype PKCS12 -alias ternterm -keyalg RSA -keysize 4096 -validity 10000
+powershell -ExecutionPolicy Bypass -File scripts\android-signing-key.ps1
 ```
 
-（`keytool` 在 JDK 的 `bin` 資料夾；裝了 Android Studio 的話在
-`C:\Program Files\Android\Android Studio\jbr\bin`。）
-
-接著在 **Settings → Secrets and variables → Actions** 新增四個 secret：
+腳本會請你設定密碼，把金鑰建立在 `%USERPROFILE%\ternterm-signing`，再把金鑰內容放到剪貼簿，
+並開啟 GitHub 新增 secret 的頁面。請新增兩個：
 
 | Secret | 內容 |
 |---|---|
-| `ANDROID_KEYSTORE_BASE64` | 金鑰檔的 Base64，見下方指令 |
+| `ANDROID_KEYSTORE_BASE64` | 直接貼上剪貼簿 |
 | `ANDROID_KEYSTORE_PASSWORD` | 你設定的密碼 |
-| `ANDROID_KEY_ALIAS` | `ternterm` |
-| `ANDROID_KEY_PASSWORD` | 同一個密碼（PKCS12 只有一個） |
 
-```powershell
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD\ternterm-release.jks")) | Set-Clipboard
-```
+（金鑰若是用其他方式建立的，可再設定 `ANDROID_KEY_ALIAS` 和 `ANDROID_KEY_PASSWORD`；
+預設是 `ternterm` 和同一個密碼。）
 
-沒有設定這些 secret 時，發布照常進行，只是沒有 APK。
+沒有設定這些 secret 時，其他部分照常運作，只是沒有正式簽章的 APK。
 
 應用程式 ID `io.github.chengyouzhan.ternterm` 在第一次發布後就不能再改，否則會被當成另一個 App。

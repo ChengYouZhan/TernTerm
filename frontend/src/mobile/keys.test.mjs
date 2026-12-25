@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {applyMods, keySeq, typedText, unseen} from './keys.ts'
+import {applyMods, ctrlKey, keySeq, SHORTCUTS, typedText, unseen} from './keys.ts'
 
 const none = {ctrl: false, alt: false}
 const ctrl = {ctrl: true, alt: false}
@@ -26,6 +26,14 @@ test('Ctrl and Alt change one character only', () => {
     assert.equal(applyMods('ls -l', ctrl), 'ls -l')
     assert.equal(applyMods('中', ctrl), '中')
     assert.equal(applyMods('c', none), 'c')
+})
+
+test('shortcut buttons send control characters', () => {
+    assert.equal(ctrlKey('C'), '\x03')
+    assert.equal(ctrlKey('Z'), '\x1a')
+    for (const k of SHORTCUTS) assert.ok(ctrlKey(k) < ' ')
+    // An armed Ctrl does not change them again.
+    assert.equal(applyMods('\x03', ctrl), '\x03')
 })
 
 test('Enter from a keyboard becomes a carriage return', () => {

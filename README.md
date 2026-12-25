@@ -213,7 +213,7 @@ docs/plugins.md           Plugin developer guide
 - [x] P4: Live terminal session logging (`.log` with ANSI stripping & timestamps) & scrollback export
 - [x] P4: `~/.ssh/config` import, collapsible Saved SSH folders/tags & search
 - [x] P4: Settings & profiles JSON backup/import (passwords excluded) & manual GitHub Release updater
-- [x] Android app, phase 1: SSH terminal, Cloudflare Access, import of the desktop backup (`docs/android.md`)
+- [x] Android app, phase 1: SSH terminal, command history, Cloudflare Access, import of the desktop backup (`docs/android.md`)
 - [ ] Android app, phase 2: encrypted export file with secrets, fingerprint unlock, SFTP
 
 ## License

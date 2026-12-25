@@ -292,11 +292,18 @@ func (c *Core) routes() map[string]handler {
 			}
 			return none{}, nil
 		}),
-		"Favorites": fn1(func(machine string) ([]string, error) {
-			if f := c.history.ExportFavorites()[machine]; f != nil {
-				return f, nil
-			}
-			return []string{}, nil
+		"History": fn1(c.history.List),
+		"HistoryAdd": fn2(func(machine, cmd string) (none, error) {
+			return none{}, c.history.Add(machine, cmd)
+		}),
+		"HistoryPin": fn2(func(machine string, e history.Entry) (none, error) {
+			return none{}, c.history.SetFavorite(machine, e.Cmd, e.Fav != 0)
+		}),
+		"HistoryDelete": fn2(func(machine, cmd string) (none, error) {
+			return none{}, c.history.Delete(machine, cmd)
+		}),
+		"HistoryClear": fn1(func(machine string) (none, error) {
+			return none{}, c.history.Clear(machine)
 		}),
 	}
 }
