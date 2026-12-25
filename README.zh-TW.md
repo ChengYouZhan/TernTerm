@@ -99,6 +99,7 @@ internal/
   module/                 微核心：Module 介面 + Manager（啟動/停止/執行期開關）
   config/                 使用者設定（<UserConfigDir>/Ternterm/config.json）
   events/                 Emitter：後端 → 前端事件（與 Wails runtime 解耦）
+  wailsevents/            電腦版的 Emitter（Wails runtime）
   terminal/               終端 session 管理；Backend 介面（PTY/SSH/Serial/ADB 共用）
   localshell/             模組：本機 Shell（Windows ConPTY / Unix PTY）+ 本地檔案管理（磁碟清單、複製佇列、編輯器）
   sshterm/                模組：SSH（密碼/金鑰、ProxyCommand/Cloudflare Access、known_hosts 指紋確認、~/.ssh/config 匯入、分組與標籤）
@@ -123,6 +124,10 @@ internal/
   llm/                    本地 LLM 客戶端（OpenAI 相容 API，串流回覆）
   fakesh/                 測試用：模擬遠端 shell 指令（tar/rm/mkdir/mv/du）
   device/                 設備註冊表 + Serial 埠枚舉（每 2 秒輪詢，有變化才推送）
+  cfaccess/               手機用的 Cloudflare Access 用戶端（瀏覽器登入 + WebSocket，不需 cloudflared）
+  mobilecore/             Android 版後端：以 JSON 呼叫 sshterm、history、backup
+mobile/                   mobilecore 的 gomobile 綁定
+android/                  Android App（Kotlin 外殼，見 docs/android.zh-TW.md），介面在 frontend/src/mobile/
 frontend/src/
   App.tsx                 Home 分頁 + 側欄（SSH/ADB 分頁時切換成對應的檔案面板）+ 雙欄分割分頁
   MenuBar.tsx             無邊框自訂標題列與選單（File / Edit / View / Settings）
@@ -199,6 +204,8 @@ docs/plugins.md           插件開發說明
 - [x] P4：終端機即時日誌錄製（去 ANSI / 時間戳）與目前輸出匯出
 - [x] P4：`~/.ssh/config` 匯入、Saved SSH 可摺疊資料夾分組、標籤與搜尋
 - [x] P4：設定與連線清單 JSON 備份／還原（不含密碼）與手動 GitHub Release 自動更新重啟
+- [x] Android 版第一階段：SSH 終端機、Cloudflare Access、匯入電腦版備份（`docs/android.zh-TW.md`）
+- [ ] Android 版第二階段：可含密碼的加密匯出檔、指紋解鎖、SFTP
 
 ## 授權
 

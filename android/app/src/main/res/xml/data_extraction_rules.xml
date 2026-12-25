@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Nothing is copied to a cloud backup or a new phone: saved passwords and
+     keys can only be decrypted on this device. -->
+<data-extraction-rules>
+    <cloud-backup><exclude domain="root" /><exclude domain="file" /></cloud-backup>
+    <device-transfer><exclude domain="root" /><exclude domain="file" /></device-transfer>
+</data-extraction-rules>

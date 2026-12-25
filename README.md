@@ -104,6 +104,7 @@ internal/
   module/                 Micro-kernel: Module interface + Manager (start/stop/runtime toggle)
   config/                 User configuration (<UserConfigDir>/Ternterm/config.json)
   events/                 Emitter: backend -> frontend events (decoupled from Wails runtime)
+  wailsevents/            The desktop's Emitter (Wails runtime)
   terminal/               Terminal session manager; shared Backend interface (PTY/SSH/Serial/ADB)
   localshell/             Module: local shell (Windows ConPTY / Unix PTY) + local file manager (drive listing, copy queue, editor)
   sshterm/                Module: SSH (password/key, ProxyCommand/Cloudflare Access, TOFU known_hosts, saved profiles, ~/.ssh/config import)
@@ -130,6 +131,10 @@ internal/
   llm/                    Local LLM client (OpenAI-compatible streaming API)
   fakesh/                 Test helper: fake remote shell commands (tar/rm/mkdir/mv/du)
   device/                 Device registry + serial port polling (2s interval, emits only on real changes)
+  cfaccess/               Cloudflare Access client for the phone (browser login + WebSocket, no cloudflared)
+  mobilecore/             Backend of the Android app: JSON calls around sshterm, history & backup
+mobile/                   gomobile binding of mobilecore
+android/                  Android app (Kotlin shell; see docs/android.md). Its UI is frontend/src/mobile/
 frontend/src/
   App.tsx                 Home tab + sidebar (switches to active pane's file panel) + split-view tabs
   MenuBar.tsx             Frameless custom titlebar & menus (File / Edit / View / Settings)
@@ -208,6 +213,8 @@ docs/plugins.md           Plugin developer guide
 - [x] P4: Live terminal session logging (`.log` with ANSI stripping & timestamps) & scrollback export
 - [x] P4: `~/.ssh/config` import, collapsible Saved SSH folders/tags & search
 - [x] P4: Settings & profiles JSON backup/import (passwords excluded) & manual GitHub Release updater
+- [x] Android app, phase 1: SSH terminal, Cloudflare Access, import of the desktop backup (`docs/android.md`)
+- [ ] Android app, phase 2: encrypted export file with secrets, fingerprint unlock, SFTP
 
 ## License
 

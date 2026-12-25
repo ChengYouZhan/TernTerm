@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_sessions">使用中的連線</string>
+    <plurals name="sessions_open">
+        <item quantity="other">%d 個連線使用中</item>
+    </plurals>
+    <string name="webview_too_old">Ternterm 需要較新的 Android System WebView，請到 Play 商店更新。</string>
+</resources>

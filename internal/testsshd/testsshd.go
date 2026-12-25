@@ -4,6 +4,7 @@
 package testsshd
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -24,6 +25,8 @@ type Config struct {
 	Addr     string // default 127.0.0.1:0
 	User     string
 	Password string
+	// AuthorizedKey may log in too, when set.
+	AuthorizedKey ssh.PublicKey
 	// SFTPRoot is the directory served over SFTP (its working directory).
 	SFTPRoot string
 	// Shell handles "shell" requests; nil = echo everything back with "echo:".
@@ -72,6 +75,14 @@ func Start(cfg Config) (*Server, error) {
 			}
 			return nil, errors.New("denied")
 		},
+	}
+	if cfg.AuthorizedKey != nil {
+		sc.PublicKeyCallback = func(c ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+			if c.User() == cfg.User && bytes.Equal(key.Marshal(), cfg.AuthorizedKey.Marshal()) {
+				return nil, nil
+			}
+			return nil, errors.New("denied")
+		}
 	}
 	sc.AddHostKey(signer)
 	ln, err := net.Listen("tcp", cfg.Addr)

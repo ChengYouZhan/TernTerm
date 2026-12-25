@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Ternterm</string>
+    <string name="channel_sessions">Open sessions</string>
+    <plurals name="sessions_open">
+        <item quantity="one">%d connection open</item>
+        <item quantity="other">%d connections open</item>
+    </plurals>
+    <string name="webview_too_old">Ternterm needs a newer Android System WebView. Update it in the Play Store.</string>
+</resources>

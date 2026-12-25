@@ -76,14 +76,23 @@ func (s *Service) ImportFromFile(path string, merge bool) (Summary, error) {
 	if err != nil {
 		return Summary{}, err
 	}
-	var b Bundle
-	if err := json.Unmarshal(raw, &b); err != nil {
-		return Summary{}, fmt.Errorf("invalid backup JSON: %w", err)
-	}
-	if b.SchemaVersion <= 0 || b.SchemaVersion > SchemaVersion {
-		return Summary{}, errors.New("unsupported backup schema version")
+	b, err := Parse(raw)
+	if err != nil {
+		return Summary{}, err
 	}
 	return s.Apply(b, merge)
+}
+
+// Parse reads a backup file's contents without applying them.
+func Parse(raw []byte) (Bundle, error) {
+	var b Bundle
+	if err := json.Unmarshal(raw, &b); err != nil {
+		return Bundle{}, fmt.Errorf("invalid backup JSON: %w", err)
+	}
+	if b.SchemaVersion <= 0 || b.SchemaVersion > SchemaVersion {
+		return Bundle{}, errors.New("unsupported backup schema version")
+	}
+	return b, nil
 }
 
 // Apply writes the bundle contents into Ternterm's stores.

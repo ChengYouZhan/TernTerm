@@ -81,6 +81,7 @@ type Module struct {
 	clients map[string]*ssh.Client // terminal session ID -> its SSH connection
 	onClose []func(sessionID string)
 	khMu    sync.Mutex             // serializes known_hosts writes
+	access  AccessDialer           // see SetAccessDialer; nil on the desktop
 }
 
 // OnSessionClose registers a callback fired whenever an SSH session closes.
@@ -155,7 +156,7 @@ func (m *Module) Connect(o Options) (ConnectResult, error) {
 		}
 		o.Password = pw
 	}
-	auth, err := authMethods(o)
+	auth, err := m.authMethods(o)
 	if err != nil {
 		return ConnectResult{}, err
 	}
@@ -173,7 +174,15 @@ func (m *Module) Connect(o Options) (ConnectResult, error) {
 
 	var raw net.Conn
 	var proxy *proxyConn
-	if pc := strings.TrimSpace(o.ProxyCommand); pc != "" {
+	if pc := strings.TrimSpace(o.ProxyCommand); pc != "" && m.access != nil {
+		name, err := accessHostname(pc, o.Host, o.Port)
+		if err != nil {
+			return ConnectResult{}, err
+		}
+		if raw, err = m.access(ctx, name); err != nil {
+			return ConnectResult{}, err
+		}
+	} else if pc != "" {
 		proxy, err = dialProxyCommand(ctx, pc, o.Host, o.Port)
 		if err != nil {
 			return ConnectResult{}, err
@@ -362,7 +371,7 @@ func (m *Module) replaceKnownHost(path string, old []knownhosts.KnownKey, hostna
 	return m.appendKnownHost(path, hostname, remote, key)
 }
 
-func authMethods(o Options) ([]ssh.AuthMethod, error) {
+func (m *Module) authMethods(o Options) ([]ssh.AuthMethod, error) {
 	switch o.Auth {
 	case "", "password":
 		pw := o.Password
@@ -389,7 +398,7 @@ func authMethods(o Options) ([]ssh.AuthMethod, error) {
 		var signers []ssh.Signer
 		var lastErr error
 		for _, p := range paths {
-			b, err := os.ReadFile(p)
+			b, err := m.readKey(p)
 			if err != nil {
 				if o.KeyPath != "" {
 					return nil, err
@@ -404,11 +413,11 @@ func authMethods(o Options) ([]ssh.AuthMethod, error) {
 			}
 			var pm *ssh.PassphraseMissingError
 			if errors.As(err, &pm) {
-				lastErr = fmt.Errorf("%s is protected: enter its passphrase", filepath.Base(p))
+				lastErr = fmt.Errorf("%s is protected: enter its passphrase", keyLabel(p, filepath.Base(p)))
 				continue
 			}
 			if err != nil {
-				lastErr = fmt.Errorf("%s: %w", filepath.Base(p), err)
+				lastErr = fmt.Errorf("%s: %w", keyLabel(p, filepath.Base(p)), err)
 				continue
 			}
 			signers = append(signers, s)

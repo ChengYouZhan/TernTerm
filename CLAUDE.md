@@ -24,8 +24,14 @@ go vet ./...
 cd frontend; npx tsc --noEmit   # frontend type-check
 go run ./cmd/devsshd       # local SSH+SFTP test server (see its doc comment; -shell for Git Bash)
 go run ./cmd/devllm        # fake OpenAI-compatible LLM on 127.0.0.1:11435 (model devllm)
-go run ./cmd/genicon       # regenerate the app icon (PNG, ICO, SVG) from one shape list
+go run ./cmd/genicon       # regenerate the app icon (PNG, ICO, SVG, Android) from one shape list
 go run ./cmd/gensite       # regenerate docs/zh-TW/ and sitemap.xml after editing docs/index.html or its zh-TW.json
+```
+
+Android (Git Bash, with `ANDROID_HOME` and `JAVA_HOME` set; see docs/android.md):
+
+```bash
+(cd frontend && npm run build:mobile); ./scripts/android-core.sh; (cd android && ./gradlew :app:assembleDebug)
 ```
 
 `build/bin/ternterm-dev.exe` belongs to `wails dev` and is deleted when it
@@ -74,6 +80,17 @@ Apache-2.0, ISC, MPL-2.0 for unmodified use); no GPL/AGPL.
   Root-owned files go through `sftpfs/sudo.go` (`sudo -S`, content staged
   in a 0600 temp file so the password, sent only on stdin, can never land
   in the file). The sudo password is kept in memory per editor tab only.
+
+## Android
+
+- SSH and data stay in Go (`internal/mobilecore`, bound through `mobile/`), so
+  connections survive Android destroying the page. Kotlin (`android/`) only
+  does what needs the platform; the UI is `frontend/src/mobile/`.
+- Nothing `mobilecore` imports may depend on Wails, or on running programs:
+  Cloudflare Access is `internal/cfaccess`, not the `cloudflared` binary.
+- Secrets and private keys go through `secrets.Sealed` (Android Keystore).
+- Never change the application ID, and never commit a signing key.
+- Test on an emulator, not on the owner's phone.
 
 ## Plugins
 

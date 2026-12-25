@@ -1,0 +1,144 @@
+name: Android
+
+# Pull requests and pushes that touch the app: tests and a debug APK (as a
+# workflow artifact). Release tags: a signed APK attached to the release.
+# See docs/android.md for the signing secrets.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths: &paths
+      - "android/**"
+      - "mobile/**"
+      - "internal/**"
+      - "frontend/**"
+      - "go.mod"
+      - "go.sum"
+      - "scripts/android-*.sh"
+      - ".github/workflows/android.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach a signed APK to (empty: debug APK only)"
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+    outputs:
+      signed: ${{ steps.release.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - name: Install the Android SDK packages
+        run: |
+          NDK="$(sed -n 's/^ndkVersion=//p' android/gradle.properties)"
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          (yes || true) | "$SDKMANAGER" --licenses > /dev/null
+          "$SDKMANAGER" "ndk;$NDK" "platforms;android-37.0" "build-tools;36.0.0"
+
+      - name: Test the Go code the app uses
+        run: go test ./internal/mobilecore ./internal/cfaccess ./internal/sshterm ./internal/secrets ./internal/backup ./internal/history ./internal/config ./internal/terminal
+      - name: Build the UI
+        working-directory: frontend
+        run: |
+          npm ci
+          npm test
+          npm run build:mobile
+      - name: Build the Go core
+        run: ./scripts/android-core.sh "$TAG"
+      - name: Check the 16 KB page alignment
+        run: ./scripts/android-check-align.sh
+
+      - name: Build the debug APK
+        working-directory: android
+        run: ./gradlew :app:assembleDebug :app:lintDebug ${TAG:+-PappVersion="$TAG"}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ternterm-android-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Build the signed APK
+        id: release
+        if: env.TAG != ''
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No signing key is set up, so this release gets no APK. See docs/android.md."
+            exit 0
+          fi
+          export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          trap 'rm -f "$ANDROID_KEYSTORE_FILE"' EXIT
+          base64 -d <<< "$KEYSTORE_BASE64" > "$ANDROID_KEYSTORE_FILE"
+          (cd android && ./gradlew :app:assembleRelease -PappVersion="$TAG")
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$APK"
+          mkdir -p dist
+          cp "$APK" "dist/Ternterm-${TAG#v}-android-arm64.apk"
+          cp "$APK" dist/Ternterm-android.apk # for the permanent latest/download link
+          (cd dist && for f in *.apk; do sha256sum "$f" > "$f.sha256"; done)
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v6
+        if: steps.release.outputs.signed == 'true'
+        with:
+          name: ternterm-android-release
+          path: dist/
+          if-no-files-found: error
+
+  attach:
+    needs: build
+    if: needs.build.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ternterm-android-release
+          path: dist
+      - name: Attach the APK to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          # release.yml creates the release once every desktop build is done.
+          for _ in $(seq 60); do
+            if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+              gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::Release $TAG did not appear within 30 minutes. Run this workflow by hand with the tag."
+          exit 1

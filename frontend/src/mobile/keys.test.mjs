@@ -1,0 +1,42 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {applyMods, keySeq, typedText, unseen} from './keys.ts'
+
+const none = {ctrl: false, alt: false}
+const ctrl = {ctrl: true, alt: false}
+const alt = {ctrl: false, alt: true}
+
+test('cursor keys follow the application cursor mode', () => {
+    assert.equal(keySeq('Up', false, none), '\x1b[A')
+    assert.equal(keySeq('Up', true, none), '\x1bOA')
+    assert.equal(keySeq('Left', true, ctrl), '\x1b[1;5D')
+    assert.equal(keySeq('PgDn', false, none), '\x1b[6~')
+    assert.equal(keySeq('PgUp', false, alt), '\x1b[5;3~')
+    assert.equal(keySeq('Esc', true, none), '\x1b')
+    assert.equal(keySeq('Tab', false, none), '\t')
+})
+
+test('Ctrl and Alt change one character only', () => {
+    assert.equal(applyMods('c', ctrl), '\x03')
+    assert.equal(applyMods('C', ctrl), '\x03')
+    assert.equal(applyMods('[', ctrl), '\x1b')
+    assert.equal(applyMods(' ', ctrl), '\0')
+    assert.equal(applyMods('b', alt), '\x1bb')
+    assert.equal(applyMods('x', {ctrl: true, alt: true}), '\x1b\x18')
+    assert.equal(applyMods('ls -l', ctrl), 'ls -l')
+    assert.equal(applyMods('中', ctrl), '中')
+    assert.equal(applyMods('c', none), 'c')
+})
+
+test('Enter from a keyboard becomes a carriage return', () => {
+    assert.equal(typedText('ls\n'), 'ls\r')
+    assert.equal(typedText('a\r\nb'), 'a\rb')
+})
+
+test('output already covered by a replay is not drawn twice', () => {
+    const b = new Uint8Array([1, 2, 3, 4])
+    assert.deepEqual([...unseen(b, 4, 0)], [1, 2, 3, 4])
+    assert.deepEqual([...unseen(b, 10, 8)], [3, 4])
+    assert.deepEqual([...unseen(b, 10, 10)], [])
+    assert.deepEqual([...unseen(b, 10, 12)], [])
+})
