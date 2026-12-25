@@ -14,7 +14,6 @@ import (
 	"ternterm/internal/clipath"
 	"ternterm/internal/config"
 	"ternterm/internal/device"
-	"ternterm/internal/events"
 	"ternterm/internal/history"
 	"ternterm/internal/llm"
 	"ternterm/internal/localshell"
@@ -34,6 +33,7 @@ import (
 	"ternterm/internal/textfile"
 	"ternterm/internal/updater"
 	"ternterm/internal/version"
+	"ternterm/internal/wailsevents"
 	"ternterm/internal/xfer"
 
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -44,7 +44,7 @@ import (
 // in frontend/wailsjs/go/main/App). Keep it thin: real logic lives in internal/.
 type App struct {
 	ctx        context.Context
-	emit       *events.Wails
+	emit       *wailsevents.Emitter
 	store      *config.Store
 	modules    *module.Manager
 	terms      *terminal.Manager
@@ -69,7 +69,7 @@ type App struct {
 }
 
 func NewApp(store *config.Store, bundledPlugins fs.FS) *App {
-	emit := &events.Wails{}
+	emit := &wailsevents.Emitter{}
 	terms := terminal.NewManager(emit)
 	devices := device.NewRegistry(emit)
 	a := &App{
