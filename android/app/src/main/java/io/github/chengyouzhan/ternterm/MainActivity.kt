@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
             this,
             onText = { bridge.event("input:text", JSONObject.quote(it)) },
             onComposing = { bridge.event("input:composing", JSONObject.quote(it)) },
+            onPaste = { bridge.event("input:paste", "null") }, // the page reads the clipboard
         )
         view.setBackgroundColor(getColor(R.color.background))
         view.settings.apply {

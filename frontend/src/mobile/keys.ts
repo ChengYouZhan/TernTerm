@@ -48,6 +48,12 @@ export function typedText(s: string): string {
     return s.replace(/\r\n|\n/g, '\r')
 }
 
+// isPaste tells a pasted block from typing. A keyboard's clipboard hands over
+// its text like a typed word; sent as is, every line of it would run at once.
+export function isPaste(s: string): boolean {
+    return s.length > 1 && /[\r\n]/.test(s) && s !== '\r\n'
+}
+
 export function b64ToBytes(b64: string): Uint8Array {
     const bin = atob(b64)
     const out = new Uint8Array(bin.length)

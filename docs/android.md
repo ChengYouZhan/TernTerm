@@ -52,6 +52,7 @@ Needs Go, Node.js, a JDK (17 or later), and an Android SDK with the NDK version 
 (cd frontend && npm ci && npm run build:mobile)   # UI -> android/app/src/main/assets/www
 ./scripts/android-core.sh                         # Go core -> android/app/libs/ternterm-core.aar
 (cd android && ./gradlew :app:assembleDebug)      # android/app/build/outputs/apk/debug/app-debug.apk
+(cd android && ./gradlew :app:connectedDebugAndroidTest) # keyboard input tests; start an emulator first
 ```
 
 Repeat the first step after changing the UI and the second after changing Go code.

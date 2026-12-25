@@ -40,6 +40,7 @@ SFTP、埠轉發、Serial、ADB、插件和 MCP 目前只有電腦版有。
 (cd frontend && npm ci && npm run build:mobile)   # 介面
 ./scripts/android-core.sh                         # Go 核心
 (cd android && ./gradlew :app:assembleDebug)      # android/app/build/outputs/apk/debug/app-debug.apk
+(cd android && ./gradlew :app:connectedDebugAndroidTest) # 鍵盤輸入測試，要先開模擬器
 ```
 
 改了介面要重跑第一步，改了 Go 要重跑第二步。

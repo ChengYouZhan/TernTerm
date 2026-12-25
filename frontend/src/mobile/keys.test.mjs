@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {applyMods, ctrlKey, keySeq, SHORTCUTS, typedText, unseen} from './keys.ts'
+import {applyMods, ctrlKey, isPaste, keySeq, SHORTCUTS, typedText, unseen} from './keys.ts'
 
 const none = {ctrl: false, alt: false}
 const ctrl = {ctrl: true, alt: false}
@@ -39,6 +39,11 @@ test('shortcut buttons send control characters', () => {
 test('Enter from a keyboard becomes a carriage return', () => {
     assert.equal(typedText('ls\n'), 'ls\r')
     assert.equal(typedText('a\r\nb'), 'a\rb')
+})
+
+test('lines from a keyboard clipboard are pasted, not typed', () => {
+    for (const s of ['echo one\necho two', 'ls\n', 'a\r\nb']) assert.equal(isPaste(s), true, JSON.stringify(s))
+    for (const s of ['l', 'echo one', '\r', '\n', '\r\n', '你好', '']) assert.equal(isPaste(s), false, JSON.stringify(s))
 })
 
 test('output already covered by a replay is not drawn twice', () => {

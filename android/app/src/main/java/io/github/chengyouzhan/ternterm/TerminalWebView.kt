@@ -22,6 +22,7 @@ class TerminalWebView(
     context: Context,
     private val onText: (String) -> Unit,
     private val onComposing: (String) -> Unit,
+    private val onPaste: () -> Unit,
 ) : WebView(context) {
     /** "off": normal text fields. "latin": every key at once. "ime": input methods such as Zhuyin. */
     var inputMode = "off"
@@ -46,7 +47,7 @@ class TerminalWebView(
         return TerminalInput(mode)
     }
 
-    private inner class TerminalInput(private val mode: String) : BaseInputConnection(this, true) {
+    internal inner class TerminalInput(private val mode: String) : BaseInputConnection(this, true) {
         // A keyboard may finish its text after the focus has moved on.
         private fun send(s: CharSequence) {
             if (inputMode == mode && s.isNotEmpty()) onText(s.toString())
@@ -89,8 +90,19 @@ class TerminalWebView(
             return true
         }
 
+        // The Paste button of a keyboard. It sends this command instead of the
+        // text, and the base class ignores it.
+        override fun performContextMenuAction(id: Int): Boolean {
+            if (id != android.R.id.paste && id != android.R.id.pasteAsPlainText) return super.performContextMenuAction(id)
+            if (inputMode == mode) onPaste()
+            return true
+        }
+
         // Same path as text, so "ls" and Enter can't swap places.
         override fun sendKeyEvent(event: KeyEvent): Boolean {
+            if (event.keyCode == KeyEvent.KEYCODE_PASTE) {
+                return event.action != KeyEvent.ACTION_DOWN || performContextMenuAction(android.R.id.paste)
+            }
             val text = when (event.keyCode) {
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "\r"
                 KeyEvent.KEYCODE_DEL -> BACKSPACE

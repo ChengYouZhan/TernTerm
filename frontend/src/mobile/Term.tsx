@@ -6,7 +6,7 @@ import {orderedWriter} from '../termwrite'
 import {CommandCapture} from '../cmdcapture'
 import {api, InputMode, on, Output, Session} from './api'
 import History from './History'
-import {applyMods, b64ToBytes, ctrlKey, KeyName, keySeq, Mods, SHORTCUTS, typedText, unseen} from './keys'
+import {applyMods, b64ToBytes, ctrlKey, isPaste, KeyName, keySeq, Mods, SHORTCUTS, typedText, unseen} from './keys'
 import type {T} from './strings'
 
 const THEME = {background: '#181a1f', foreground: '#d7dae0', cursor: '#d7dae0', selectionBackground: '#264f78'}
@@ -162,10 +162,12 @@ export default function Term({session, visible, fontSize, t, onExit}: {
         fit.current()
         const offInput = on<string>('input:text', s => {
             term.current?.scrollToBottom()
-            send.current(typedText(s))
+            if (isPaste(s)) term.current?.paste(s)
+            else send.current(typedText(s))
         })
+        const offPaste = on('input:paste', paste)
         const offComposing = on<string>('input:composing', setComposing)
-        return () => { offInput(); offComposing() }
+        return () => { offInput(); offPaste(); offComposing() }
     }, [visible])
 
     const press = (key: KeyName) => {
