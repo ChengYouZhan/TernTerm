@@ -105,6 +105,7 @@ func sitemap() string {
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>` + siteURL + `</loc></url>
   <url><loc>` + siteURL + `zh-TW/</loc></url>
+  <url><loc>` + siteURL + `privacy/</loc></url>
 </urlset>
 `
 }

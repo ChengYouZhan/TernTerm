@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ternterm for Android: privacy policy</title>
+<meta name="description" content="What the Ternterm Android app stores and where it connects.">
+<link rel="canonical" href="https://chengyouzhan.github.io/TernTerm/privacy/">
+<link rel="icon" href="../ternterm.svg" type="image/svg+xml">
+<style>
+  :root { --bg: #181a1f; --border: #2e323a; --fg: #d7dae0; --muted: #8a909c; --accent: #5fb3f9; color-scheme: dark; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f6f8fa; --border: #d0d7de; --fg: #1f2328; --muted: #59636e; --accent: #0969da; color-scheme: light; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.7 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif; }
+  main { max-width: 720px; margin: 0 auto; padding: 32px 16px 64px; }
+  a { color: var(--accent); }
+  h1 { font-size: 1.8rem; line-height: 1.3; } h2 { font-size: 1.15rem; margin: 28px 0 4px; } p, ul { margin: 6px 0; }
+  .meta { color: var(--muted); font-size: .9rem; }
+  article + article { border-top: 1px solid var(--border); margin-top: 56px; padding-top: 16px; }
+</style>
+</head>
+<body>
+<main>
+<p><a href="../">Ternterm</a> · <a href="#en">English</a> · <a href="#zh-TW">繁體中文</a></p>
+
+<article id="en">
+<h1>Ternterm for Android: privacy policy</h1>
+<p class="meta">Effective 25 December 2026. Applies to the Android app <code>io.github.chengyouzhan.ternterm</code>.</p>
+<p><b>The developer of Ternterm collects no data from the app.</b> There is no account, no advertising, no analytics and no Ternterm server.</p>
+<h2>What is stored on your phone</h2>
+<ul>
+<li>Your saved sessions (name, host, port, user name, folder), the known host keys, and app settings.</li>
+<li>Passwords and private keys you choose to save, and Cloudflare Access login tokens. They are encrypted with a key kept in the Android Keystore.</li>
+<li>The commands you run, per machine, so you can use them again. They are kept as plain text in the app's private storage. You can delete them, and commands that start with a space are not recorded.</li>
+</ul>
+<p>The app excludes this data from Android's cloud backup and device transfer. Removing the app deletes it.</p>
+<h2>Where the app connects</h2>
+<ul>
+<li>To the SSH hosts you open. What you type and see is exchanged with that host over an encrypted SSH connection. Whoever runs the host decides what it records.</li>
+<li>For sessions that use Cloudflare Access, to Cloudflare, which also handles the login in your browser. <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a> applies there.</li>
+</ul>
+<h2>Files, clipboard and notifications</h2>
+<p>The app reads a file only when you pick it (a backup or a private key), and the clipboard only when you tap Paste. The notification shows that sessions are open.</p>
+<h2>Children</h2>
+<p>The app is a tool for administering computers and is not directed at children.</p>
+<h2>Changes and contact</h2>
+<p>Changes to this policy are published on this page. For questions, <a href="https://github.com/ChengYouZhan/TernTerm/issues">open an issue on GitHub</a>. The app is open source, so you can check all of this in the code.</p>
+</article>
+
+<article id="zh-TW" lang="zh-TW">
+<h1>Ternterm Android 版隱私權政策</h1>
+<p class="meta">生效日期：2026 年 12 月 25 日。適用於 Android App <code>io.github.chengyouzhan.ternterm</code>。</p>
+<p><b>Ternterm 的開發者不會從 App 收集任何資料。</b>不需要帳號，沒有廣告、沒有分析追蹤，也沒有 Ternterm 伺服器。</p>
+<h2>儲存在手機上的資料</h2>
+<ul>
+<li>你儲存的連線（名稱、主機、連接埠、使用者名稱、資料夾）、已知的主機金鑰，以及 App 設定。</li>
+<li>你選擇儲存的密碼和私鑰，以及 Cloudflare Access 的登入權杖。這些資料以 Android Keystore 裡的金鑰加密。</li>
+<li>依機器記錄你執行過的指令，方便再次使用。指令以純文字存在 App 的私有空間，你可以刪除；開頭是空格的指令不會記錄。</li>
+</ul>
+<p>這些資料不會進入 Android 的雲端備份或裝置轉移。移除 App 時會一併刪除。</p>
+<h2>App 會連到哪裡</h2>
+<ul>
+<li>你開啟的 SSH 主機。你輸入和看到的內容，會透過加密的 SSH 連線與該主機傳送。主機會記錄什麼，由管理該主機的人決定。</li>
+<li>使用 Cloudflare Access 的連線會連到 Cloudflare，並由它在瀏覽器中處理登入，適用 <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare 的隱私權政策</a>。</li>
+</ul>
+<h2>檔案、剪貼簿與通知</h2>
+<p>只有在你選擇檔案（備份或私鑰）時，App 才會讀取該檔案；只有在你按「貼上」時，才會讀取剪貼簿。通知用來顯示目前有開啟的連線。</p>
+<h2>兒童</h2>
+<p>本 App 是管理電腦的工具，並非以兒童為對象。</p>
+<h2>變更與聯絡方式</h2>
+<p>政策如有變更，會公布在這個頁面。有任何問題，請<a href="https://github.com/ChengYouZhan/TernTerm/issues">在 GitHub 開 issue</a>。本 App 開放原始碼，以上內容都能在程式碼中查證。</p>
+</article>
+</main>
+</body>
+</html>

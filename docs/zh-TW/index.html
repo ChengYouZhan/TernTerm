@@ -72,6 +72,11 @@
   .gallery figure { margin: 0; }
   .gallery figcaption { color: var(--muted); font-size: .9rem; margin-top: 8px; }
 
+  .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 260px)); justify-content: center; gap: 32px; }
+  .phones figure { margin: 0; }
+  .phones .shot { border-radius: 20px; }
+  .phones figcaption { color: var(--muted); font-size: .9rem; margin-top: 10px; text-align: center; }
+
   .badge { display: inline-block; margin-bottom: 20px; padding: 4px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); color: var(--fg); font-size: .85rem; text-decoration: none; }
   .badge b { color: var(--accent); }
   .points { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px 28px; margin: 28px 0; }
@@ -103,6 +108,9 @@
     .row.flip .text { order: 0; }
     .lang { margin-left: auto; }
     .gallery { grid-template-columns: 1fr; }
+    /* swipe sideways instead of three very tall images */
+    .phones { display: flex; justify-content: flex-start; gap: 16px; overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
+    .phones figure { flex: 0 0 68%; scroll-snap-align: center; }
   }
 </style>
 </head>
@@ -112,6 +120,7 @@
     <a class="brand" href="#"><img src="../ternterm.svg" alt="">Ternterm</a>
     <nav class="links">
       <a href="#mcp">AI Agent</a>
+      <a href="#android">Android</a>
       <a href="#features">功能</a>
       <a href="#screenshots">截圖</a>
       <a href="#start">快速上手</a>
@@ -129,7 +138,7 @@
     <img class="logo" src="../ternterm.svg" alt="Ternterm icon: a tern as the terminal prompt, followed by a cursor">
     <h1>Ternterm</h1>
     <p class="tag">輕快的終端工具箱：SSH 與 SFTP、序列埠、ADB、本機 Shell，全都在同一個視窗。</p>
-    <a class="badge" href="#new"><b>1.3.0 新功能</b> · MCP Server、腳本等更新</a>
+    <a class="badge" href="#new"><b>1.5.0 新功能</b> · Windows 安裝檔與命令列工具</a>
     <div class="cta">
       <a class="btn primary" href="https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe">下載 Windows 版</a>
       <a class="btn" href="https://github.com/ChengYouZhan/TernTerm/releases">所有版本</a>
@@ -182,18 +191,36 @@
     </div>
   </section>
 
+  <section id="android">
+    <div class="wrap">
+      <h2>現在也有 Android 版</h2>
+      <p class="lead">同一套 SSH 核心，放進口袋。Android 版還在測試，尚未在 Play 商店上架，可以先從原始碼編譯。</p>
+      <div class="phones">
+        <figure><div class="shot"><img src="../images/android-keys.jpg" width="540" height="1200" loading="lazy" alt="手機上的 SSH 終端機，鍵盤上方有兩排終端機按鍵"></div><figcaption>Ctrl+C、Tab、方向鍵，就在你慣用的鍵盤上方。</figcaption></figure>
+        <figure><div class="shot"><img src="../images/android-list.jpg" width="540" height="1200" loading="lazy" alt="依資料夾分類的 SSH 連線"></div><figcaption>從電腦版備份匯入的連線。</figcaption></figure>
+        <figure><div class="shot"><img src="../images/android-hist.jpg" width="540" height="1200" loading="lazy" alt="指令歷史與收藏"></div><figcaption>每台機器各自的指令歷史與收藏。</figcaption></figure>
+      </div>
+      <div class="points">
+        <div><h3>內建 Cloudflare Access</h3><p>不需要 cloudflared 就能連到 Access 後方的主機，用手機瀏覽器登入即可。</p></div>
+        <div><h3>金鑰留在手機裡</h3><p>密碼和私鑰以 Android Keystore 加密。不需帳號，沒有廣告和分析追蹤。</p></div>
+        <div><h3>用習慣的方式打字</h3><p>一種模式每個鍵立即送出，另一種可使用注音等輸入法。</p></div>
+      </div>
+      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android 使用說明與編譯步驟</a></p>
+    </div>
+  </section>
+
   <section id="new">
     <div class="wrap">
-      <h2>1.3.0 更新內容</h2>
+      <h2>1.5.0 更新內容</h2>
       <ul class="news">
-        <li><b>MCP Server</b>：給 AI Agent 使用，可即時監看並核准操作。</li>
-        <li><b>腳本</b>：自動化終端機，取代觸發器。舊的觸發器規則不會再執行。</li>
-        <li><b>從 <code>~/.ssh/config</code> 匯入</b>：已儲存的連線也能分組、加標籤和搜尋。</li>
-        <li><b>終端機日誌</b>：把連線過程錄成檔案，或匯出畫面與捲動紀錄。</li>
-        <li><b>檔案面板快捷操作</b>：支援滑鼠側鍵與鍵盤；把檔案拖到終端機會輸入路徑。</li>
-        <li><b>備份</b>：把連線與設定存成一個 JSON 檔，不含密碼。</li>
+        <li><b>Windows 安裝檔</b>：不需要系統管理員權限，也保留免安裝的 zip 版。</li>
+        <li><b>一鍵把 <code>ternterm-cli</code> 加入 PATH</b>：在設定裡開啟後，腳本和 AI Agent 就能直接用名稱執行。</li>
+        <li><b>自動更新</b>：主程式和命令列工具會一起更新。</li>
+        <li><b>背景工作</b>（1.4.0）：長時間的指令會繼續執行，也能隨時查看輸出。</li>
+        <li><b>更精簡的 MCP</b>（1.4.0）：Agent 載入的工具清單大約只剩一半。</li>
+        <li><b>舊版 Android 裝置</b>（1.4.0）：Agent 可透過 ADB 在 Android 6 以下的裝置執行指令。</li>
       </ul>
-      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/releases/v1.3.0.zh-TW.md">完整發佈說明</a></p>
+      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/releases/v1.5.0.zh-TW.md">完整發佈說明</a></p>
     </div>
   </section>
 
@@ -264,7 +291,7 @@
 <footer>
   <div class="wrap">
     <span>Ternterm 以 Apache-2.0 授權開源。</span>
-    <span><a href="https://github.com/ChengYouZhan/TernTerm">GitHub</a> · <a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/plugins.md">外掛開發指南</a> · <a href="https://github.com/ChengYouZhan/TernTerm/issues">回報問題</a></span>
+    <span><a href="https://github.com/ChengYouZhan/TernTerm">GitHub</a> · <a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/plugins.md">外掛開發指南</a> · <a href="https://github.com/ChengYouZhan/TernTerm/issues">回報問題</a> · <a href="../privacy/">Android 版隱私權政策</a></span>
   </div>
 </footer>
 
