@@ -84,7 +84,7 @@
   "head.desc": "Ternterm 是輕快的終端機工具箱，支援 SSH/SFTP、序列埠、ADB 與本機 Shell，並內建給 AI Agent 用的 MCP Server。免費、開源，支援 Windows 與 Linux。",
   "nav.android": "Android",
   "an.title": "現在也有 Android 版",
-  "an.lead": "同一套 SSH 核心，放進口袋。Android 版還在測試，尚未在 Play 商店上架，可以先從原始碼編譯。",
+  "an.lead": "同一套 SSH 核心，放進口袋。Android 版還在測試，尚未在 Play 商店上架；GitHub 上有已簽署的測試版。",
   "an.1.alt": "手機上的 SSH 終端機，鍵盤上方有兩排終端機按鍵",
   "an.1.cap": "Ctrl+C、Tab、方向鍵，就在你慣用的鍵盤上方。",
   "an.2.alt": "依資料夾分類的 SSH 連線",
@@ -98,5 +98,17 @@
   "an.p3.t": "用習慣的方式打字",
   "an.p3.d": "一種模式每個鍵立即送出，另一種可使用注音等輸入法。",
   "an.guide": "Android 使用說明與編譯步驟",
-  "foot.privacy": "Android 版隱私權政策"
+  "foot.privacy": "Android 版隱私權政策",
+  "an.p4.t": "安心貼上指令",
+  "an.p4.d": "可從鍵盤或按鍵列貼上。在 Bash 等支援整段貼上的 shell 裡，多行內容會等你按 Enter 才執行。",
+  "an.p5.t": "切換 App 也保持連線",
+  "an.p5.d": "到其他 App 查個資料再回來，通知會顯示連線還在。有些手機會停掉背景程式，長時間的工作建議用 tmux。",
+  "an.p6.t": "主機金鑰由你確認",
+  "an.p6.d": "第一次連線先確認指紋；金鑰變更時，一定會先詢問你。",
+  "an.start": "把電腦上的連線帶過來",
+  "an.s1": "在電腦版開啟 <b>設定</b>，匯出備份。備份不含密碼和私鑰。",
+  "an.s2": "把檔案傳到手機，在 App 選擇 <b>⚙ → 匯入電腦版備份</b>。",
+  "an.s3": "點選連線，輸入密碼；使用私鑰的話，選一次金鑰檔即可。",
+  "an.builds": "GitHub 上的測試版",
+  "an.builds.note": "（登入後開啟最新一次編譯，下載 ternterm-android-release）"
 }

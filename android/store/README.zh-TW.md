@@ -17,10 +17,14 @@
 
 1. **設定簽章金鑰**，見 [docs/android.zh-TW.md](../../docs/android.zh-TW.md)。之後 GitHub 每次編譯都會產生
    `ternterm-android-play`，裡面的 `Ternterm.aab` 就是要上傳的檔案。
-2. 用自己的帳號登入 [Play Console](https://play.google.com/console)，**建立應用程式**：
+2. **註冊開發者帳號**（個人）：一次性 25 美元，不收預付卡，並要驗證身分和一支 Android 手機。
+   Play 上會公開你的法定姓名、國家和開發者電子郵件；App 有收費時還會公開完整地址
+   （[官方說明](https://support.google.com/googleplay/android-developer/answer/13628312)）。
+   建議另外申請一個信箱當公開聯絡用。
+3. 用自己的帳號登入 [Play Console](https://play.google.com/console)，**建立應用程式**：
    名稱 `Ternterm: SSH Terminal`、預設語言英文、類型「應用程式」、免費。
-3. **商店資訊**：填入上表的素材，再新增繁體中文翻譯。類別建議選「工具」。聯絡用的電子郵件會公開顯示。
-4. **應用程式內容**（以下是依目前程式碼建議的答案，送出前請自己確認）：
+4. **商店資訊**：填入上表的素材，再新增繁體中文翻譯。類別建議選「工具」。聯絡用的電子郵件會公開顯示。
+5. **應用程式內容**（以下是依目前程式碼建議的答案，送出前請自己確認）：
    - 隱私權政策：`https://chengyouzhan.github.io/TernTerm/privacy/`
    - 廣告：沒有
    - 應用程式存取權：需要使用者自己的 SSH 伺服器。審查人員可能需要一台能登入的測試主機，
@@ -29,7 +33,7 @@
    - 目標對象：18 歲以上
    - 前景服務（`specialUse`）：用途是「使用者切換到其他 App 時，維持互動式 SSH 連線；只在有連線時執行」。
      可能需要附一段示範影片。
-5. **測試**：2023 年 11 月 13 日之後建立的個人帳號，要先有至少 12 位測試者連續加入封閉測試 14 天，
+6. **測試**：2023 年 11 月 13 日之後建立的個人帳號，要先有至少 12 位測試者連續加入封閉測試 14 天，
    才能申請正式發布（[官方說明](https://support.google.com/googleplay/android-developer/answer/14151465)）。
 
 ## 注意

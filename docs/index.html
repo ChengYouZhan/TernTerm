@@ -71,6 +71,7 @@
   .gallery figure { margin: 0; }
   .gallery figcaption { color: var(--muted); font-size: .9rem; margin-top: 8px; }
 
+  .points.six { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
   .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 260px)); justify-content: center; gap: 32px; }
   .phones figure { margin: 0; }
   .phones .shot { border-radius: 20px; }
@@ -193,18 +194,27 @@
   <section id="android">
     <div class="wrap">
       <h2 data-i18n="an.title">Now on Android, too</h2>
-      <p class="lead" data-i18n="an.lead">The same SSH core in your pocket. The Android app is in testing: it is not in the Play Store yet, but you can build it from source.</p>
+      <p class="lead" data-i18n="an.lead">The same SSH core in your pocket. The Android app is in testing and not in the Play Store yet. Signed test builds are on GitHub.</p>
       <div class="phones">
         <figure><div class="shot"><img src="images/android-keys.jpg" width="540" height="1200" loading="lazy" alt="SSH terminal on a phone with two rows of terminal keys above the keyboard" data-i18n-alt="an.1.alt"></div><figcaption data-i18n="an.1.cap">Ctrl+C, Tab and arrows above your own keyboard.</figcaption></figure>
         <figure><div class="shot"><img src="images/android-list.jpg" width="540" height="1200" loading="lazy" alt="Saved SSH sessions in folders" data-i18n-alt="an.2.alt"></div><figcaption data-i18n="an.2.cap">Sessions imported from a desktop backup.</figcaption></figure>
         <figure><div class="shot"><img src="images/android-hist.jpg" width="540" height="1200" loading="lazy" alt="Command history with favorites" data-i18n-alt="an.3.alt"></div><figcaption data-i18n="an.3.cap">Command history and favorites for each machine.</figcaption></figure>
       </div>
-      <div class="points">
+      <div class="points six">
         <div><h3 data-i18n="an.p1.t">Cloudflare Access built in</h3><p data-i18n="an.p1.d">Reach hosts behind Access without cloudflared. You log in with the phone's browser.</p></div>
         <div><h3 data-i18n="an.p2.t">Keys stay on the phone</h3><p data-i18n="an.p2.d">Passwords and private keys are encrypted with the Android Keystore. No account, ads or analytics.</p></div>
         <div><h3 data-i18n="an.p3.t">Type the way you like</h3><p data-i18n="an.p3.d">One mode sends each key at once; the other works with Chinese and other input methods.</p></div>
+        <div><h3 data-i18n="an.p4.t">Paste without surprises</h3><p data-i18n="an.p4.d">Paste from your keyboard or the key bar. In shells with bracketed paste, such as Bash, several lines wait for your Enter.</p></div>
+        <div><h3 data-i18n="an.p5.t">Sessions in the background</h3><p data-i18n="an.p5.d">Look something up in another app and come back. A notification shows that you are still connected. For long jobs, use tmux: some phones stop background apps.</p></div>
+        <div><h3 data-i18n="an.p6.t">Host keys you can check</h3><p data-i18n="an.p6.d">You confirm the fingerprint of a new server, and a changed key is never accepted without asking.</p></div>
       </div>
-      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.md" data-i18n="an.guide" data-href-zh="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android guide and build steps</a></p>
+      <h3 data-i18n="an.start">Bring your sessions along</h3>
+      <ol class="news">
+        <li data-i18n="an.s1">On the desktop, open <b>Settings</b> and export a backup. It holds no passwords or private keys.</li>
+        <li data-i18n="an.s2">Copy the file to your phone, then choose <b>⚙ → Import desktop backup</b> in the app.</li>
+        <li data-i18n="an.s3">Tap a session. Enter the password, or pick your key file once.</li>
+      </ol>
+      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/actions/workflows/android.yml?query=branch%3Amain" data-i18n="an.builds">Test builds on GitHub</a> <span data-i18n="an.builds.note">(sign in, open the latest run and download ternterm-android-release)</span> · <a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.md" data-i18n="an.guide" data-href-zh="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android guide and build steps</a></p>
     </div>
   </section>
 

@@ -72,6 +72,7 @@
   .gallery figure { margin: 0; }
   .gallery figcaption { color: var(--muted); font-size: .9rem; margin-top: 8px; }
 
+  .points.six { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
   .phones { display: grid; grid-template-columns: repeat(3, minmax(0, 260px)); justify-content: center; gap: 32px; }
   .phones figure { margin: 0; }
   .phones .shot { border-radius: 20px; }
@@ -194,18 +195,27 @@
   <section id="android">
     <div class="wrap">
       <h2>現在也有 Android 版</h2>
-      <p class="lead">同一套 SSH 核心，放進口袋。Android 版還在測試，尚未在 Play 商店上架，可以先從原始碼編譯。</p>
+      <p class="lead">同一套 SSH 核心，放進口袋。Android 版還在測試，尚未在 Play 商店上架；GitHub 上有已簽署的測試版。</p>
       <div class="phones">
         <figure><div class="shot"><img src="../images/android-keys.jpg" width="540" height="1200" loading="lazy" alt="手機上的 SSH 終端機，鍵盤上方有兩排終端機按鍵"></div><figcaption>Ctrl+C、Tab、方向鍵，就在你慣用的鍵盤上方。</figcaption></figure>
         <figure><div class="shot"><img src="../images/android-list.jpg" width="540" height="1200" loading="lazy" alt="依資料夾分類的 SSH 連線"></div><figcaption>從電腦版備份匯入的連線。</figcaption></figure>
         <figure><div class="shot"><img src="../images/android-hist.jpg" width="540" height="1200" loading="lazy" alt="指令歷史與收藏"></div><figcaption>每台機器各自的指令歷史與收藏。</figcaption></figure>
       </div>
-      <div class="points">
+      <div class="points six">
         <div><h3>內建 Cloudflare Access</h3><p>不需要 cloudflared 就能連到 Access 後方的主機，用手機瀏覽器登入即可。</p></div>
         <div><h3>金鑰留在手機裡</h3><p>密碼和私鑰以 Android Keystore 加密。不需帳號，沒有廣告和分析追蹤。</p></div>
         <div><h3>用習慣的方式打字</h3><p>一種模式每個鍵立即送出，另一種可使用注音等輸入法。</p></div>
+        <div><h3>安心貼上指令</h3><p>可從鍵盤或按鍵列貼上。在 Bash 等支援整段貼上的 shell 裡，多行內容會等你按 Enter 才執行。</p></div>
+        <div><h3>切換 App 也保持連線</h3><p>到其他 App 查個資料再回來，通知會顯示連線還在。有些手機會停掉背景程式，長時間的工作建議用 tmux。</p></div>
+        <div><h3>主機金鑰由你確認</h3><p>第一次連線先確認指紋；金鑰變更時，一定會先詢問你。</p></div>
       </div>
-      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android 使用說明與編譯步驟</a></p>
+      <h3>把電腦上的連線帶過來</h3>
+      <ol class="news">
+        <li>在電腦版開啟 <b>設定</b>，匯出備份。備份不含密碼和私鑰。</li>
+        <li>把檔案傳到手機，在 App 選擇 <b>⚙ → 匯入電腦版備份</b>。</li>
+        <li>點選連線，輸入密碼；使用私鑰的話，選一次金鑰檔即可。</li>
+      </ol>
+      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/actions/workflows/android.yml?query=branch%3Amain">GitHub 上的測試版</a> <span>（登入後開啟最新一次編譯，下載 ternterm-android-release）</span> · <a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android 使用說明與編譯步驟</a></p>
     </div>
   </section>
 
