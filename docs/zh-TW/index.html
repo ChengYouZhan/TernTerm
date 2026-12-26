@@ -139,13 +139,14 @@
     <img class="logo" src="../ternterm.svg" alt="Ternterm icon: a tern as the terminal prompt, followed by a cursor">
     <h1>Ternterm</h1>
     <p class="tag">輕快的終端工具箱：SSH 與 SFTP、序列埠、ADB、本機 Shell，全都在同一個視窗。</p>
-    <a class="badge" href="#new"><b>1.5.0 新功能</b> · Windows 安裝檔與命令列工具</a>
+    <a class="badge" href="#new"><b>1.6.0 新功能</b> · Android App 測試版</a>
     <div class="cta">
       <a class="btn primary" href="https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe">下載 Windows 版</a>
+      <a class="btn" href="https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk">Android APK（測試版）</a>
       <a class="btn" href="https://github.com/ChengYouZhan/TernTerm/releases">所有版本</a>
       <a class="btn" href="https://github.com/ChengYouZhan/TernTerm">GitHub 原始碼</a>
     </div>
-    <p class="note">提供 Windows 10/11、Linux（x64）與 macOS（未經測試）版本。免費、開源（Apache-2.0）。</p>
+    <p class="note">提供 Windows 10/11、Linux（x64）、Android 8.0 以上（測試版）與 macOS（未經測試）版本。免費、開源（Apache-2.0）。</p>
     <div class="shot demo"><img src="../images/ssh-session.jpg" width="1600" height="950" alt="SSH 終端機、檔案面板與指令歷史"></div>
   </div>
 
@@ -195,7 +196,7 @@
   <section id="android">
     <div class="wrap">
       <h2>現在也有 Android 版</h2>
-      <p class="lead">同一套 SSH 核心，放進口袋。Android 版還在測試，尚未在 Play 商店上架；GitHub 上有已簽署的測試版。</p>
+      <p class="lead">同一套 SSH 核心，放進口袋。Android 版還在測試，尚未在 Play 商店上架，可以從 GitHub 下載測試版安裝。</p>
       <div class="phones">
         <figure><div class="shot"><img src="../images/android-keys.jpg" width="540" height="1200" loading="lazy" alt="手機上的 SSH 終端機，鍵盤上方有兩排終端機按鍵"></div><figcaption>Ctrl+C、Tab、方向鍵，就在你慣用的鍵盤上方。</figcaption></figure>
         <figure><div class="shot"><img src="../images/android-list.jpg" width="540" height="1200" loading="lazy" alt="依資料夾分類的 SSH 連線"></div><figcaption>從電腦版備份匯入的連線。</figcaption></figure>
@@ -215,22 +216,24 @@
         <li>把檔案傳到手機，在 App 選擇 <b>⚙ → 匯入電腦版備份</b>。</li>
         <li>點選連線，輸入密碼；使用私鑰的話，選一次金鑰檔即可。</li>
       </ol>
-      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/actions/workflows/android.yml?query=branch%3Amain">GitHub 上的測試版</a> <span>（登入後開啟最新一次編譯，下載 ternterm-android-release）</span> · <a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android 使用說明與編譯步驟</a></p>
+      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk">下載 APK</a> <span>（用手機開啟，並允許瀏覽器安裝應用程式）</span> · <a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android 使用說明與編譯步驟</a></p>
     </div>
   </section>
 
   <section id="new">
     <div class="wrap">
-      <h2>1.5.0 更新內容</h2>
+      <h2>1.6.0 更新內容</h2>
       <ul class="news">
-        <li><b>Windows 安裝檔</b>：不需要系統管理員權限，也保留免安裝的 zip 版。</li>
-        <li><b>一鍵把 <code>ternterm-cli</code> 加入 PATH</b>：在設定裡開啟後，腳本和 AI Agent 就能直接用名稱執行。</li>
-        <li><b>自動更新</b>：主程式和命令列工具會一起更新。</li>
+        <li><b>Android App</b> 第一個測試版：在手機上使用 SSH、指令歷史與 Cloudflare Access。</li>
+        <li><b>SSH 金鑰檔</b>：可以瀏覽選檔，或直接挑選 <code>~/.ssh</code> 裡的金鑰。</li>
+        <li><b>Windows 安裝檔</b>（1.5.0）：不需要系統管理員權限，也保留免安裝的 zip 版。</li>
+        <li><b>一鍵把 <code>ternterm-cli</code> 加入 PATH</b>（1.5.0）：在設定裡開啟後，腳本和 AI Agent 就能直接用名稱執行。</li>
+        <li><b>自動更新</b>（1.5.0）：主程式和命令列工具會一起更新。</li>
         <li><b>背景工作</b>（1.4.0）：長時間的指令會繼續執行，也能隨時查看輸出。</li>
         <li><b>更精簡的 MCP</b>（1.4.0）：Agent 載入的工具清單大約只剩一半。</li>
         <li><b>舊版 Android 裝置</b>（1.4.0）：Agent 可透過 ADB 在 Android 6 以下的裝置執行指令。</li>
       </ul>
-      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/releases/v1.5.0.zh-TW.md">完整發佈說明</a></p>
+      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/releases/v1.6.0.zh-TW.md">完整發佈說明</a></p>
     </div>
   </section>
 

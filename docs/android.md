@@ -8,6 +8,13 @@ Cloudflare Access, host key confirmation, several tabs, two rows of terminal key
 (Esc, Tab, Ctrl+C, arrows, …), and command history with favorites. SFTP, port forwarding,
 serial, ADB, plugins and MCP are desktop only for now.
 
+## Installing
+
+Open [Ternterm-android.apk](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk)
+on the phone and allow your browser to install apps when Android asks. It is a
+test release for arm64 devices and not in the Play Store yet. To update, install
+the newer APK the same way; your sessions stay.
+
 ## Moving sessions from the desktop
 
 1. Desktop: **Settings → export a backup**, and copy the JSON file to the phone.

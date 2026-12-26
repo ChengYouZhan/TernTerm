@@ -138,13 +138,14 @@
     <img class="logo" src="ternterm.svg" alt="Ternterm icon: a tern as the terminal prompt, followed by a cursor">
     <h1>Ternterm</h1>
     <p class="tag" data-i18n="hero.tag">A fast, lightweight terminal toolbox: SSH &amp; SFTP, serial consoles, ADB and local shells, all in one window.</p>
-    <a class="badge" href="#new" data-i18n="hero.badge"><b>New in 1.5.0</b> · Windows installer and command-line tool</a>
+    <a class="badge" href="#new" data-i18n="hero.badge"><b>New in 1.6.0</b> · Android app, first test release</a>
     <div class="cta">
       <a class="btn primary" href="https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe" data-i18n="hero.download">Download for Windows</a>
+      <a class="btn" href="https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk" data-i18n="hero.android">Android APK (test)</a>
       <a class="btn" href="https://github.com/ChengYouZhan/TernTerm/releases" data-i18n="hero.releases">All releases</a>
       <a class="btn" href="https://github.com/ChengYouZhan/TernTerm" data-i18n="hero.source">Source on GitHub</a>
     </div>
-    <p class="note" data-i18n="hero.note">Builds for Windows 10/11, Linux (x64) and macOS (untested). Free and open source (Apache-2.0).</p>
+    <p class="note" data-i18n="hero.note">Builds for Windows 10/11, Linux (x64), Android 8.0+ (test release) and macOS (untested). Free and open source (Apache-2.0).</p>
     <div class="shot demo"><img src="images/ssh-session.jpg" width="1600" height="950" alt="SSH terminal with the file panel and command history" data-i18n-alt="demo.alt"></div>
   </div>
 
@@ -194,7 +195,7 @@
   <section id="android">
     <div class="wrap">
       <h2 data-i18n="an.title">Now on Android, too</h2>
-      <p class="lead" data-i18n="an.lead">The same SSH core in your pocket. The Android app is in testing and not in the Play Store yet. Signed test builds are on GitHub.</p>
+      <p class="lead" data-i18n="an.lead">The same SSH core in your pocket. The Android app is in testing and not in the Play Store yet. You can install the test release from GitHub.</p>
       <div class="phones">
         <figure><div class="shot"><img src="images/android-keys.jpg" width="540" height="1200" loading="lazy" alt="SSH terminal on a phone with two rows of terminal keys above the keyboard" data-i18n-alt="an.1.alt"></div><figcaption data-i18n="an.1.cap">Ctrl+C, Tab and arrows above your own keyboard.</figcaption></figure>
         <figure><div class="shot"><img src="images/android-list.jpg" width="540" height="1200" loading="lazy" alt="Saved SSH sessions in folders" data-i18n-alt="an.2.alt"></div><figcaption data-i18n="an.2.cap">Sessions imported from a desktop backup.</figcaption></figure>
@@ -214,22 +215,24 @@
         <li data-i18n="an.s2">Copy the file to your phone, then choose <b>⚙ → Import desktop backup</b> in the app.</li>
         <li data-i18n="an.s3">Tap a session. Enter the password, or pick your key file once.</li>
       </ol>
-      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/actions/workflows/android.yml?query=branch%3Amain" data-i18n="an.builds">Test builds on GitHub</a> <span data-i18n="an.builds.note">(sign in, open the latest run and download ternterm-android-release)</span> · <a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.md" data-i18n="an.guide" data-href-zh="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android guide and build steps</a></p>
+      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk" data-i18n="an.builds">Download the APK</a> <span data-i18n="an.builds.note">(open it on the phone and allow your browser to install apps)</span> · <a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.md" data-i18n="an.guide" data-href-zh="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/android.zh-TW.md">Android guide and build steps</a></p>
     </div>
   </section>
 
   <section id="new">
     <div class="wrap">
-      <h2 data-i18n="new.title">New in 1.5.0</h2>
+      <h2 data-i18n="new.title">New in 1.6.0</h2>
       <ul class="news">
-        <li data-i18n="new.1"><b>Windows installer</b> that needs no admin rights. The portable zip is still there.</li>
-        <li data-i18n="new.2"><b><code>ternterm-cli</code> on your PATH</b> with one click in Settings, so scripts and AI agents can run it by name.</li>
-        <li data-i18n="new.3"><b>Updates</b> replace the app and the command-line tool together.</li>
+        <li data-i18n="new.7"><b>Android app</b>, first test release: SSH, command history and Cloudflare Access on your phone.</li>
+        <li data-i18n="new.8"><b>SSH key files</b>: browse for one, or pick from the keys in <code>~/.ssh</code>.</li>
+        <li data-i18n="new.1"><b>Windows installer</b> (1.5.0) that needs no admin rights. The portable zip is still there.</li>
+        <li data-i18n="new.2"><b><code>ternterm-cli</code> on your PATH</b> (1.5.0) with one click in Settings, so scripts and AI agents can run it by name.</li>
+        <li data-i18n="new.3"><b>Updates</b> (1.5.0) replace the app and the command-line tool together.</li>
         <li data-i18n="new.4"><b>Background jobs</b> (1.4.0): long commands keep running, and you can follow their output.</li>
         <li data-i18n="new.5"><b>Leaner MCP</b> (1.4.0): the tool list an agent loads is about half the size.</li>
         <li data-i18n="new.6"><b>Old Android devices</b> (1.4.0): agents can run commands over ADB on Android 6 and earlier.</li>
       </ul>
-      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/releases/v1.5.0.md" data-i18n="new.more" data-href-zh="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/releases/v1.5.0.zh-TW.md">Full release notes</a></p>
+      <p class="cap"><a href="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/releases/v1.6.0.md" data-i18n="new.more" data-href-zh="https://github.com/ChengYouZhan/TernTerm/blob/main/docs/releases/v1.6.0.zh-TW.md">Full release notes</a></p>
     </div>
   </section>
 

@@ -6,6 +6,12 @@ Android 8.0 以上的 SSH 終端機，連線設定從電腦版帶過來。第一
 Cloudflare Access、主機金鑰確認、多分頁、兩排終端機按鍵（Esc、Tab、Ctrl+C、方向鍵等）、指令歷史與收藏。
 SFTP、埠轉發、Serial、ADB、插件和 MCP 目前只有電腦版有。
 
+## 安裝
+
+用手機開啟 [Ternterm-android.apk](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk)，
+Android 詢問時允許瀏覽器安裝應用程式。目前是 arm64 裝置適用的測試版，尚未在 Play 商店上架。
+更新時用同樣的方式安裝新版 APK，連線會保留。
+
 ## 從電腦搬移連線
 
 1. 電腦版：**設定 → 匯出備份**，把 JSON 檔傳到手機。

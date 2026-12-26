@@ -11,7 +11,7 @@ AI agents work in your terminals while you watch every command and approve the r
 [![License: Apache-2.0](https://img.shields.io/github/license/ChengYouZhan/TernTerm)](LICENSE)
 [![M8ven Score](https://m8ven.ai/badge/mcp/chengyouzhan-ternterm-kdhcq7?v=7d72a596db2af5338b11a10a6d272e21&variant=verified)](https://m8ven.ai/mcp/chengyouzhan-ternterm-kdhcq7?s=readme)
 
-**[Download for Windows](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)** · [Linux (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz)
+**[Download for Windows](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)** · [Linux (x64)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz) · [Android (test release)](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk)
 · [All releases](https://github.com/ChengYouZhan/TernTerm/releases) · [Website](https://chengyouzhan.github.io/TernTerm/)
 · [MCP guide](docs/mcp-guide.md) · [Glama listing](https://glama.ai/mcp/servers/ChengYouZhan/TernTerm)
 
@@ -31,9 +31,11 @@ database port on a demo server, and its `rm -rf` waits for approval.
 - **Edit remote files:** built-in editor or your own app with upload on save; root-owned files open with sudo.
 - **Reach anything:** ProxyCommand and Cloudflare Access, SSH port forwarding (`-L` / `-R` / `-D`), and serial
   ports that reconnect when re-plugged.
+- **SSH on your phone:** the Android app takes its sessions from a desktop backup, with command history,
+  terminal keys above your keyboard and built-in Cloudflare Access ([guide](docs/android.md)).
 - **Light by design:** a micro-kernel with modules; anything you switch off in Settings does not start.
 
-Windows and Linux first; macOS builds exist but are untested.
+Windows and Linux first; macOS builds exist but are untested. The Android app is a first test release.
 
 ## Install
 
@@ -49,7 +51,11 @@ irm https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-w
 mkdir -p ternterm && curl -L https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz | tar xz -C ternterm && ./ternterm/ternterm
 ```
 
-These links always point to the latest release. The installer needs no admin rights, installs to
+**Android 8.0+ (arm64, test release):** open [Ternterm-android.apk](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk)
+on the phone and allow your browser to install apps when Android asks. It is not in the Play Store yet.
+The [Android guide](docs/android.md) shows how to bring your sessions along.
+
+These links always point to the latest release. The Windows installer needs no admin rights, installs to
 `%LOCALAPPDATA%\Programs\Ternterm` and can put `ternterm-cli` on your PATH. There is also a
 [portable zip](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-portable.zip): unzip anywhere and run `ternterm.exe`;
 **Settings → Command-line tool** puts `ternterm-cli` on PATH.

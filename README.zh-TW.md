@@ -11,7 +11,7 @@ AI Agent 在你的終端裡工作，每一條指令你都看得到，危險的�
 [![License: Apache-2.0](https://img.shields.io/github/license/ChengYouZhan/TernTerm)](LICENSE)
 [![M8ven Score](https://m8ven.ai/badge/mcp/chengyouzhan-ternterm-kdhcq7?v=7d72a596db2af5338b11a10a6d272e21&variant=verified)](https://m8ven.ai/mcp/chengyouzhan-ternterm-kdhcq7?s=readme)
 
-**[下載 Windows 版](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)** · [Linux（x64）](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz)
+**[下載 Windows 版](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-setup.exe)** · [Linux（x64）](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz) · [Android（測試版）](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk)
 · [所有版本](https://github.com/ChengYouZhan/TernTerm/releases) · [網站](https://chengyouzhan.github.io/TernTerm/zh-TW/)
 · [MCP 說明](docs/mcp-guide.zh-TW.md)
 
@@ -31,9 +31,11 @@ AI Agent（這裡是本地的 Qwen3.5 35B）透過內建的 MCP Server 操作示
 - **編輯遠端檔案：** 用內建編輯器，或用你自己的程式、存檔自動上傳；root 擁有的檔案可以用 sudo 開啟。
 - **哪裡都連得到：** ProxyCommand 與 Cloudflare Access、SSH 連接埠轉發（`-L` / `-R` / `-D`），
   序列埠拔掉再插回會自動重連。
+- **手機也能連 SSH：** Android App 可匯入電腦版備份的連線，有指令歷史、鍵盤上方的終端機按鍵，
+  並內建 Cloudflare Access（[使用說明](docs/android.zh-TW.md)）。
 - **輕量的架構：** 微核心加模組，在設定中關掉的功能完全不會啟動。
 
-Windows 與 Linux 優先；macOS 版本有提供，但尚未測試。
+Windows 與 Linux 優先；macOS 版本有提供，但尚未測試。Android App 是第一個測試版。
 
 ## 安裝
 
@@ -49,7 +51,11 @@ irm https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-w
 mkdir -p ternterm && curl -L https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-linux-x64.tar.gz | tar xz -C ternterm && ./ternterm/ternterm
 ```
 
-這些連結永遠指向最新版。安裝檔不需要系統管理員權限，會安裝到 `%LOCALAPPDATA%\Programs\Ternterm`，
+**Android 8.0 以上（arm64，測試版）：** 用手機開啟 [Ternterm-android.apk](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-android.apk)，
+Android 詢問時允許瀏覽器安裝應用程式。目前尚未在 Play 商店上架。
+如何帶入電腦上的連線，請看 [Android 使用說明](docs/android.zh-TW.md)。
+
+這些連結永遠指向最新版。Windows 安裝檔不需要系統管理員權限，會安裝到 `%LOCALAPPDATA%\Programs\Ternterm`，
 並可把 `ternterm-cli` 加入 PATH。也有[免安裝 zip](https://github.com/ChengYouZhan/TernTerm/releases/latest/download/Ternterm-windows-x64-portable.zip)：
 解壓縮到任何地方後執行 `ternterm.exe`；在 **設定 → 命令列工具** 可以把 `ternterm-cli` 加入 PATH。
 Windows 10/11 需要 WebView2 runtime，Windows 11 已內建。
